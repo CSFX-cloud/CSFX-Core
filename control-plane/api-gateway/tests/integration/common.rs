@@ -133,6 +133,7 @@ pub async fn create_role(db: &DatabaseConnection, org_id: Uuid) -> Uuid {
         description: Set(None),
         organization_id: Set(org_id),
         is_system_role: Set(false),
+        restrict_resource_groups: Set(false),
         created_at: Set(chrono::Utc::now().naive_utc()),
     }
     .insert(db)

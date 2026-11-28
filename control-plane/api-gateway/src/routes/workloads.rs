@@ -15,7 +15,7 @@ use shared::images::{
 use uuid::Uuid;
 
 use crate::{
-    auth::group_scope::ensure_allowed_in_body_group,
+    auth::group_scope::{ensure_body_group_in_scope, restrict_listing},
     auth::jwt::Claims,
     auth::rbac::{CanManageWorkloads, CanViewWorkloads},
     routes::proxy::{proxy, with_query, ProxyError},
@@ -238,19 +238,20 @@ pub async fn create_workload(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
-    ensure_allowed_in_body_group(&state, claims.user_id, &body, "workloads", "manage").await?;
+    ensure_body_group_in_scope(&state, claims.user_id, &body).await?;
     validate_new_spec(&state, &claims, &body).await?;
     scheduler(&state, Method::POST, "/workloads", &headers, body).await
 }
 
 pub async fn list_workloads(
-    CanViewWorkloads(_claims): CanViewWorkloads,
+    CanViewWorkloads(claims): CanViewWorkloads,
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ProxyError> {
     let path = with_query("/workloads", query);
-    scheduler(&state, Method::GET, &path, &headers, Bytes::new()).await
+    let response = scheduler(&state, Method::GET, &path, &headers, Bytes::new()).await?;
+    restrict_listing(&state, claims.user_id, response).await
 }
 
 pub async fn delete_workload(
@@ -303,7 +304,7 @@ pub async fn create_stack(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
-    ensure_allowed_in_body_group(&state, claims.user_id, &body, "workloads", "manage").await?;
+    ensure_body_group_in_scope(&state, claims.user_id, &body).await?;
     validate_new_spec(&state, &claims, &body).await?;
     scheduler(&state, Method::POST, "/workload-stacks", &headers, body).await
 }

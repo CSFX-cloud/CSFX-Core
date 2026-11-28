@@ -1,7 +1,7 @@
 use axum::http::StatusCode;
 use entity::{
-    resource_group_members, role, role_permission, user_organization, ResourceGroupMembers, Role,
-    RolePermission, UserOrganization,
+    role, role_permission, role_resource_groups, user_organization, Role, RolePermission,
+    RoleResourceGroups, UserOrganization,
 };
 use sea_orm::{ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter};
 use std::collections::HashSet;
@@ -100,6 +100,52 @@ pub async fn ensure_permissions_held(
     }
 }
 
+pub struct RoleScope<'a> {
+    pub restricted: bool,
+    pub groups: &'a HashSet<Uuid>,
+}
+
+pub fn scope_within(held: &RoleScope, wanted: &RoleScope) -> bool {
+    !held.restricted || (wanted.restricted && wanted.groups.is_subset(held.groups))
+}
+
+async fn role_scope(
+    db: &impl sea_orm::ConnectionTrait,
+    role_id: Uuid,
+) -> Result<(bool, HashSet<Uuid>), DbErr> {
+    let Some(found) = Role::find_by_id(role_id).one(db).await? else {
+        return Ok((false, HashSet::new()));
+    };
+    let groups = RoleResourceGroups::find()
+        .filter(role_resource_groups::Column::RoleId.eq(role_id))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|row| row.resource_group_id)
+        .collect();
+    Ok((found.restrict_resource_groups, groups))
+}
+
+pub async fn ensure_scope_held(
+    db: &impl sea_orm::ConnectionTrait,
+    actor_id: Uuid,
+    organization_id: Uuid,
+    wanted: &RoleScope<'_>,
+) -> Result<(), GrantError> {
+    let (restricted, groups) = match membership(db, actor_id, organization_id).await? {
+        Some(member) => role_scope(db, member.role_id).await?,
+        None => (true, HashSet::new()),
+    };
+    let held = RoleScope {
+        restricted,
+        groups: &groups,
+    };
+    match scope_within(&held, wanted) {
+        true => Ok(()),
+        false => Err(GrantError::Forbidden),
+    }
+}
+
 pub async fn ensure_role_grantable(
     db: &impl sea_orm::ConnectionTrait,
     actor_id: Uuid,
@@ -113,6 +159,17 @@ pub async fn ensure_role_grantable(
         .ok_or(GrantError::UnknownRole)?;
     let wanted = role_permission_ids(db, role_id).await?;
     ensure_permissions_held(db, actor_id, organization_id, &wanted).await?;
+    let (restricted, groups) = role_scope(db, role_id).await?;
+    ensure_scope_held(
+        db,
+        actor_id,
+        organization_id,
+        &RoleScope {
+            restricted,
+            groups: &groups,
+        },
+    )
+    .await?;
     Ok(target)
 }
 
@@ -184,30 +241,35 @@ pub async fn ensure_role_change_allowed(
     ensure_not_last_admin(db, organization_id, target_user_id).await
 }
 
-pub async fn ensure_group_role_grantable(
-    db: &impl sea_orm::ConnectionTrait,
-    actor_id: Uuid,
-    organization_id: Uuid,
-    group_id: Uuid,
-    role_id: Uuid,
-) -> Result<role::Model, GrantError> {
-    let target = Role::find_by_id(role_id)
-        .filter(role::Column::OrganizationId.eq(organization_id))
-        .one(db)
-        .await?
-        .ok_or(GrantError::UnknownRole)?;
-    let wanted = role_permission_ids(db, role_id).await?;
-    let mut held = user_permission_ids(db, actor_id, organization_id).await?;
-    let in_group = ResourceGroupMembers::find()
-        .filter(resource_group_members::Column::ResourceGroupId.eq(group_id))
-        .filter(resource_group_members::Column::UserId.eq(actor_id))
-        .one(db)
-        .await?;
-    if let Some(member) = in_group {
-        held.extend(role_permission_ids(db, member.role_id).await?);
+#[cfg(test)]
+mod scope_tests {
+    use super::{scope_within, RoleScope};
+    use std::collections::HashSet;
+    use uuid::Uuid;
+
+    fn scope(restricted: bool, groups: &HashSet<Uuid>) -> RoleScope<'_> {
+        RoleScope { restricted, groups }
     }
-    match wanted.is_subset(&held) {
-        true => Ok(target),
-        false => Err(GrantError::Forbidden),
+
+    #[test]
+    fn unrestricted_actors_can_grant_any_scope() {
+        let any: HashSet<Uuid> = [Uuid::new_v4()].into();
+        let none = HashSet::new();
+        assert!(scope_within(&scope(false, &none), &scope(false, &none)));
+        assert!(scope_within(&scope(false, &none), &scope(true, &any)));
+    }
+
+    #[test]
+    fn restricted_actors_can_only_grant_a_subset() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let held: HashSet<Uuid> = [a].into();
+        let subset: HashSet<Uuid> = [a].into();
+        let wider: HashSet<Uuid> = [a, b].into();
+        let none = HashSet::new();
+        assert!(scope_within(&scope(true, &held), &scope(true, &subset)));
+        assert!(scope_within(&scope(true, &held), &scope(true, &none)));
+        assert!(!scope_within(&scope(true, &held), &scope(true, &wider)));
+        assert!(!scope_within(&scope(true, &held), &scope(false, &none)));
     }
 }

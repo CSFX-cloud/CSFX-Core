@@ -4,7 +4,7 @@ use crate::{
         jwt::Claims,
         middleware::authenticate,
     },
-    rbac_service::RbacService,
+    rbac_service::{RbacService, ResourceGroupAccess},
     AppState,
 };
 use axum::{
@@ -63,35 +63,29 @@ async fn check(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    if allowed || allowed_through_group(parts, state, &rbac, &claims, resource, action).await? {
-        return Ok(claims);
+    if !allowed {
+        return Err(StatusCode::FORBIDDEN);
     }
-    Err(StatusCode::FORBIDDEN)
+    ensure_group_in_scope(parts, state, &rbac, &claims).await?;
+    Ok(claims)
 }
 
-async fn allowed_through_group(
+async fn ensure_group_in_scope(
     parts: &Parts,
     state: &AppState,
     rbac: &RbacService,
     claims: &Claims,
-    resource: &str,
-    action: &str,
-) -> Result<bool, StatusCode> {
-    let internal = |_| StatusCode::INTERNAL_SERVER_ERROR;
+) -> Result<(), StatusCode> {
+    let access = rbac
+        .resource_group_access(claims.user_id, state.default_org_id)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if matches!(access, ResourceGroupAccess::All) {
+        return Ok(());
+    }
     match group_scope::resolve(parts, state).await? {
-        Some(GroupScope::Group(group)) => rbac
-            .has_group_permission(claims.user_id, group, resource, action)
-            .await
-            .map_err(internal),
-        Some(GroupScope::Creation) => rbac
-            .has_any_group_permission(claims.user_id, resource, action)
-            .await
-            .map_err(internal),
-        Some(GroupScope::Listing) => rbac
-            .has_any_group_permission(claims.user_id, "resource_groups", "view")
-            .await
-            .map_err(internal),
-        None => Ok(false),
+        Some(GroupScope::Group(group)) if !access.allows(group) => Err(StatusCode::FORBIDDEN),
+        _ => Ok(()),
     }
 }
 

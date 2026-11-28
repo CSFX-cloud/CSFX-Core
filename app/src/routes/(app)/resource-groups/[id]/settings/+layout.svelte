@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Component, Snippet } from "svelte";
-    import { ChevronLeft, Network, ShieldCheck, SlidersHorizontal, Users } from "@lucide/svelte";
+    import { ChevronLeft, Network, ShieldCheck, SlidersHorizontal } from "@lucide/svelte";
     import { page } from "$app/state";
     import GroupHero from "$lib/components/resource-group/group-hero.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
@@ -25,7 +25,6 @@
 
     const groups: SettingsGroup[] = [
         { title: "Group", links: [{ href: `${root}/general`, label: "General", icon: SlidersHorizontal }] },
-        { title: "Access", links: [{ href: `${root}/access`, label: "Members", icon: Users }] },
         {
             title: "Networking",
             links: [

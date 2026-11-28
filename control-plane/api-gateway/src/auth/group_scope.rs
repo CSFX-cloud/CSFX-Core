@@ -1,13 +1,20 @@
 use axum::{
-    http::{request::Parts, Method, StatusCode},
-    response::Json,
+    body::{to_bytes, Body},
+    http::{header, request::Parts, Method, StatusCode},
+    response::{Json, Response},
 };
 use entity::{Buckets, Volumes, WorkloadStacks, Workloads};
 use sea_orm::EntityTrait;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::{rbac_service::RbacService, routes::proxy::ProxyError, AppState};
+use crate::{
+    rbac_service::{RbacService, ResourceGroupAccess},
+    routes::proxy::ProxyError,
+    AppState,
+};
+
+const MAX_LISTING_BYTES: usize = 64 * 1024 * 1024;
 
 pub enum GroupScope {
     Group(Uuid),
@@ -65,7 +72,7 @@ pub async fn resolve(parts: &Parts, state: &AppState) -> Result<Option<GroupScop
     }
 }
 
-pub fn body_group_id(body: &[u8]) -> Option<Uuid> {
+fn body_group_id(body: &[u8]) -> Option<Uuid> {
     serde_json::from_slice::<Value>(body)
         .ok()?
         .get("resource_group_id")?
@@ -74,42 +81,107 @@ pub fn body_group_id(body: &[u8]) -> Option<Uuid> {
         .ok()
 }
 
-pub async fn ensure_allowed_in_body_group(
+fn denied() -> ProxyError {
+    (
+        StatusCode::FORBIDDEN,
+        Json(
+            json!({ "error": "forbidden", "message": "this role has no access to that resource group" }),
+        ),
+    )
+}
+
+fn failed() -> ProxyError {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({ "error": "permission check failed" })),
+    )
+}
+
+pub async fn resource_group_access(
+    state: &AppState,
+    user_id: Uuid,
+) -> Result<ResourceGroupAccess, ProxyError> {
+    RbacService::new(state.db_conn.clone())
+        .resource_group_access(user_id, state.default_org_id)
+        .await
+        .map_err(|_| failed())
+}
+
+pub async fn ensure_body_group_in_scope(
     state: &AppState,
     user_id: Uuid,
     body: &[u8],
-    resource: &str,
-    action: &str,
 ) -> Result<(), ProxyError> {
-    let denied = || {
-        (
-            StatusCode::FORBIDDEN,
-            Json(
-                json!({ "error": "forbidden", "message": "missing permission for this resource group" }),
-            ),
-        )
-    };
-    let rbac = RbacService::new(state.db_conn.clone());
-    let failed = |_| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": "permission check failed" })),
-        )
-    };
-    if rbac
-        .has_permission(user_id, state.default_org_id, resource, action)
-        .await
-        .map_err(failed)?
-    {
-        return Ok(());
+    match resource_group_access(state, user_id).await? {
+        ResourceGroupAccess::All => Ok(()),
+        access => match body_group_id(body) {
+            Some(group) if access.allows(group) => Ok(()),
+            _ => Err(denied()),
+        },
     }
-    let group = body_group_id(body).ok_or_else(denied)?;
-    match rbac
-        .has_group_permission(user_id, group, resource, action)
+}
+
+fn visible_items(items: Vec<Value>, access: &ResourceGroupAccess) -> Vec<Value> {
+    if matches!(access, ResourceGroupAccess::All) {
+        return items;
+    }
+    items
+        .into_iter()
+        .filter(|item| {
+            item.get("resource_group_id")
+                .and_then(Value::as_str)
+                .and_then(|raw| raw.parse().ok())
+                .is_some_and(|group| access.allows(group))
+        })
+        .collect()
+}
+
+pub async fn restrict_listing(
+    state: &AppState,
+    user_id: Uuid,
+    response: Response,
+) -> Result<Response, ProxyError> {
+    let access = resource_group_access(state, user_id).await?;
+    if matches!(access, ResourceGroupAccess::All) || !response.status().is_success() {
+        return Ok(response);
+    }
+    let (mut head, body) = response.into_parts();
+    let bytes = to_bytes(body, MAX_LISTING_BYTES)
         .await
-        .map_err(failed)?
-    {
-        true => Ok(()),
-        false => Err(denied()),
+        .map_err(|_| failed())?;
+    let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(&bytes) else {
+        return Err(denied());
+    };
+    let visible = visible_items(items, &access);
+    let payload = serde_json::to_vec(&visible).map_err(|_| failed())?;
+    head.headers.remove(header::CONTENT_LENGTH);
+    Ok(Response::from_parts(head, Body::from(payload)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_items;
+    use crate::rbac_service::ResourceGroupAccess;
+    use serde_json::json;
+    use std::{collections::HashSet, sync::Arc};
+    use uuid::Uuid;
+
+    #[test]
+    fn restricted_listings_keep_only_allowed_groups() {
+        let allowed = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let items = vec![
+            json!({ "id": 1, "resource_group_id": allowed }),
+            json!({ "id": 2, "resource_group_id": other }),
+            json!({ "id": 3, "resource_group_id": null }),
+            json!({ "id": 4 }),
+        ];
+        let access = ResourceGroupAccess::Only(Arc::new(HashSet::from([allowed])));
+        let kept = visible_items(items.clone(), &access);
+        assert_eq!(kept, vec![items[0].clone()]);
+        assert_eq!(
+            visible_items(items.clone(), &ResourceGroupAccess::All).len(),
+            4
+        );
     }
 }

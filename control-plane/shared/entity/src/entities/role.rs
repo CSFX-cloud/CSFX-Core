@@ -10,6 +10,7 @@ pub struct Model {
     pub description: Option<String>,
     pub organization_id: Uuid,
     pub is_system_role: bool,
+    pub restrict_resource_groups: bool,
     pub created_at: DateTime,
 }
 

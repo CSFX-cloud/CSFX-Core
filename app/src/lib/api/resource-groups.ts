@@ -273,23 +273,6 @@ export const listVpnPeers = (id: string) =>
 export const revokeVpnPeer = (id: string, peerId: string) =>
     api<void>('DELETE', `/resource-groups/${id}/vpn-peers/${peerId}`);
 
-export interface GroupMember {
-    user_id: string;
-    username: string;
-    role_id: string;
-    role_name: string;
-    created_at: string;
-}
-
-export const listGroupMembers = (id: string) =>
-    api<GroupMember[]>('GET', `/resource-groups/${id}/access`);
-
-export const setGroupMember = (id: string, userId: string, roleId: string) =>
-    api<void>('PUT', `/resource-groups/${id}/access/${userId}`, { role_id: roleId });
-
-export const removeGroupMember = (id: string, userId: string) =>
-    api<void>('DELETE', `/resource-groups/${id}/access/${userId}`);
-
 export interface SiteLink {
     id: string;
     name: string;

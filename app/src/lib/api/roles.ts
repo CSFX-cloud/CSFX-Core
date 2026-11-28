@@ -14,12 +14,16 @@ export interface Role {
     description: string | null;
     is_system_role: boolean;
     permission_ids: string[];
+    restrict_resource_groups: boolean;
+    resource_group_ids: string[];
 }
 
 export interface RoleInput {
     name: string;
     description: string | null;
     permission_ids: string[];
+    restrict_resource_groups: boolean;
+    resource_group_ids: string[];
 }
 
 export const listRoles = () =>

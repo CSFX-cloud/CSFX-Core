@@ -4,16 +4,14 @@ use sea_orm_migration::prelude::*;
 pub struct Migration;
 
 const UP: &str = r#"
-CREATE TABLE IF NOT EXISTS resource_group_members (
-    id UUID PRIMARY KEY,
-    resource_group_id UUID NOT NULL REFERENCES resource_groups (id) ON DELETE CASCADE,
-    user_id UUID NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+ALTER TABLE role
+    ADD COLUMN IF NOT EXISTS restrict_resource_groups BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS role_resource_groups (
     role_id UUID NOT NULL REFERENCES role (id) ON DELETE CASCADE,
-    created_at TIMESTAMP NOT NULL,
-    UNIQUE (resource_group_id, user_id)
+    resource_group_id UUID NOT NULL REFERENCES resource_groups (id) ON DELETE CASCADE,
+    PRIMARY KEY (role_id, resource_group_id)
 );
-CREATE INDEX IF NOT EXISTS idx_resource_group_members_user_id
-    ON resource_group_members (user_id);
 
 CREATE TABLE IF NOT EXISTS resource_group_site_links (
     id UUID PRIMARY KEY,
@@ -30,8 +28,8 @@ CREATE TABLE IF NOT EXISTS resource_group_site_links (
 
 const DOWN: &str = r#"
 DROP TABLE IF EXISTS resource_group_site_links;
-DROP INDEX IF EXISTS idx_resource_group_members_user_id;
-DROP TABLE IF EXISTS resource_group_members;
+DROP TABLE IF EXISTS role_resource_groups;
+ALTER TABLE role DROP COLUMN IF EXISTS restrict_resource_groups;
 "#;
 
 #[async_trait::async_trait]
