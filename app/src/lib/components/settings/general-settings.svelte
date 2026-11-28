@@ -1,6 +1,9 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
+    import { RESOURCE_NAV } from "$lib/components/shell/navigation";
+    import { FAVORITES_ENTRY, sidebarPreferences } from "$lib/components/shell/sidebar-preferences.svelte";
+    import Switch from "$lib/components/shell/switch.svelte";
     import { auth } from "$lib/auth/store.svelte";
     import { getSshAccess, setSshAccess, type SshAccess } from "$lib/auth/api";
     import { theme, type ThemePreference } from "$lib/utils/theme.svelte";
@@ -9,6 +12,11 @@
         { value: "system", label: "System" },
         { value: "light", label: "Light" },
         { value: "dark", label: "Dark" },
+    ];
+
+    const SIDEBAR_ENTRIES = [
+        ...RESOURCE_NAV.map((item) => ({ key: item.href, label: item.title })),
+        { key: FAVORITES_ENTRY, label: "Favorites" },
     ];
 
     let error = $state<string | null>(null);
@@ -67,6 +75,19 @@
                 {/each}
             </div>
         </div>
+    </section>
+
+    <section class="cx-panel st-panel" aria-labelledby="st-sidebar">
+        <div>
+            <h3 id="st-sidebar">Sidebar</h3>
+            <p>Choose which resources show up in the navigation. Applies to this browser only.</p>
+        </div>
+        {#each SIDEBAR_ENTRIES as entry (entry.key)}
+            <div class="st-split">
+                <span>{entry.label}</span>
+                <Switch checked={sidebarPreferences.isVisible(entry.key)} label="Show {entry.label}" onchange={(visible) => sidebarPreferences.setVisible(entry.key, visible)} />
+            </div>
+        {/each}
     </section>
 
     {#if ssh}

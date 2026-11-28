@@ -7,6 +7,7 @@
     import { commandPalette } from "$lib/components/command-palette/command-palette-store.svelte.js";
     import RgIcon from "$lib/components/rg-icon.svelte";
     import { favorites } from "$lib/components/shell/favorites.svelte";
+    import { FAVORITES_ENTRY, sidebarPreferences } from "$lib/components/shell/sidebar-preferences.svelte";
     import UserAvatar from "$lib/components/user-avatar.svelte";
     import { isActive, PRIMARY_NAV, RESOURCE_NAV, SETTINGS_NAV, type NavItem } from "$lib/components/shell/navigation";
 
@@ -37,6 +38,8 @@
         void page.url.pathname;
         favorites.load();
     });
+
+    const visibleResources = $derived(RESOURCE_NAV.filter((item) => sidebarPreferences.isVisible(item.href)));
 
     async function signOut() {
         menuOpen = false;
@@ -77,10 +80,12 @@
 
     {#each PRIMARY_NAV as item (item.href)}{@render link(item)}{/each}
 
-    <div class="cx-side__section">Resources</div>
-    {#each RESOURCE_NAV as item (item.href)}{@render link(item)}{/each}
+    {#if visibleResources.length > 0}
+        <div class="cx-side__section">Resources</div>
+        {#each visibleResources as item (item.href)}{@render link(item)}{/each}
+    {/if}
 
-    {#if favorites.groups.length > 0}
+    {#if favorites.groups.length > 0 && sidebarPreferences.isVisible(FAVORITES_ENTRY)}
         <div class="cx-side__section">Favorites</div>
         {#each favorites.groups as group (group.id)}
             {@const href = `/resource-groups/${group.id}`}
