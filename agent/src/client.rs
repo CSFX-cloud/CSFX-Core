@@ -517,7 +517,8 @@ impl ApiClient {
         resource_group_id: &str,
     ) -> Result<Vec<SitePeer>> {
         let path = format!("/api/resource-groups/{resource_group_id}/site-peers");
-        self.get_json(&path, "fetch resource group site peers").await
+        self.get_json(&path, "fetch resource group site peers")
+            .await
     }
 
     pub async fn fetch_active_resource_group_ids(&self) -> Result<Vec<String>> {
