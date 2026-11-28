@@ -11,7 +11,10 @@ interface NetworkSample {
     rx: number;
     tx: number;
     at: number;
+    source: NetworkSource;
 }
+
+type NetworkSource = "poll" | "live";
 
 const HISTORY_LENGTH = 60;
 const POLL_INTERVAL_MS = 5000;
@@ -59,7 +62,7 @@ export class NodeLiveMetrics {
         try {
             const latest = await getNodeMetricsLatest(this.#nodeId);
             this.metrics = latest;
-            this.#push(latest.cpu_usage_percent, latest.memory_used_bytes, latest.memory_total_bytes, latest.network_rx_bytes, latest.network_tx_bytes);
+            this.#push("poll", latest.cpu_usage_percent, latest.memory_used_bytes, latest.memory_total_bytes, latest.network_rx_bytes, latest.network_tx_bytes);
             this.error = null;
         } catch {
             this.error = "No metrics available";
@@ -113,20 +116,26 @@ export class NodeLiveMetrics {
             hostname: previous?.hostname ?? null,
             uptime_seconds: sample.uptime_seconds,
         };
-        this.#push(sample.cpu_usage_percent, sample.memory_used_bytes, sample.memory_total_bytes, sample.network_rx_bytes, sample.network_tx_bytes);
+        this.#push("live", sample.cpu_usage_percent, sample.memory_used_bytes, sample.memory_total_bytes, sample.network_rx_bytes, sample.network_tx_bytes);
     }
 
-    #networkRates(rxBytes: number | null, txBytes: number | null, now: number): { rxBps: number; txBps: number } {
+    #networkRates(source: NetworkSource, rxBytes: number | null, txBytes: number | null, now: number): { rxBps: number; txBps: number } {
         const previous = this.#lastNetwork;
-        if (rxBytes != null && txBytes != null) this.#lastNetwork = { rx: rxBytes, tx: txBytes, at: now };
-        if (!previous || rxBytes == null || txBytes == null) return { rxBps: 0, txBps: 0 };
-        const elapsed = (now - previous.at) / MS_PER_SECOND;
-        if (elapsed <= 0) return { rxBps: 0, txBps: 0 };
-        return { rxBps: Math.max(0, (rxBytes - previous.rx) / elapsed), txBps: Math.max(0, (txBytes - previous.tx) / elapsed) };
+        if (rxBytes == null || txBytes == null) return this.#lastRates();
+        this.#lastNetwork = { rx: rxBytes, tx: txBytes, at: now, source };
+        const elapsed = previous ? (now - previous.at) / MS_PER_SECOND : 0;
+        const comparable = previous && previous.source === source && elapsed > 0 && rxBytes >= previous.rx && txBytes >= previous.tx;
+        if (!previous || !comparable) return this.#lastRates();
+        return { rxBps: (rxBytes - previous.rx) / elapsed, txBps: (txBytes - previous.tx) / elapsed };
     }
 
-    #push(cpu: number | null, memoryUsed: number | null, memoryTotal: number | null, rxBytes: number | null, txBytes: number | null) {
-        const rates = this.#networkRates(rxBytes, txBytes, Date.now());
+    #lastRates(): { rxBps: number; txBps: number } {
+        const last = this.history[this.history.length - 1];
+        return { rxBps: last?.rxBps ?? 0, txBps: last?.txBps ?? 0 };
+    }
+
+    #push(source: NetworkSource, cpu: number | null, memoryUsed: number | null, memoryTotal: number | null, rxBytes: number | null, txBytes: number | null) {
+        const rates = this.#networkRates(source, rxBytes, txBytes, Date.now());
         const next = [...this.history, { cpu: cpu ?? 0, memory: percentOf(memoryUsed, memoryTotal), ...rates }];
         this.history = next.slice(-HISTORY_LENGTH);
     }

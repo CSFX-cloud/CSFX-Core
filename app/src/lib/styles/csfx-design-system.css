@@ -12,7 +12,7 @@
   --shadow-window:0 32px 80px rgba(0,0,0,.55),0 8px 24px rgba(0,0,0,.35);
   --shadow-soft:0 16px 40px rgba(0,0,0,.45);
   --focus-halo:rgba(245,245,245,.14);
-  --chart-cpu:#2dd4bf;--chart-memory:#3b82f6;
+  --chart-cpu:#2dd4bf;--chart-memory:#3b82f6;--chart-rx:#a78bfa;--chart-tx:#f472b6;
   --scrim:rgba(5,5,5,.72);
   --tp-a:rgba(90,67,48,.28);--tp-b:rgba(17,48,42,.45);--tp-dot:#232323;
   --syn-keyword:#7b93ff;--syn-string:var(--success);--syn-number:var(--warning);--syn-comment:var(--ink-muted);--syn-key:var(--ink);
@@ -25,7 +25,7 @@
   --syn-keyword:#3451d1;
   --cx-accent:#0a0a0a;--accent-hover:#262626;--on-accent:#fafafa;--focus-ring:#0a0a0a;--focus-halo:rgba(10,10,10,.08);
   --success:#11702f;--success-tint:rgba(17,112,47,.08);--warning:#9c4a06;--warning-tint:rgba(156,74,6,.08);--danger:#c42b2b;--danger-tint:rgba(196,43,43,.08);--info:#1d4ed8;--info-tint:rgba(29,78,216,.08);
-  --chart-cpu:#0d9488;--chart-memory:#2563eb;
+  --chart-cpu:#0d9488;--chart-memory:#2563eb;--chart-rx:#7c3aed;--chart-tx:#db2777;
   --stage-slate:#d9e2ec;--stage-olive:#ede3c6;--stage-teal:#cfe7de;--stage-ember:#f0d8bf;
   --shadow-window:0 28px 64px rgba(16,24,32,.12),0 6px 18px rgba(16,24,32,.06);
   --shadow-soft:0 12px 32px rgba(16,24,32,.10),0 2px 8px rgba(16,24,32,.05);

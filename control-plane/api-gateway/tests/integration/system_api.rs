@@ -124,6 +124,7 @@ async fn history_endpoints_bucket_metrics_by_range() {
         assert_eq!(status, StatusCode::OK, "{range}");
         assert_eq!(points[0]["cpu"], 40.0);
         assert_eq!(points[0]["memory"], 25.0);
+        assert_eq!(points[0]["rx_bps"], 0.0);
     }
     let (_, everything) = harness.get("/api/system/stats/usage").await;
     assert!(everything.is_array());

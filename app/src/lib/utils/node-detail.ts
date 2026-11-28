@@ -2,9 +2,13 @@ import type { DiskInfo } from "$lib/api/nodes";
 import type { HistoryPoint } from "$lib/components/nodes/detail/node-live.svelte";
 import type { Tone } from "$lib/utils/dashboard";
 
+export type TrafficPoint = Pick<HistoryPoint, "rxBps" | "txBps">;
+
 export interface TrafficPaths {
     rx: string;
     tx: string;
+    rxArea: string;
+    txArea: string;
 }
 
 const PERCENT = 100;
@@ -39,7 +43,7 @@ export function diskUsage(disk: DiskInfo): number {
     return disk.total_bytes > 0 ? clampPercent((disk.used_bytes / disk.total_bytes) * PERCENT) : 0;
 }
 
-export function trafficCeiling(points: HistoryPoint[]): number {
+export function trafficCeiling(points: TrafficPoint[]): number {
     const peak = Math.max(0, ...points.map((point) => Math.max(point.rxBps, point.txBps)));
     if (peak <= MIN_TRAFFIC_CEILING) return MIN_TRAFFIC_CEILING;
     const magnitude = 10 ** Math.floor(Math.log10(peak));
@@ -56,12 +60,15 @@ function trafficLine(values: number[], ceiling: number): string {
         .join("");
 }
 
-export function trafficPaths(points: HistoryPoint[], ceiling: number): TrafficPaths {
-    if (points.length < 2) return { rx: "", tx: "" };
-    return {
-        rx: trafficLine(points.map((point) => point.rxBps), ceiling),
-        tx: trafficLine(points.map((point) => point.txBps), ceiling),
-    };
+function trafficArea(line: string): string {
+    return `${line}L${TRAFFIC_WIDTH} ${TRAFFIC_BASELINE}L0 ${TRAFFIC_BASELINE}Z`;
+}
+
+export function trafficPaths(points: TrafficPoint[], ceiling: number): TrafficPaths {
+    if (points.length < 2) return { rx: "", tx: "", rxArea: "", txArea: "" };
+    const rx = trafficLine(points.map((point) => point.rxBps), ceiling);
+    const tx = trafficLine(points.map((point) => point.txBps), ceiling);
+    return { rx, tx, rxArea: trafficArea(rx), txArea: trafficArea(tx) };
 }
 
 export function resolvedPercent(percent: number | null | undefined, used: number | null | undefined, total: number | null | undefined): number | null {
