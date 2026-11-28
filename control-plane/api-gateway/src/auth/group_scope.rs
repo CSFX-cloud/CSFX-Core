@@ -5,6 +5,7 @@ use axum::{
 };
 use entity::{Buckets, Volumes, WorkloadStacks, Workloads};
 use sea_orm::EntityTrait;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -72,13 +73,15 @@ pub async fn resolve(parts: &Parts, state: &AppState) -> Result<Option<GroupScop
     }
 }
 
+#[derive(Deserialize)]
+struct GroupBody {
+    resource_group_id: Option<Uuid>,
+}
+
 fn body_group_id(body: &[u8]) -> Option<Uuid> {
-    serde_json::from_slice::<Value>(body)
+    serde_json::from_slice::<GroupBody>(body)
         .ok()?
-        .get("resource_group_id")?
-        .as_str()?
-        .parse()
-        .ok()
+        .resource_group_id
 }
 
 fn denied() -> ProxyError {

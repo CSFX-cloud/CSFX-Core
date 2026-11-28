@@ -5,8 +5,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::common::{
-    insert_agent, insert_resource_group, insert_volume, placing, request_with_volumes,
-    small_request, unique_name, Placing,
+    insert_agent, insert_resource_group, insert_volume, placing, placing_exclusive,
+    request_with_volumes, small_request, unique_name, Placing,
 };
 
 fn request_with_ports(name: &str, node_port: u16) -> CreateWorkloadRequest {
@@ -114,7 +114,7 @@ async fn deleting_a_workload_removes_its_placement() {
 #[tokio::test]
 #[ignore = "requires postgres"]
 async fn pending_workloads_are_placed_by_the_retry_loop() {
-    let fixture = placing().await;
+    let fixture = placing_exclusive().await;
     let pending = workloads::create(&fixture.db, &small_request(&unique_name("retry")), None)
         .await
         .unwrap();
@@ -460,7 +460,7 @@ async fn failover_without_capacity_releases_workloads_to_pending() {
 #[tokio::test]
 #[ignore = "requires postgres"]
 async fn replacement_placement_avoids_node_port_conflicts() {
-    let fixture = placing().await;
+    let fixture = placing_exclusive().await;
     let host = insert_agent(&fixture.db).await;
     let node_port =
         30000 + u16::from_le_bytes(Uuid::new_v4().as_bytes()[..2].try_into().unwrap()) % 2768;
