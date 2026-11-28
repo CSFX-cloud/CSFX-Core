@@ -77,6 +77,9 @@
 
     {#each PRIMARY_NAV as item (item.href)}{@render link(item)}{/each}
 
+    <div class="cx-side__section">Resources</div>
+    {#each RESOURCE_NAV as item (item.href)}{@render link(item)}{/each}
+
     {#if favorites.groups.length > 0}
         <div class="cx-side__section">Favorites</div>
         {#each favorites.groups as group (group.id)}
@@ -87,9 +90,6 @@
             </a>
         {/each}
     {/if}
-
-    <div class="cx-side__section">Resources</div>
-    {#each RESOURCE_NAV as item (item.href)}{@render link(item)}{/each}
 
     <div class="db-side__foot">
         {#if latestRelease}
