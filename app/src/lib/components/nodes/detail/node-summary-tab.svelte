@@ -15,8 +15,11 @@
         { value: "24h", label: "24H" },
         { value: "7d", label: "7D" },
     ];
+    const TRAFFIC_RANGES: { value: TrafficRange; label: string }[] = [{ value: "live", label: "LIVE" }, ...RANGES];
     const USAGE_INTERVAL_MS = 30000;
     const VISIBLE_ALERTS = 5;
+
+    type TrafficRange = "live" | UsageRange;
 
     type Props = {
         node: Node;
@@ -31,6 +34,8 @@
 
     let range = $state<UsageRange>("1h");
     let usageHistory = $state<UsageHistoryPoint[]>([]);
+    let trafficRange = $state<TrafficRange>("live");
+    let trafficHistory = $state<UsageHistoryPoint[]>([]);
 
     const cpu = $derived(metrics?.cpu_usage_percent ?? null);
     const memory = $derived(resolvedPercent(metrics?.memory_usage_percent, metrics?.memory_used_bytes, metrics?.memory_total_bytes));
@@ -50,6 +55,22 @@
         const timer = setInterval(load, USAGE_INTERVAL_MS);
         return () => clearInterval(timer);
     });
+
+    $effect(() => {
+        const selected = trafficRange;
+        if (selected === "live" || !auth.user) return;
+        const load = async () => {
+            const points = await getUsageHistory(selected, node.id).catch(() => []);
+            if (selected === trafficRange) trafficHistory = points;
+        };
+        load();
+        const timer = setInterval(load, USAGE_INTERVAL_MS);
+        return () => clearInterval(timer);
+    });
+
+    const trafficPoints = $derived(
+        trafficRange === "live" ? history : trafficHistory.map((point) => ({ rxBps: point.rx_bps, txBps: point.tx_bps })),
+    );
 
     const details = $derived([
         { label: "ID", value: node.id.slice(0, 8), mono: true },
@@ -124,10 +145,17 @@
                 <div class="cx-panel__head">
                     <div>
                         <h2 class="cx-panel__title" id="nd-net">Network traffic</h2>
-                        <p class="cx-panel__sub">Receive and transmit, live</p>
+                        <p class="cx-panel__sub">Receive and transmit</p>
+                    </div>
+                    <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Traffic time range">
+                        {#each TRAFFIC_RANGES as entry (entry.value)}
+                            <button class="cx-tab" role="tab" type="button" aria-selected={entry.value === trafficRange} onclick={() => (trafficRange = entry.value)}>
+                                {entry.label}
+                            </button>
+                        {/each}
                     </div>
                 </div>
-                <TrafficChart points={history} />
+                <TrafficChart points={trafficPoints} />
             </section>
         </div>
 

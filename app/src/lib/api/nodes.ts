@@ -127,6 +127,8 @@ export interface UsageHistoryPoint {
     cpu: number;
     memory: number;
     disk: number;
+    rx_bps: number;
+    tx_bps: number;
 }
 
 export type UsageRange = '1h' | '24h' | '7d';

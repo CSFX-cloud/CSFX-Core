@@ -33,6 +33,8 @@
             cpu,
             memory: workload.memory_bytes > 0 ? (memoryBytes / workload.memory_bytes) * PERCENT : 0,
             disk: 0,
+            rx_bps: 0,
+            tx_bps: 0,
         };
         samples = [...untrack(() => samples), point].slice(-SAMPLE_CAPACITY);
     });

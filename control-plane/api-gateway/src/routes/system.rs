@@ -81,6 +81,8 @@ pub struct UsageHistoryPoint {
     pub cpu: f64,
     pub memory: f64,
     pub disk: f64,
+    pub rx_bps: f64,
+    pub tx_bps: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -329,13 +331,35 @@ fn usage_history_sql(interval: &str, bucket_seconds: i64, agent_id: Option<Uuid>
         .unwrap_or_default();
     format!(
         r#"
+        WITH per_agent AS (
+            SELECT
+                agent_id,
+                to_timestamp(floor(extract(epoch from timestamp) / {bucket_seconds}) * {bucket_seconds}) AS bucket,
+                AVG(cpu_usage_percent) AS cpu,
+                AVG(memory_usage_percent) AS memory,
+                AVG(disk_usage_percent) AS disk,
+                MAX(network_rx_bytes) AS rx_total,
+                MAX(network_tx_bytes) AS tx_total
+            FROM agent_metrics
+            WHERE timestamp >= NOW() - INTERVAL '{interval}' {agent_filter}
+            GROUP BY agent_id, bucket
+        ),
+        rated AS (
+            SELECT
+                bucket, cpu, memory, disk,
+                (GREATEST(rx_total - LAG(rx_total) OVER w, 0) / {bucket_seconds}.0)::double precision AS rx_bps,
+                (GREATEST(tx_total - LAG(tx_total) OVER w, 0) / {bucket_seconds}.0)::double precision AS tx_bps
+            FROM per_agent
+            WINDOW w AS (PARTITION BY agent_id ORDER BY bucket)
+        )
         SELECT
-            to_timestamp(floor(extract(epoch from timestamp) / {bucket_seconds}) * {bucket_seconds}) AS bucket,
-            AVG(cpu_usage_percent) AS cpu,
-            AVG(memory_usage_percent) AS memory,
-            AVG(disk_usage_percent) AS disk
-        FROM agent_metrics
-        WHERE timestamp >= NOW() - INTERVAL '{interval}' {agent_filter}
+            bucket,
+            AVG(cpu) AS cpu,
+            AVG(memory) AS memory,
+            AVG(disk) AS disk,
+            COALESCE(SUM(rx_bps), 0) AS rx_bps,
+            COALESCE(SUM(tx_bps), 0) AS tx_bps
+        FROM rated
         GROUP BY bucket
         ORDER BY bucket ASC
         "#
@@ -344,7 +368,7 @@ fn usage_history_sql(interval: &str, bucket_seconds: i64, agent_id: Option<Uuid>
 
 fn usage_point(row: QueryResult) -> UsageHistoryPoint {
     let bucket = bucket_timestamp(&row);
-    let percent = |column: &str| {
+    let number = |column: &str| {
         row.try_get::<Option<f64>>("", column)
             .ok()
             .flatten()
@@ -352,9 +376,11 @@ fn usage_point(row: QueryResult) -> UsageHistoryPoint {
     };
     UsageHistoryPoint {
         bucket,
-        cpu: percent("cpu"),
-        memory: percent("memory"),
-        disk: percent("disk"),
+        cpu: number("cpu"),
+        memory: number("memory"),
+        disk: number("disk"),
+        rx_bps: number("rx_bps"),
+        tx_bps: number("tx_bps"),
     }
 }
 
@@ -396,6 +422,7 @@ mod tests {
         let filtered = usage_history_sql("7 days", 3600, Some(agent));
         assert!(filtered.contains("INTERVAL '7 days'"));
         assert!(filtered.contains("/ 3600) * 3600"));
+        assert!(filtered.contains("LAG(rx_total)"));
         assert!(filtered.contains(&format!("AND agent_id = '{agent}'")));
 
         let unfiltered = usage_history_sql("1 hour", 60, None);
