@@ -2,6 +2,7 @@
     import type { Component, Snippet } from "svelte";
     import { ChevronLeft, Network, ShieldCheck, SlidersHorizontal, Users } from "@lucide/svelte";
     import { page } from "$app/state";
+    import GroupHero from "$lib/components/resource-group/group-hero.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
 
@@ -41,6 +42,18 @@
         return () => breadcrumb.set(null);
     });
 </script>
+
+{#if rg.group}
+    <div class="db-content" style="flex: none; padding-bottom: 0">
+        <GroupHero
+            group={rg.group}
+            {base}
+            health={rg.health}
+            onupdated={(updated) => (rg.group = updated)}
+            onerror={(message) => (rg.error = message)}
+        />
+    </div>
+{/if}
 
 <div class="st-main">
     <nav class="st-nav" aria-label="Resource group settings">
