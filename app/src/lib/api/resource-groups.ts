@@ -259,6 +259,26 @@ export const deleteResourceGroupIconImage = (id: string) =>
 export const deleteResourceGroup = (id: string) =>
     api<void>('DELETE', `/resource-groups/${id}`);
 
+export interface VpnPeer {
+    id: string;
+    user_id: string;
+    username: string | null;
+    client_tunnel_ip: string;
+    created_at: string;
+}
+
+export const listVpnPeers = (id: string) =>
+    api<VpnPeer[]>('GET', `/resource-groups/${id}/vpn/peers`);
+
+export const revokeVpnPeer = (id: string, peerId: string) =>
+    api<void>('DELETE', `/resource-groups/${id}/vpn-peers/${peerId}`);
+
+export async function createVpnConfig(id: string): Promise<{ blob: Blob; filename: string }> {
+    const response = await request('POST', `/resource-groups/${id}/vpn-config`);
+    const filename = (response.headers.get('content-disposition') ?? '').match(/filename="([^"]+)"/)?.[1] ?? 'csfx-vpn.conf';
+    return { blob: await response.blob(), filename };
+}
+
 export const listResourceGroupWorkloads = (rgId: string) =>
     api<Workload[]>('GET', `/resource-groups/${rgId}/workloads`);
 

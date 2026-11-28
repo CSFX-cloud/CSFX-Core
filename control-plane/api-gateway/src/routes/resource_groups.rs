@@ -21,8 +21,8 @@ use shared::{env_secrets, validate::is_dns_label, workload_status::LIVE_STATUSES
 use uuid::Uuid;
 
 use super::resource_group_network::{
-    create_vpn_config, ensure_no_node_address_inside, ensure_tenant_range, parse_cidr,
-    revoke_vpn_peer, suggest_cidr, MGMT_TUNNEL_CIDR,
+    create_vpn_config, ensure_no_node_address_inside, ensure_tenant_range, list_vpn_peers,
+    parse_cidr, revoke_vpn_peer, suggest_cidr, MGMT_TUNNEL_CIDR,
 };
 use crate::{
     auth::rbac::{CanManageResourceGroups, CanViewResourceGroups},
@@ -590,6 +590,7 @@ pub fn resource_groups_routes() -> Router<AppState> {
             get(list_resource_group_networks),
         )
         .route("/resource-groups/{id}/vpn-config", post(create_vpn_config))
+        .route("/resource-groups/{id}/vpn/peers", get(list_vpn_peers))
         .route(
             "/resource-groups/{id}/vpn-peers/{peer_id}",
             delete(revoke_vpn_peer),

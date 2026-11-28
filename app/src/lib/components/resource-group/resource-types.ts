@@ -17,6 +17,7 @@ export const RESOURCE_TYPES = [
     { key: "bucket", service: "object-storage", category: "storage", label: "Object Storage", description: "S3-compatible buckets for files and backups." },
     { key: "volume", service: "block-storage", category: "storage", label: "Block Storage", description: "Attach a volume to a VM or container." },
     { key: "key-vault", service: "key-vault", category: "security", label: "Key Vault", description: "Store secrets that resources read at start." },
+    { key: "vpn", service: "vpn", category: "networking", label: "VPN", description: "WireGuard access to this group's private network." },
     { key: "api-gateway", service: "api-gateway", category: "networking", label: "API Gateway", description: "Publish services under local or public domains." },
 ] as const;
 

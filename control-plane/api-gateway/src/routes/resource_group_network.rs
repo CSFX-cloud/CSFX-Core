@@ -6,13 +6,14 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chrono::Utc;
 use entity::{
-    entities::{agents, resource_group_vpn_peers, resource_groups, workloads},
-    Agents, ResourceGroupVpnPeers, ResourceGroups, Workloads,
+    entities::{agents, resource_group_vpn_peers, resource_groups, user, workloads},
+    Agents, ResourceGroupVpnPeers, ResourceGroups, User, Workloads,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder,
 };
+use serde::Serialize;
 use serde_json::json;
 use shared::workload_status::ACTIVE_STATUSES;
 use std::net::Ipv4Addr;
@@ -263,6 +264,50 @@ pub async fn create_vpn_config(
         config,
     )
         .into_response())
+}
+
+#[derive(Serialize)]
+pub struct VpnPeerResponse {
+    id: Uuid,
+    user_id: Uuid,
+    username: Option<String>,
+    client_tunnel_ip: String,
+    created_at: chrono::NaiveDateTime,
+}
+
+pub async fn list_vpn_peers(
+    CanManageResourceGroups(_claims): CanManageResourceGroups,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<VpnPeerResponse>>, ApiError> {
+    load_group(&state, id).await?;
+    let peers = ResourceGroupVpnPeers::find()
+        .filter(resource_group_vpn_peers::Column::ResourceGroupId.eq(id))
+        .order_by_asc(resource_group_vpn_peers::Column::CreatedAt)
+        .all(&state.db_conn)
+        .await
+        .map_err(db_error("failed to list vpn peers"))?;
+    let user_ids: Vec<Uuid> = peers.iter().map(|peer| peer.user_id).collect();
+    let names: std::collections::HashMap<Uuid, String> = User::find()
+        .filter(user::Column::Id.is_in(user_ids))
+        .all(&state.db_conn)
+        .await
+        .map_err(db_error("failed to load vpn peer owners"))?
+        .into_iter()
+        .map(|owner| (owner.id, owner.name))
+        .collect();
+    Ok(Json(
+        peers
+            .into_iter()
+            .map(|peer| VpnPeerResponse {
+                id: peer.id,
+                user_id: peer.user_id,
+                username: names.get(&peer.user_id).cloned(),
+                client_tunnel_ip: peer.client_tunnel_ip,
+                created_at: peer.created_at,
+            })
+            .collect(),
+    ))
 }
 
 pub async fn revoke_vpn_peer(

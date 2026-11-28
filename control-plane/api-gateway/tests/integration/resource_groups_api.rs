@@ -56,6 +56,7 @@ async fn resource_group_routes_require_permissions() {
             Method::POST,
             format!("/api/resource-groups/{id}/vpn-config"),
         ),
+        (Method::GET, format!("/api/resource-groups/{id}/vpn/peers")),
         (
             Method::DELETE,
             format!("/api/resource-groups/{id}/vpn-peers/{}", Uuid::new_v4()),
@@ -430,6 +431,12 @@ async fn vpn_config_allocates_distinct_peers() {
         .unwrap();
     assert_eq!(peers.len(), 2);
     assert!(peers.iter().all(|peer| peer.user_id == harness.admin_id));
+    let (status, listed) = harness
+        .get(&format!("/api/resource-groups/{}/vpn/peers", group.id))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    assert!(listed[0]["username"].is_string());
 }
 
 #[tokio::test]
