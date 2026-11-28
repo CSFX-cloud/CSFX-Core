@@ -1,7 +1,7 @@
 <script lang="ts">
     import { logout } from "$lib/auth/api";
     import { page } from "$app/state";
-    import { ArrowUpCircle, ChevronsUpDown, LogOut, Search } from "@lucide/svelte";
+    import { ArrowUpCircle, ChevronUp, LogOut, Search } from "@lucide/svelte";
     import { getReleases, getUpdateStatus, type ReleaseEntry } from "$lib/api/system";
     import { auth } from "$lib/auth/store.svelte";
     import { commandPalette } from "$lib/components/command-palette/command-palette-store.svelte.js";
@@ -29,6 +29,8 @@
         const timer = setInterval(loadVersions, UPDATE_CHECK_INTERVAL_MS);
         return () => clearInterval(timer);
     });
+
+    const accountLabel = $derived(auth.user?.email ?? auth.user?.username ?? "");
 
     async function signOut() {
         menuOpen = false;
@@ -104,8 +106,8 @@
                 onclick={() => (menuOpen = !menuOpen)}
             >
                 {#if auth.user}<UserAvatar name={auth.user.username} gravatarEmail={auth.user.gravatar_email} size={22} />{/if}
-                <span style="flex: 1; overflow: hidden; text-overflow: ellipsis">{auth.user?.email ?? auth.user?.username ?? ""}</span>
-                <ChevronsUpDown class="cx-i" aria-hidden="true" />
+                <span class="db-account__name" title={accountLabel}>{accountLabel}</span>
+                <ChevronUp class="cx-i db-account__chevron" aria-hidden="true" />
             </button>
         </div>
     </div>
