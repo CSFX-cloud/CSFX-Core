@@ -51,7 +51,6 @@
         "key-vault": "/add/vault",
         "web-app": "/add/web-app",
         "container-registry": "/add/registry",
-        vpn: "/settings#vpn",
     };
 
     function pick(key: ResourceTypeKey) {

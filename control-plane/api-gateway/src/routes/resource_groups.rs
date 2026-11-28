@@ -8,8 +8,8 @@ use axum::{
 };
 use chrono::Utc;
 use entity::{
-    entities::{buckets, networks, resource_groups, volumes, workloads},
-    Buckets, Networks, ResourceGroups, Volumes, Workloads,
+    entities::{buckets, networks, resource_group_members, resource_groups, volumes, workloads},
+    Buckets, Networks, ResourceGroupMembers, ResourceGroups, Volumes, Workloads,
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, PaginatorTrait,
@@ -26,6 +26,7 @@ use super::resource_group_network::{
 };
 use crate::{
     auth::rbac::{CanManageResourceGroups, CanViewResourceGroups},
+    rbac_service::RbacService,
     AppState,
 };
 
@@ -140,14 +141,39 @@ fn validate_name(name: String) -> Result<String, ApiError> {
     ))
 }
 
+async fn visible_group_ids(state: &AppState, user_id: Uuid) -> Result<Option<Vec<Uuid>>, ApiError> {
+    let allowed = RbacService::new(state.db_conn.clone())
+        .has_permission(user_id, state.default_org_id, "resource_groups", "view")
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "permission check failed"))?;
+    if allowed {
+        return Ok(None);
+    }
+    let memberships = ResourceGroupMembers::find()
+        .filter(resource_group_members::Column::UserId.eq(user_id))
+        .all(&state.db_conn)
+        .await
+        .map_err(db_error("failed to list resource group memberships"))?;
+    Ok(Some(
+        memberships
+            .into_iter()
+            .map(|member| member.resource_group_id)
+            .collect(),
+    ))
+}
+
 pub async fn list_resource_groups(
-    CanViewResourceGroups(_claims): CanViewResourceGroups,
+    CanViewResourceGroups(claims): CanViewResourceGroups,
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, ApiError> {
     let org_id = state.default_org_id;
+    let mut query =
+        ResourceGroups::find().filter(resource_groups::Column::OrganizationId.eq(org_id));
+    if let Some(ids) = visible_group_ids(&state, claims.user_id).await? {
+        query = query.filter(resource_groups::Column::Id.is_in(ids));
+    }
 
-    let groups = ResourceGroups::find()
-        .filter(resource_groups::Column::OrganizationId.eq(org_id))
+    let groups = query
         .order_by_desc(resource_groups::Column::Pinned)
         .order_by_asc(resource_groups::Column::Name)
         .all(&state.db_conn)

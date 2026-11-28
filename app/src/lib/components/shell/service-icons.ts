@@ -56,11 +56,6 @@ export const SERVICE_ICONS: ServiceIcon[] = [
         svg: "<path d=\"M12 3v18M9 21h6\"></path><path d=\"M12 5h6.5l2 2.5-2 2.5H12\"></path><path d=\"M12 12H5.5l-2 2.5 2 2.5H12\"></path>",
     },
     {
-        key: "vpn",
-        tile: "radial-gradient(circle at 0% 100%, var(--stage-teal) 0%, transparent 65%), radial-gradient(circle at 100% 0%, var(--stage-slate) 0%, transparent 65%), var(--bg-inset)",
-        svg: "<path d=\"M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6z\"></path><path d=\"M9 12l2.2 2.2L15.5 10\"></path>",
-    },
-    {
         key: "api-gateway",
         tile: "radial-gradient(circle at 0% 100%, var(--stage-teal) 0%, transparent 65%), radial-gradient(circle at 100% 0%, var(--stage-slate) 0%, transparent 65%), var(--bg-inset)",
         svg: "<circle cx=\"4.5\" cy=\"6\" r=\"1.5\"></circle><circle cx=\"4.5\" cy=\"18\" r=\"1.5\"></circle><path d=\"M6 6h3c3 0 3 6 6 6h5M6 18h3c3 0 3-6 6-6\"></path><path d=\"M17.5 9.5L20 12l-2.5 2.5\"></path>",

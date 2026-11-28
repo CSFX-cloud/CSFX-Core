@@ -1,5 +1,9 @@
 use crate::{
-    auth::{jwt::Claims, middleware::authenticate},
+    auth::{
+        group_scope::{self, GroupScope},
+        jwt::Claims,
+        middleware::authenticate,
+    },
     rbac_service::RbacService,
     AppState,
 };
@@ -59,10 +63,36 @@ async fn check(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    if !allowed {
-        return Err(StatusCode::FORBIDDEN);
+    if allowed || allowed_through_group(parts, state, &rbac, &claims, resource, action).await? {
+        return Ok(claims);
     }
-    Ok(claims)
+    Err(StatusCode::FORBIDDEN)
+}
+
+async fn allowed_through_group(
+    parts: &Parts,
+    state: &AppState,
+    rbac: &RbacService,
+    claims: &Claims,
+    resource: &str,
+    action: &str,
+) -> Result<bool, StatusCode> {
+    let internal = |_| StatusCode::INTERNAL_SERVER_ERROR;
+    match group_scope::resolve(parts, state).await? {
+        Some(GroupScope::Group(group)) => rbac
+            .has_group_permission(claims.user_id, group, resource, action)
+            .await
+            .map_err(internal),
+        Some(GroupScope::Creation) => rbac
+            .has_any_group_permission(claims.user_id, resource, action)
+            .await
+            .map_err(internal),
+        Some(GroupScope::Listing) => rbac
+            .has_any_group_permission(claims.user_id, "resource_groups", "view")
+            .await
+            .map_err(internal),
+        None => Ok(false),
+    }
 }
 
 macro_rules! impl_extractor {

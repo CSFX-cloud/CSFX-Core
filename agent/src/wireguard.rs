@@ -60,9 +60,9 @@ pub fn load_peer_cache() -> Result<Vec<Peer>> {
 
 pub async fn apply_mgmt_peers(peers: &[Peer]) -> Result<()> {
     reconcile_peers(MGMT_INTERFACE_NAME, peers).await?;
-    for peer in peers {
-        if let Err(e) = set_route(MGMT_INTERFACE_NAME, &peer.allowed_ips).await {
-            tracing::warn!(allowed_ips = %peer.allowed_ips, error = %e, "Failed to set management route");
+    for cidr in peers.iter().flat_map(|peer| peer.allowed_ips.split(',')) {
+        if let Err(e) = set_route(MGMT_INTERFACE_NAME, cidr).await {
+            tracing::warn!(allowed_ips = %cidr, error = %e, "Failed to set management route");
         }
     }
     Ok(())

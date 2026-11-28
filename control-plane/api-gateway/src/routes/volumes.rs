@@ -9,7 +9,10 @@ use axum::{
 use uuid::Uuid;
 
 use crate::{
-    auth::rbac::{CanManageVolumes, CanViewVolumes},
+    auth::{
+        group_scope::ensure_allowed_in_body_group,
+        rbac::{CanManageVolumes, CanViewVolumes},
+    },
     routes::proxy::{proxy, with_query, ProxyError},
     service_client::Service,
     AppState,
@@ -26,11 +29,12 @@ async fn volume_manager(
 }
 
 pub async fn create_volume(
-    CanManageVolumes(_claims): CanManageVolumes,
+    CanManageVolumes(claims): CanManageVolumes,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
+    ensure_allowed_in_body_group(&state, claims.user_id, &body, "volumes", "manage").await?;
     volume_manager(&state, Method::POST, "/volumes", &headers, body).await
 }
 

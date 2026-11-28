@@ -1,5 +1,8 @@
 use axum::http::StatusCode;
-use entity::{role, role_permission, user_organization, Role, RolePermission, UserOrganization};
+use entity::{
+    resource_group_members, role, role_permission, user_organization, ResourceGroupMembers, Role,
+    RolePermission, UserOrganization,
+};
 use sea_orm::{ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -179,4 +182,32 @@ pub async fn ensure_role_change_allowed(
     let held_by_target = role_permission_ids(db, current.role_id).await?;
     ensure_permissions_held(db, actor_id, organization_id, &held_by_target).await?;
     ensure_not_last_admin(db, organization_id, target_user_id).await
+}
+
+pub async fn ensure_group_role_grantable(
+    db: &impl sea_orm::ConnectionTrait,
+    actor_id: Uuid,
+    organization_id: Uuid,
+    group_id: Uuid,
+    role_id: Uuid,
+) -> Result<role::Model, GrantError> {
+    let target = Role::find_by_id(role_id)
+        .filter(role::Column::OrganizationId.eq(organization_id))
+        .one(db)
+        .await?
+        .ok_or(GrantError::UnknownRole)?;
+    let wanted = role_permission_ids(db, role_id).await?;
+    let mut held = user_permission_ids(db, actor_id, organization_id).await?;
+    let in_group = ResourceGroupMembers::find()
+        .filter(resource_group_members::Column::ResourceGroupId.eq(group_id))
+        .filter(resource_group_members::Column::UserId.eq(actor_id))
+        .one(db)
+        .await?;
+    if let Some(member) = in_group {
+        held.extend(role_permission_ids(db, member.role_id).await?);
+    }
+    match wanted.is_subset(&held) {
+        true => Ok(target),
+        false => Err(GrantError::Forbidden),
+    }
 }

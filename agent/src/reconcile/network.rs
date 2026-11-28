@@ -15,6 +15,7 @@ impl Reconciler {
             return;
         };
         wg_peers.extend(self.fetch_vpn_wg_peers(resource_group_ids).await);
+        wg_peers.extend(self.fetch_site_wg_peers(resource_group_ids).await);
 
         if let Err(e) = wireguard::apply_mgmt_peers(&wg_peers).await {
             warn!(error = %e, "Failed to sync management WireGuard peers");
@@ -112,6 +113,31 @@ impl Reconciler {
                 })
                 .collect(),
         )
+    }
+
+    async fn fetch_site_wg_peers(&self, resource_group_ids: &[String]) -> Vec<wireguard::Peer> {
+        let mut wg_peers = Vec::new();
+
+        for resource_group_id in resource_group_ids {
+            match self
+                .client
+                .fetch_resource_group_site_peers(resource_group_id)
+                .await
+            {
+                Ok(peers) => {
+                    wg_peers.extend(peers.into_iter().map(|p| wireguard::Peer {
+                        public_key: p.public_key,
+                        endpoint: p.endpoint,
+                        allowed_ips: p.allowed_ips,
+                    }));
+                }
+                Err(e) => {
+                    warn!(resource_group_id = %resource_group_id, error = %e, "Failed to fetch resource group site peers");
+                }
+            }
+        }
+
+        wg_peers
     }
 
     async fn fetch_vpn_wg_peers(&self, resource_group_ids: &[String]) -> Vec<wireguard::Peer> {

@@ -273,6 +273,53 @@ export const listVpnPeers = (id: string) =>
 export const revokeVpnPeer = (id: string, peerId: string) =>
     api<void>('DELETE', `/resource-groups/${id}/vpn-peers/${peerId}`);
 
+export interface GroupMember {
+    user_id: string;
+    username: string;
+    role_id: string;
+    role_name: string;
+    created_at: string;
+}
+
+export const listGroupMembers = (id: string) =>
+    api<GroupMember[]>('GET', `/resource-groups/${id}/access`);
+
+export const setGroupMember = (id: string, userId: string, roleId: string) =>
+    api<void>('PUT', `/resource-groups/${id}/access/${userId}`, { role_id: roleId });
+
+export const removeGroupMember = (id: string, userId: string) =>
+    api<void>('DELETE', `/resource-groups/${id}/access/${userId}`);
+
+export interface SiteLink {
+    id: string;
+    name: string;
+    remote_public_key: string;
+    remote_endpoint: string | null;
+    remote_cidrs: string[];
+    created_at: string;
+}
+
+export interface CreateSiteLinkRequest {
+    name: string;
+    remote_public_key: string;
+    remote_endpoint?: string;
+    remote_cidrs: string[];
+}
+
+export const listSiteLinks = (id: string) =>
+    api<SiteLink[]>('GET', `/resource-groups/${id}/site-links`);
+
+export const createSiteLink = (id: string, req: CreateSiteLinkRequest) =>
+    api<SiteLink>('POST', `/resource-groups/${id}/site-links`, req);
+
+export const deleteSiteLink = (id: string, linkId: string) =>
+    api<void>('DELETE', `/resource-groups/${id}/site-links/${linkId}`);
+
+export async function getSiteLinkConfig(id: string, linkId: string): Promise<string> {
+    const response = await request('GET', `/resource-groups/${id}/site-links/${linkId}/config`);
+    return response.text();
+}
+
 export async function createVpnConfig(id: string): Promise<{ blob: Blob; filename: string }> {
     const response = await request('POST', `/resource-groups/${id}/vpn-config`);
     const filename = (response.headers.get('content-disposition') ?? '').match(/filename="([^"]+)"/)?.[1] ?? 'csfx-vpn.conf';

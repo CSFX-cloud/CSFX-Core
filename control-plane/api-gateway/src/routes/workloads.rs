@@ -15,6 +15,7 @@ use shared::images::{
 use uuid::Uuid;
 
 use crate::{
+    auth::group_scope::ensure_allowed_in_body_group,
     auth::jwt::Claims,
     auth::rbac::{CanManageWorkloads, CanViewWorkloads},
     routes::proxy::{proxy, with_query, ProxyError},
@@ -237,6 +238,7 @@ pub async fn create_workload(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
+    ensure_allowed_in_body_group(&state, claims.user_id, &body, "workloads", "manage").await?;
     validate_new_spec(&state, &claims, &body).await?;
     scheduler(&state, Method::POST, "/workloads", &headers, body).await
 }
@@ -301,6 +303,7 @@ pub async fn create_stack(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
+    ensure_allowed_in_body_group(&state, claims.user_id, &body, "workloads", "manage").await?;
     validate_new_spec(&state, &claims, &body).await?;
     scheduler(&state, Method::POST, "/workload-stacks", &headers, body).await
 }

@@ -39,8 +39,10 @@ pub mod proxy;
 pub mod registries;
 pub mod registry;
 pub mod releases;
+pub mod resource_group_access;
 pub mod resource_group_agent;
 pub mod resource_group_network;
+pub mod resource_group_site_links;
 pub mod resource_groups;
 pub mod roles;
 pub mod s3_proxy;
@@ -208,6 +210,8 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(workloads::workloads_routes())
         .merge(events::events_routes())
         .merge(resource_groups::resource_groups_routes())
+        .merge(resource_group_access::resource_group_access_routes())
+        .merge(resource_group_site_links::resource_group_site_link_routes())
         .merge(ingress::ingress_routes_router())
         .merge(ingress_gateways::ingress_gateways_router())
         .merge(dns_records::dns_records_router())

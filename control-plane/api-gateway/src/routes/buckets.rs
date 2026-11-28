@@ -11,7 +11,10 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    auth::rbac::{CanManageBuckets, CanViewBuckets},
+    auth::{
+        group_scope::ensure_allowed_in_body_group,
+        rbac::{CanManageBuckets, CanViewBuckets},
+    },
     oidc::public_origin,
     routes::proxy::{proxy, with_query, ProxyError},
     service_client::Service,
@@ -29,11 +32,12 @@ async fn object_storage(
 }
 
 pub async fn create_bucket(
-    CanManageBuckets(_claims): CanManageBuckets,
+    CanManageBuckets(claims): CanManageBuckets,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
+    ensure_allowed_in_body_group(&state, claims.user_id, &body, "buckets", "manage").await?;
     object_storage(&state, Method::POST, "/buckets", &headers, body).await
 }
 

@@ -45,7 +45,7 @@
     onMount(load);
 </script>
 
-<section class="cx-panel st-panel" id="vpn" aria-labelledby="gs-vpn">
+<section class="cx-panel st-panel" aria-labelledby="gs-vpn">
     <div class="cx-panel__head" style="padding: 0; align-items: center">
         <div><h3 id="gs-vpn">VPN</h3><p>WireGuard peers that can reach this group's private network.</p></div>
         <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={busy} aria-busy={busy} onclick={addPeer}>
