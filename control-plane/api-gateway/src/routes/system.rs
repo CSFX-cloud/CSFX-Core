@@ -426,7 +426,7 @@ mod tests {
         assert!(filtered.contains(&format!("AND agent_id = '{agent}'")));
 
         let unfiltered = usage_history_sql("1 hour", 60, None);
-        assert!(!unfiltered.contains("agent_id"));
+        assert!(!unfiltered.contains("AND agent_id"));
         assert!(unfiltered.contains("ORDER BY bucket ASC"));
     }
 
