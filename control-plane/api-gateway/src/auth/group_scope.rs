@@ -16,6 +16,7 @@ use crate::{
 };
 
 const MAX_LISTING_BYTES: usize = 64 * 1024 * 1024;
+const MAX_CREATE_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 pub enum GroupScope {
     Group(Uuid),
@@ -79,6 +80,9 @@ struct GroupBody {
 }
 
 fn body_group_id(body: &[u8]) -> Option<Uuid> {
+    if body.len() > MAX_CREATE_BODY_BYTES {
+        return None;
+    }
     serde_json::from_slice::<GroupBody>(body)
         .ok()?
         .resource_group_id
