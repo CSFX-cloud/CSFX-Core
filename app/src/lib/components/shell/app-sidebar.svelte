@@ -5,6 +5,8 @@
     import { getReleases, getUpdateStatus, type ReleaseEntry } from "$lib/api/system";
     import { auth } from "$lib/auth/store.svelte";
     import { commandPalette } from "$lib/components/command-palette/command-palette-store.svelte.js";
+    import RgIcon from "$lib/components/rg-icon.svelte";
+    import { favorites } from "$lib/components/shell/favorites.svelte";
     import UserAvatar from "$lib/components/user-avatar.svelte";
     import { isActive, PRIMARY_NAV, RESOURCE_NAV, SETTINGS_NAV, type NavItem } from "$lib/components/shell/navigation";
 
@@ -28,6 +30,12 @@
         loadVersions();
         const timer = setInterval(loadVersions, UPDATE_CHECK_INTERVAL_MS);
         return () => clearInterval(timer);
+    });
+
+    $effect(() => {
+        if (!auth.user) return;
+        void page.url.pathname;
+        favorites.load();
     });
 
     async function signOut() {
@@ -68,6 +76,17 @@
     </button>
 
     {#each PRIMARY_NAV as item (item.href)}{@render link(item)}{/each}
+
+    {#if favorites.groups.length > 0}
+        <div class="cx-side__section">Favorites</div>
+        {#each favorites.groups as group (group.id)}
+            {@const href = `/resource-groups/${group.id}`}
+            <a class="cx-side__item db-fav" {href} aria-current={isActive(href, page.url.pathname) ? "page" : undefined}>
+                <RgIcon id={group.id} icon={group.icon} color={group.color} hasIconImage={group.has_icon_image} size={16} />
+                <span class="db-fav__name">{group.name}</span>
+            </a>
+        {/each}
+    {/if}
 
     <div class="cx-side__section">Resources</div>
     {#each RESOURCE_NAV as item (item.href)}{@render link(item)}{/each}

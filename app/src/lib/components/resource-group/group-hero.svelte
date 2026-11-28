@@ -1,7 +1,8 @@
 <script lang="ts">
-    import { Calendar, Network, Pin, Plus, Settings } from "@lucide/svelte";
+    import { Calendar, Check, Network, Plus, Settings } from "@lucide/svelte";
     import { updateResourceGroup, type ResourceGroup } from "$lib/api/resource-groups";
     import GroupTile from "$lib/components/resource-group/group-tile.svelte";
+    import { favorites } from "$lib/components/shell/favorites.svelte";
     import type { GroupHealth } from "$lib/utils/group-health";
 
     type Props = {
@@ -16,7 +17,9 @@
 
     async function togglePin() {
         try {
-            onupdated(await updateResourceGroup(group.id, { pinned: !group.pinned }));
+            const updated = await updateResourceGroup(group.id, { pinned: !group.pinned });
+            favorites.sync(updated);
+            onupdated(updated);
         } catch (e) {
             onerror(e instanceof Error ? e.message : "Failed to update resource group");
         }
@@ -41,8 +44,9 @@
             </div>
         </div>
         <div class="db-actions">
-            <button class="cx-icon-btn" type="button" aria-pressed={group.pinned} aria-label={group.pinned ? "Unpin group" : "Pin group"} title={group.pinned ? "Unpin group" : "Pin group"} onclick={togglePin}>
-                <Pin class="cx-i" aria-hidden="true" fill={group.pinned ? "currentColor" : "none"} />
+            <button class="cx-icon-btn rg-pin-btn" type="button" aria-pressed={group.pinned} aria-label={group.pinned ? "Remove from favorites" : "Add to favorites"} title={group.pinned ? "Remove from favorites" : "Add to favorites"} onclick={togglePin}>
+                <Plus class="cx-i rg-pin-btn__plus" aria-hidden="true" />
+                <Check class="cx-i rg-pin-btn__check" aria-hidden="true" />
             </button>
             <a class="cx-icon-btn" href="{base}/settings" aria-label="Group settings" title="Group settings">
                 <Settings class="cx-i" aria-hidden="true" />
