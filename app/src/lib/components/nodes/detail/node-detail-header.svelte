@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ArrowLeft, ArrowRight, Ban, Clock, Globe, Power, RefreshCw, Server, Tag, Trash2, Undo2, Wrench } from "@lucide/svelte";
+    import { ArrowLeft, ArrowRight, Ban, Clock, Globe, Pencil, Power, RefreshCw, Server, Tag, Trash2, Undo2, Wrench } from "@lucide/svelte";
     import type { Node } from "$lib/api/nodes";
     import type { NodeActions } from "$lib/components/nodes/detail/types";
     import { nodeTone } from "$lib/utils/dashboard";
@@ -29,7 +29,10 @@
             <span class="nd-tile" aria-hidden="true"><Server class="cx-i" /></span>
             <div style="min-width: 0">
                 <div class="nd-title">
-                    <h1>{node.hostname}</h1>
+                    <h1>{node.name}</h1>
+                    <button class="cx-icon-btn cx-icon-btn--sm" type="button" aria-label="Rename node" title="Rename node" onclick={actions.rename}>
+                        <Pencil class="cx-i" aria-hidden="true" />
+                    </button>
                     <span class="cx-badge cx-badge--{nodeTone(node.status)}">{statusLabel}</span>
                     <span class="cx-badge">{node.role}</span>
                     {#if node.cordoned}<span class="cx-badge cx-badge--warning">Cordoned</span>{/if}

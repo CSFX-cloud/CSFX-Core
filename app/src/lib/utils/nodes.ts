@@ -24,7 +24,7 @@ export function diskPercent(metrics: NodeMetrics | undefined): number | null {
 export function sortValue(node: Node, metrics: NodeMetrics | undefined, column: SortColumn): number | string {
     switch (column) {
         case "hostname":
-            return node.hostname.toLowerCase();
+            return node.name.toLowerCase();
         case "status":
             return node.status.toLowerCase();
         case "cpu":
@@ -43,7 +43,7 @@ export function matchesTab(node: Node, tab: StatusTab): boolean {
 export function matchesQuery(node: Node, query: string): boolean {
     const needle = query.trim().toLowerCase();
     if (!needle) return true;
-    return node.hostname.toLowerCase().includes(needle) || (node.ip_address ?? "").includes(needle);
+    return node.name.toLowerCase().includes(needle) || node.hostname.toLowerCase().includes(needle) || (node.ip_address ?? "").includes(needle);
 }
 
 export function isInMaintenance(node: Node): boolean {
@@ -64,11 +64,12 @@ export function formatHeartbeat(value: string | null): string {
 }
 
 export function nodesCsv(nodes: Node[], metricsById: Map<string, NodeMetrics>): string {
-    const header = ["ID", "Hostname", "IP", "OS", "Architecture", "Status", "CPU %", "Memory %", "Disk %", "Heartbeat"];
+    const header = ["ID", "Name", "Hostname", "IP", "OS", "Architecture", "Status", "CPU %", "Memory %", "Disk %", "Heartbeat"];
     const rows = nodes.map((node) => {
         const metrics = metricsById.get(node.id);
         return [
             node.id,
+            node.name,
             node.hostname,
             node.ip_address ?? "",
             `${node.os_type} ${node.os_version}`,

@@ -32,6 +32,7 @@ async fn agent_admin_routes_require_permissions() {
         (Method::POST, format!("/api/agents/{id}/uncordon")),
         (Method::POST, format!("/api/agents/{id}/drain")),
         (Method::PUT, format!("/api/agents/{id}/overcommit")),
+        (Method::PUT, format!("/api/agents/{id}/name")),
     ];
     for (method, uri) in cases {
         let body = (method != Method::GET).then(|| json!({}));
@@ -193,6 +194,48 @@ async fn drain_fences_attached_volumes_before_rescheduling() {
             format!("POST /internal/agents/{}/reschedule", agent.id),
         ]
     );
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn agents_are_renamed_with_validated_unique_names() {
+    let harness = harness().await;
+    let agent = worker(&harness).await;
+    let other = worker(&harness).await;
+    let uri = format!("/api/agents/{}/name", agent.id);
+    for invalid in ["", "  ", "-edge", "has space", "under_score"] {
+        let (status, _) = harness
+            .admin(Method::PUT, &uri, Some(json!({"name": invalid})))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid:?}");
+    }
+
+    let (status, _) = harness
+        .admin(Method::PUT, &uri, Some(json!({"name": " edge-1 "})))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let stored = agents::Entity::find_by_id(agent.id)
+        .one(&harness.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.name, "edge-1");
+
+    let other_uri = format!("/api/agents/{}/name", other.id);
+    let (status, _) = harness
+        .admin(Method::PUT, &other_uri, Some(json!({"name": "edge-1"})))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = harness
+        .admin(Method::PUT, &uri, Some(json!({"name": "edge-1"})))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let missing = format!("/api/agents/{}/name", Uuid::new_v4());
+    let (status, _) = harness
+        .admin(Method::PUT, &missing, Some(json!({"name": "edge-2"})))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

@@ -46,7 +46,7 @@
             ]);
             workloads = loaded;
             groupNames = new Map(groups.map((group) => [group.id, group.name]));
-            nodeNames = new Map(nodes.map((node) => [node.id, node.hostname]));
+            nodeNames = new Map(nodes.map((node) => [node.id, node.name]));
             error = null;
         } catch (e) {
             error = e instanceof Error ? e.message : `Failed to load ${title.toLowerCase()}`;

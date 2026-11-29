@@ -26,7 +26,7 @@
         { value: "offline", label: "Offline" },
     ];
     const COLUMNS: { column: SortColumn; label: string }[] = [
-        { column: "hostname", label: "Hostname" },
+        { column: "hostname", label: "Name" },
         { column: "status", label: "Status" },
     ];
     const USAGE_COLUMNS: { column: SortColumn; label: string }[] = [
@@ -102,7 +102,7 @@
         <div class="nl-toolbar__left">
             <div class="cx-input-wrap nl-search">
                 <Search class="cx-i" aria-hidden="true" />
-                <input class="cx-input cx-input--icon" type="search" placeholder="Filter by hostname or IP" aria-label="Filter nodes" bind:value={query} />
+                <input class="cx-input cx-input--icon" type="search" placeholder="Filter by name or IP" aria-label="Filter nodes" bind:value={query} />
             </div>
             <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Status">
                 {#each TABS as entry (entry.value)}
@@ -149,7 +149,7 @@
                                 <div class="nl-cell">
                                     <span class="{online ? 'cx-tile-glow' : 'cx-tile-plain'} nl-tile" aria-hidden="true"><Server class="cx-i" /></span>
                                     <div class="nl-host">
-                                        <a href="/nodes/{node.id}">{node.hostname}</a>
+                                        <a href="/nodes/{node.id}">{node.name}</a>
                                         <span>{node.id.slice(0, 8)} &middot; {node.role}</span>
                                     </div>
                                 </div>
@@ -168,7 +168,7 @@
                             <td>{@render usage(diskPercent(entry))}</td>
                             <td class="cx-num" style={online || !node.last_heartbeat ? "" : "color: var(--danger)"}>{formatHeartbeat(node.last_heartbeat)}</td>
                             <td>
-                                <a class="nl-go" href="/nodes/{node.id}" aria-label="Open {node.hostname} ({node.ip_address ?? node.id.slice(0, 8)})">
+                                <a class="nl-go" href="/nodes/{node.id}" aria-label="Open {node.name} ({node.ip_address ?? node.id.slice(0, 8)})">
                                     <ChevronRight class="cx-i" aria-hidden="true" />
                                 </a>
                             </td>

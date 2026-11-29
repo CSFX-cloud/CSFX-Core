@@ -1,4 +1,5 @@
 export interface NodeActions {
+    rename(): void;
     startMaintenance(): void;
     endMaintenance(): void;
     reboot(): void;

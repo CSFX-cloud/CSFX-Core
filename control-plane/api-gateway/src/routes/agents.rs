@@ -14,6 +14,7 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use shared::env_secrets;
 use shared::pagination::{cursor_headers, keyset_by_id, split_page, PageParams};
+use shared::validate::is_dns_label;
 use shared::workload_status::ACTIVE_STATUSES;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -526,9 +527,61 @@ pub async fn set_agent_overcommit(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RenameRequest {
+    name: String,
+}
+
+pub async fn rename_agent(
+    CanManageSystem(claims): CanManageSystem,
+    State(state): State<AppState>,
+    Path(agent_id): Path<Uuid>,
+    Json(req): Json<RenameRequest>,
+) -> Result<impl IntoResponse, StatusCode> {
+    let name = req.name.trim().to_string();
+    if !is_dns_label(&name, true) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let agent = agents::Entity::find_by_id(agent_id)
+        .one(&state.db_conn)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to fetch agent for rename");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    let taken = agents::Entity::find()
+        .filter(agents::Column::Name.eq(name.as_str()))
+        .filter(agents::Column::Id.ne(agent_id))
+        .one(&state.db_conn)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to check agent name");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?
+        .is_some();
+    if taken {
+        return Err(StatusCode::CONFLICT);
+    }
+
+    let mut active: agents::ActiveModel = agent.into();
+    active.name = ActiveValue::Set(name);
+    active.update(&state.db_conn).await.map_err(|e| {
+        tracing::error!(error = %e, "failed to rename agent");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    tracing::info!(user_id = %claims.user_id, agent_id = %agent_id, "agent renamed");
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub fn agents_routes() -> Router<AppState> {
     Router::new()
         .route("/agents/{id}/overcommit", put(set_agent_overcommit))
+        .route("/agents/{id}/name", put(rename_agent))
         .route("/agents", get(list_agents))
         .route("/agents/{id}", get(get_agent))
         .route("/agents/{id}/metrics", get(get_agent_metrics))
