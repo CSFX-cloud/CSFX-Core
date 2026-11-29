@@ -157,7 +157,10 @@ async fn list_releases(
 async fn with_notes(candidates: Vec<ReleaseEntry>) -> Vec<ReleaseEntry> {
     let base_url = release_base_url();
     let checks = candidates.iter().map(|entry| {
-        let url = format!("{}/release-notes.json", release_download_base(&base_url, &entry.version));
+        let url = format!(
+            "{}/release-notes.json",
+            release_download_base(&base_url, &entry.version)
+        );
         notes_exist(url)
     });
     let available = futures_util::future::join_all(checks).await;
@@ -170,7 +173,12 @@ async fn with_notes(candidates: Vec<ReleaseEntry>) -> Vec<ReleaseEntry> {
 }
 
 async fn notes_exist(url: String) -> bool {
-    match client().head(&url).header("User-Agent", "csfx-api-gateway").send().await {
+    match client()
+        .head(&url)
+        .header("User-Agent", "csfx-api-gateway")
+        .send()
+        .await
+    {
         Ok(resp) => resp.status().is_success(),
         Err(e) => {
             tracing::warn!(error = %e, url, "release notes probe failed");
@@ -250,7 +258,10 @@ mod tests {
     }
 
     async fn serve_notes() -> String {
-        let app = Router::new().route("/download/v1.0.0/release-notes.json", get(|| async { "{}" }));
+        let app = Router::new().route(
+            "/download/v1.0.0/release-notes.json",
+            get(|| async { "{}" }),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
