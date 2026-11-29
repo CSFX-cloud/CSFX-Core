@@ -58,7 +58,7 @@ pub fn create_jwt(user_id: Uuid, username: String) -> Result<String, jsonwebtoke
     encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(secret.as_ref()),
+        &EncodingKey::from_secret(secret.as_ref())?,
     )
 }
 
@@ -66,7 +66,7 @@ pub fn verify_jwt(token: &str) -> Result<TokenData<Claims>, jsonwebtoken::errors
     let secret = get_jwt_secret();
     decode::<Claims>(
         token,
-        &DecodingKey::from_secret(secret.as_ref()),
+        &DecodingKey::from_secret(secret.as_ref())?,
         &Validation::default(),
     )
 }
@@ -123,7 +123,7 @@ pub fn create_ticket(
     encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(get_jwt_secret().as_ref()),
+        &EncodingKey::from_secret(get_jwt_secret().as_ref())?,
     )
 }
 
@@ -134,7 +134,7 @@ pub fn verify_ticket(
 ) -> Result<TicketClaims, jsonwebtoken::errors::Error> {
     let data = decode::<TicketClaims>(
         token,
-        &DecodingKey::from_secret(get_jwt_secret().as_ref()),
+        &DecodingKey::from_secret(get_jwt_secret().as_ref())?,
         &Validation::default(),
     )?;
 

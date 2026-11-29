@@ -429,7 +429,7 @@ async fn idp_token(
         );
     }
     let claims = identity_claims(&host_url(&headers), &form["client_id"], &code);
-    let key = EncodingKey::from_secret(form["client_secret"].as_bytes());
+    let key = EncodingKey::from_secret(form["client_secret"].as_bytes()).unwrap();
     let token = encode(&Header::default(), &claims, &key).unwrap();
     reply(StatusCode::OK, Some(json!({"id_token": token})))
 }
