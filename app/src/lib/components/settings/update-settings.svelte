@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Undo2, ArrowUpFromLine, FileText, FlaskConical, Pause, Play } from "@lucide/svelte";
     import { onMount, onDestroy } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
     import ReleaseNotesDrawer from "$lib/components/shell/release-notes-drawer.svelte";
@@ -170,9 +171,9 @@
                     {status.paused ? "Updates are paused. No automatic upgrades will run." : "Updates are enabled. The system checks for new releases automatically."}
                 </p>
                 {#if !status.paused}
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionLoading} onclick={handlePause}>Pause updates</button>
+                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionLoading} onclick={handlePause}><Pause size={14} aria-hidden="true" />Pause updates</button>
                 {:else}
-                    <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={actionLoading} onclick={handleResume}>Resume updates</button>
+                    <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={actionLoading} onclick={handleResume}><Play size={14} aria-hidden="true" />Resume updates</button>
                 {/if}
             </div>
         {/if}
@@ -209,18 +210,24 @@
                                 {release.version}
                                 {#if release.is_current}<span class="cx-badge cx-badge--success">Installed</span>
                                 {:else if release.is_newer}<span class="cx-badge cx-badge--warning">Newer</span>{/if}
-                                {#if release.prerelease}<span class="cx-badge">Pre-release</span>{/if}
+                                {#if release.prerelease}<span class="cx-badge cx-badge--icon"><FlaskConical size={12} aria-hidden="true" />Pre-release</span>{/if}
                             </div>
                             {#if release.name}<p class="cx-hint" style="margin-top: 2px">{release.name}</p>{/if}
                         </div>
                         <div class="db-actions">
-                        <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => openNotes(release)}>Patch notes</button>
+                        <button class="cx-icon-btn" type="button" aria-label="Patch notes for {release.version}" title="Patch notes" onclick={() => openNotes(release)}><FileText size={14} aria-hidden="true" /></button>
                         {#if release.is_current}
                             <span class="cx-hint">Current</span>
                         {:else}
-                            <button class="cx-btn {release.is_newer ? 'cx-btn--primary' : 'cx-btn--secondary'} cx-btn--sm" type="button" disabled={actionLoading} onclick={() => handleTrigger(release.version)}>
-                                {release.is_newer ? "Update" : "Downgrade"}
-                            </button>
+                            {#if release.is_newer}
+                                <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={actionLoading} onclick={() => handleTrigger(release.version)}>
+                                    <ArrowUpFromLine size={14} aria-hidden="true" />Update
+                                </button>
+                            {:else}
+                                <button class="cx-icon-btn" type="button" aria-label="Downgrade to {release.version}" title="Downgrade" disabled={actionLoading} onclick={() => handleTrigger(release.version)}>
+                                    <Undo2 size={14} aria-hidden="true" />
+                                </button>
+                            {/if}
                         {/if}
                         </div>
                     </div>
