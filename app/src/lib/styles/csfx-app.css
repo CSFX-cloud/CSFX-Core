@@ -426,6 +426,8 @@
 .st-split{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4)}
 .st-release{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:12px 0;border-top:1px solid var(--border-100)}
 .st-release:first-child{border-top:0;padding-top:0}
+.cx-badge--icon{gap:4px}
+.st-release .cx-icon-btn{border-color:transparent}
 .st-release__name{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:500 13px/18px var(--font-mono);color:var(--ink)}
 .st-role{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:14px 0;border-top:1px solid var(--border-100)}
 .st-role:first-child{border-top:0;padding-top:0}

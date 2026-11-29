@@ -119,10 +119,9 @@ async fn list_releases(
     let github_releases = fetch_github_releases().await?;
     let include_pre = query.include_pre || is_prerelease_version(CURRENT_VERSION);
 
-    let releases: Vec<ReleaseEntry> = github_releases
+    let candidates: Vec<ReleaseEntry> = github_releases
         .iter()
         .filter(|r| include_pre || !r.prerelease)
-        .take(10)
         .map(|r| {
             let version = r.tag_name.trim_start_matches('v').to_string();
             let is_current = version == CURRENT_VERSION;
@@ -138,6 +137,7 @@ async fn list_releases(
             }
         })
         .collect();
+    let releases = with_notes(candidates).await;
 
     let latest_update = releases
         .iter()
@@ -152,6 +152,39 @@ async fn list_releases(
         latest_update,
         releases,
     }))
+}
+
+async fn with_notes(candidates: Vec<ReleaseEntry>) -> Vec<ReleaseEntry> {
+    let base_url = release_base_url();
+    let checks = candidates.iter().map(|entry| {
+        let url = format!(
+            "{}/release-notes.json",
+            release_download_base(&base_url, &entry.version)
+        );
+        notes_exist(url)
+    });
+    let available = futures_util::future::join_all(checks).await;
+    candidates
+        .into_iter()
+        .zip(available)
+        .filter_map(|(entry, exists)| exists.then_some(entry))
+        .take(10)
+        .collect()
+}
+
+async fn notes_exist(url: String) -> bool {
+    match client()
+        .head(&url)
+        .header("User-Agent", "csfx-api-gateway")
+        .send()
+        .await
+    {
+        Ok(resp) => resp.status().is_success(),
+        Err(e) => {
+            tracing::warn!(error = %e, url, "release notes probe failed");
+            false
+        }
+    }
 }
 
 async fn fetch_github_releases() -> Result<Vec<GithubRelease>, StatusCode> {
@@ -222,5 +255,24 @@ mod tests {
             release_download_base("https://mirror.test/releases/", "v0.3.0"),
             "https://mirror.test/releases/download/v0.3.0"
         );
+    }
+
+    async fn serve_notes() -> String {
+        let app = Router::new().route(
+            "/download/v1.0.0/release-notes.json",
+            get(|| async { "{}" }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn missing_release_notes_are_not_listed() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let base = serve_notes().await;
+        assert!(notes_exist(format!("{base}/download/v1.0.0/release-notes.json")).await);
+        assert!(!notes_exist(format!("{base}/download/v9.9.9/release-notes.json")).await);
     }
 }
