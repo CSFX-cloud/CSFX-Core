@@ -1,11 +1,12 @@
 use entity::{
-    organization, permission, role, role_permission, user_organization, Organization, Permission,
-    Role, RolePermission, UserOrganization,
+    organization, permission, role, role_permission, role_resource_groups, user_organization,
+    Organization, Permission, Role, RolePermission, RoleResourceGroups, UserOrganization,
 };
 use sea_orm::{
-    ActiveModelTrait, ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter,
-    QuerySelect, QueryTrait,
+    sea_query::SelectStatement, ActiveModelTrait, ActiveValue, ColumnTrait, DatabaseConnection,
+    EntityTrait, QueryFilter, QuerySelect, QueryTrait,
 };
+use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tracing::info;
@@ -17,12 +18,36 @@ const PERMISSION_CACHE_TTL: Duration = Duration::from_secs(30);
 
 pub fn forget_granted_permissions() {
     GRANTED.clear();
+    SCOPES.clear();
 }
 
 type GrantedPermissions = Arc<Vec<(String, String)>>;
 
 static GRANTED: LazyLock<TtlCache<GrantedPermissions>> =
     LazyLock::new(|| TtlCache::new(PERMISSION_CACHE_TTL));
+static SCOPES: LazyLock<TtlCache<ResourceGroupAccess>> =
+    LazyLock::new(|| TtlCache::new(PERMISSION_CACHE_TTL));
+
+#[derive(Debug, Clone)]
+pub enum ResourceGroupAccess {
+    All,
+    Only(Arc<HashSet<Uuid>>),
+}
+
+impl ResourceGroupAccess {
+    pub fn allows(&self, group_id: Uuid) -> bool {
+        match self {
+            Self::All => true,
+            Self::Only(allowed) => allowed.contains(&group_id),
+        }
+    }
+}
+
+fn grants(granted: &GrantedPermissions, resource: &str, action: &str) -> bool {
+    granted
+        .iter()
+        .any(|(res, act)| res == resource && (act == action || act == "*"))
+}
 
 #[derive(Debug, Clone)]
 pub struct RbacService {
@@ -42,9 +67,62 @@ impl RbacService {
         action: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         let granted = self.granted_permissions(user_id, organization_id).await?;
-        Ok(granted
-            .iter()
-            .any(|(res, act)| res == resource && (act == action || act == "*")))
+        Ok(grants(&granted, resource, action))
+    }
+
+    pub async fn resource_group_access(
+        &self,
+        user_id: Uuid,
+        organization_id: Uuid,
+    ) -> Result<ResourceGroupAccess, Box<dyn std::error::Error>> {
+        let key = format!("{user_id}:{organization_id}");
+        if let Some(cached) = SCOPES.get(&key) {
+            return Ok(cached);
+        }
+        let access = self
+            .load_resource_group_access(user_id, organization_id)
+            .await?;
+        SCOPES.insert(&key, access.clone());
+        Ok(access)
+    }
+
+    async fn load_resource_group_access(
+        &self,
+        user_id: Uuid,
+        organization_id: Uuid,
+    ) -> Result<ResourceGroupAccess, Box<dyn std::error::Error>> {
+        let Some(role) = self.get_user_role(user_id, organization_id).await? else {
+            return Ok(ResourceGroupAccess::All);
+        };
+        if !role.restrict_resource_groups {
+            return Ok(ResourceGroupAccess::All);
+        }
+        let allowed = RoleResourceGroups::find()
+            .filter(role_resource_groups::Column::RoleId.eq(role.id))
+            .all(&self.db)
+            .await?
+            .into_iter()
+            .map(|row| row.resource_group_id)
+            .collect();
+        Ok(ResourceGroupAccess::Only(Arc::new(allowed)))
+    }
+
+    async fn permissions_of_roles(
+        &self,
+        roles: SelectStatement,
+    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+        let role_grants = RolePermission::find()
+            .select_only()
+            .column(role_permission::Column::PermissionId)
+            .filter(role_permission::Column::RoleId.in_subquery(roles))
+            .into_query();
+        Ok(Permission::find()
+            .filter(permission::Column::Id.in_subquery(role_grants))
+            .all(&self.db)
+            .await?
+            .into_iter()
+            .map(|p| (p.resource, p.action))
+            .collect())
     }
 
     async fn granted_permissions(
@@ -62,20 +140,7 @@ impl RbacService {
             .filter(user_organization::Column::UserId.eq(user_id))
             .filter(user_organization::Column::OrganizationId.eq(organization_id))
             .into_query();
-        let role_grants = RolePermission::find()
-            .select_only()
-            .column(role_permission::Column::PermissionId)
-            .filter(role_permission::Column::RoleId.in_subquery(member_roles))
-            .into_query();
-        let granted: GrantedPermissions = Arc::new(
-            Permission::find()
-                .filter(permission::Column::Id.in_subquery(role_grants))
-                .all(&self.db)
-                .await?
-                .into_iter()
-                .map(|p| (p.resource, p.action))
-                .collect(),
-        );
+        let granted: GrantedPermissions = Arc::new(self.permissions_of_roles(member_roles).await?);
         GRANTED.insert(&key, granted.clone());
         Ok(granted)
     }
@@ -208,6 +273,7 @@ impl RbacService {
             description: ActiveValue::Set(description),
             organization_id: ActiveValue::Set(organization_id),
             is_system_role: ActiveValue::Set(is_system_role),
+            restrict_resource_groups: ActiveValue::Set(false),
             created_at: ActiveValue::Set(chrono::Utc::now().naive_utc()),
         };
 

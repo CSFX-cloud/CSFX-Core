@@ -1,5 +1,6 @@
 import type { Gateway } from "$lib/api/ingress";
 import type { Bucket, Volume, Workload } from "$lib/api/resource-groups";
+import { formatBytes } from "$lib/utils/format";
 import type { Registry } from "$lib/api/registries";
 import type { SiteSummary } from "$lib/api/sites";
 import type { Vault } from "$lib/api/vaults";
@@ -97,4 +98,14 @@ export function workloadHref(base: string, workload: Workload, gateways: Gateway
     const gateway = gateways.find((candidate) => candidate.workload_id === workload.id);
     if (gateway) return `${base}/gateway/${gateway.id}`;
     return `${base}/${workload.runtime_class === "vm" ? "vm" : "container"}/${workload.id}`;
+}
+
+const MILLICORES_PER_CORE = 1000;
+
+export function workloadDetails(workload: Workload): string {
+    if (workload.runtime_class === "vm") {
+        return `${workload.cpu_millicores / MILLICORES_PER_CORE} vCPU \u00b7 ${formatBytes(workload.memory_bytes)}`;
+    }
+    const port = workload.ports?.[0]?.container_port;
+    return port ? `${workload.image} \u00b7 port ${port}` : workload.image;
 }

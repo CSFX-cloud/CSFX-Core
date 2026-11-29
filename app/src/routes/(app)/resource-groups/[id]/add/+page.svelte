@@ -42,19 +42,19 @@
     });
 
     const ROUTES: Record<ResourceTypeKey, string> = {
-        "docker-container": "container",
-        "docker-compose": "compose",
-        vm: "vm",
-        "api-gateway": "gateway",
-        volume: "volume",
-        bucket: "bucket",
-        "key-vault": "vault",
-        "web-app": "web-app",
-        "container-registry": "registry",
+        "docker-container": "/add/container",
+        "docker-compose": "/add/compose",
+        vm: "/add/vm",
+        "api-gateway": "/add/gateway",
+        volume: "/add/volume",
+        bucket: "/add/bucket",
+        "key-vault": "/add/vault",
+        "web-app": "/add/web-app",
+        "container-registry": "/add/registry",
     };
 
     function pick(key: ResourceTypeKey) {
-        goto(`${base}/add/${ROUTES[key]}`);
+        goto(`${base}${ROUTES[key]}`);
     }
 </script>
 

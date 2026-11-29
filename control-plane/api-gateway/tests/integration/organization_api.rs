@@ -326,6 +326,7 @@ async fn the_last_admin_of_an_organization_is_protected() {
         description: Set(None),
         organization_id: Set(org_id),
         is_system_role: Set(true),
+        restrict_resource_groups: Set(false),
         created_at: Set(now),
     }
     .update(&harness.db)

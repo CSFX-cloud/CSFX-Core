@@ -6,13 +6,14 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chrono::Utc;
 use entity::{
-    entities::{agents, resource_group_vpn_peers, resource_groups, workloads},
-    Agents, ResourceGroupVpnPeers, ResourceGroups, Workloads,
+    entities::{agents, resource_group_vpn_peers, resource_groups, user, workloads},
+    Agents, ResourceGroupVpnPeers, ResourceGroups, User, Workloads,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder,
 };
+use serde::Serialize;
 use serde_json::json;
 use shared::workload_status::ACTIVE_STATUSES;
 use std::net::Ipv4Addr;
@@ -136,18 +137,27 @@ pub async fn suggest_cidr(
     Err(error(StatusCode::CONFLICT, "no free cidr subnet available"))
 }
 
-pub async fn create_vpn_config(
-    CanManageResourceGroups(claims): CanManageResourceGroups,
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Response, ApiError> {
-    let group = load_group(&state, id).await?;
+pub(super) struct Gateway {
+    pub agent_id: Uuid,
+    pub public_key: String,
+    pub endpoint: String,
+}
 
+pub(super) async fn select_gateway(
+    db: &sea_orm::DatabaseConnection,
+    id: Uuid,
+) -> Result<Gateway, ApiError> {
+    let no_gateway = || {
+        error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no WireGuard-enabled agent online",
+        )
+    };
     let hosting_agents = Workloads::find()
         .filter(workloads::Column::ResourceGroupId.eq(id))
         .filter(workloads::Column::AssignedAgentId.is_not_null())
         .filter(workloads::Column::Status.is_in(ACTIVE_STATUSES))
-        .all(&state.db_conn)
+        .all(db)
         .await
         .map_err(db_error("failed to list resource group workloads"))?;
 
@@ -158,40 +168,44 @@ pub async fn create_vpn_config(
     agent_ids.sort_unstable();
     agent_ids.dedup();
 
-    if agent_ids.is_empty() {
-        return Err(error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "no WireGuard-enabled agent online",
-        ));
-    }
-
-    let gateway_agent = Agents::find()
+    let agent = Agents::find()
         .filter(agents::Column::Id.is_in(agent_ids))
         .filter(agents::Column::Status.eq("Online"))
         .filter(agents::Column::WgPublicKey.is_not_null())
         .filter(agents::Column::WgEndpoint.is_not_null())
         .order_by_asc(agents::Column::RegisteredAt)
-        .one(&state.db_conn)
+        .one(db)
         .await
         .map_err(db_error("failed to find gateway agent"))?
-        .ok_or_else(|| {
-            error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "no WireGuard-enabled agent online",
-            )
-        })?;
+        .ok_or_else(no_gateway)?;
 
-    let server_pubkey = gateway_agent.wg_public_key.as_deref().unwrap_or("");
-    let reported_port = reported_wg_ports(&state.db_conn, id)
+    let reported_port = reported_wg_ports(db, id)
         .await
         .map_err(db_error("failed to load reported wireguard ports"))?
-        .get(&gateway_agent.id)
+        .get(&agent.id)
         .copied();
-    let advertised = gateway_agent.wg_endpoint.as_deref().unwrap_or("");
+    let advertised = agent.wg_endpoint.as_deref().unwrap_or("");
     let endpoint = match reported_port {
         Some(port) => with_port(advertised, port),
         None => advertised.to_string(),
     };
+    Ok(Gateway {
+        agent_id: agent.id,
+        public_key: agent.wg_public_key.unwrap_or_default(),
+        endpoint,
+    })
+}
+
+pub async fn create_vpn_config(
+    CanManageResourceGroups(claims): CanManageResourceGroups,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    let group = load_group(&state, id).await?;
+
+    let gateway = select_gateway(&state.db_conn, id).await?;
+    let server_pubkey = gateway.public_key.as_str();
+    let endpoint = gateway.endpoint.as_str();
 
     let client_private_key = generate_wg_key().map_err(|_| {
         error(
@@ -263,6 +277,50 @@ pub async fn create_vpn_config(
         config,
     )
         .into_response())
+}
+
+#[derive(Serialize)]
+pub struct VpnPeerResponse {
+    id: Uuid,
+    user_id: Uuid,
+    username: Option<String>,
+    client_tunnel_ip: String,
+    created_at: chrono::NaiveDateTime,
+}
+
+pub async fn list_vpn_peers(
+    CanManageResourceGroups(_claims): CanManageResourceGroups,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<VpnPeerResponse>>, ApiError> {
+    load_group(&state, id).await?;
+    let peers = ResourceGroupVpnPeers::find()
+        .filter(resource_group_vpn_peers::Column::ResourceGroupId.eq(id))
+        .order_by_asc(resource_group_vpn_peers::Column::CreatedAt)
+        .all(&state.db_conn)
+        .await
+        .map_err(db_error("failed to list vpn peers"))?;
+    let user_ids: Vec<Uuid> = peers.iter().map(|peer| peer.user_id).collect();
+    let names: std::collections::HashMap<Uuid, String> = User::find()
+        .filter(user::Column::Id.is_in(user_ids))
+        .all(&state.db_conn)
+        .await
+        .map_err(db_error("failed to load vpn peer owners"))?
+        .into_iter()
+        .map(|owner| (owner.id, owner.name))
+        .collect();
+    Ok(Json(
+        peers
+            .into_iter()
+            .map(|peer| VpnPeerResponse {
+                id: peer.id,
+                user_id: peer.user_id,
+                username: names.get(&peer.user_id).cloned(),
+                client_tunnel_ip: peer.client_tunnel_ip,
+                created_at: peer.created_at,
+            })
+            .collect(),
+    ))
 }
 
 pub async fn revoke_vpn_peer(

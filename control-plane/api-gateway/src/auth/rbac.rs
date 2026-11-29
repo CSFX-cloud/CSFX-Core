@@ -1,6 +1,10 @@
 use crate::{
-    auth::{jwt::Claims, middleware::authenticate},
-    rbac_service::RbacService,
+    auth::{
+        group_scope::{self, GroupScope},
+        jwt::Claims,
+        middleware::authenticate,
+    },
+    rbac_service::{RbacService, ResourceGroupAccess},
     AppState,
 };
 use axum::{
@@ -62,7 +66,27 @@ async fn check(
     if !allowed {
         return Err(StatusCode::FORBIDDEN);
     }
+    ensure_group_in_scope(parts, state, &rbac, &claims).await?;
     Ok(claims)
+}
+
+async fn ensure_group_in_scope(
+    parts: &Parts,
+    state: &AppState,
+    rbac: &RbacService,
+    claims: &Claims,
+) -> Result<(), StatusCode> {
+    let access = rbac
+        .resource_group_access(claims.user_id, state.default_org_id)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if matches!(access, ResourceGroupAccess::All) {
+        return Ok(());
+    }
+    match group_scope::resolve(parts, state).await? {
+        Some(GroupScope::Group(group)) if !access.allows(group) => Err(StatusCode::FORBIDDEN),
+        _ => Ok(()),
+    }
 }
 
 macro_rules! impl_extractor {

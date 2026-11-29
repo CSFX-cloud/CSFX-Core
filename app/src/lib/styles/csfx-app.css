@@ -222,6 +222,16 @@
 .rg-name{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none}
 .rg-name b{display:flex;align-items:center;gap:6px;font-weight:500;color:var(--ink)}
 .rg-pin{width:12px;height:12px;color:var(--ink-muted)}
+.rg-pin-btn{transition:background-color .2s ease,color .2s ease,border-color .2s ease}
+.rg-pin-btn svg{grid-area:1/1;transition:transform .3s cubic-bezier(.34,1.56,.64,1),opacity .2s ease}
+.rg-pin-btn .rg-pin-btn__check{opacity:0;transform:scale(.3) rotate(-90deg)}
+.rg-pin-btn[aria-pressed="true"]{background:var(--cx-accent);border-color:var(--cx-accent);color:var(--on-accent)}
+.rg-pin-btn[aria-pressed="true"] .rg-pin-btn__plus{opacity:0;transform:scale(.3) rotate(90deg)}
+.rg-pin-btn[aria-pressed="true"] .rg-pin-btn__check{opacity:1;transform:none}
+.db-fav{min-width:0;animation:fav-in .3s ease both}
+.db-fav__name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes fav-in{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.rg-pin-btn,.rg-pin-btn svg,.db-fav{transition:none;animation:none}}
 .rg-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--space-3)}
 .rg-card{display:grid;gap:var(--space-4);padding:var(--space-4) var(--space-5);color:inherit;text-decoration:none;transition:border-color .16s ease}
 .rg-card:hover{border-color:var(--border-200)}
@@ -273,11 +283,7 @@
 .gd-id{display:flex;align-items:center;gap:var(--space-4);min-width:0}
 .gd-title{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .gd-title h1,.gd-name{margin:0;font-size:24px;line-height:1.2;font-weight:500;letter-spacing:-0.015em;color:var(--ink)}
-.gd-name{padding:0;border:0;background:none;font-family:inherit;text-align:left;cursor:text}
-.gd-name:hover{color:var(--ink)}
-.gd-edit{height:34px;max-width:260px;font-size:15px}
-.gd-desc{margin-top:6px;padding:0;border:0;background:none;font:inherit;font-size:13px;color:var(--ink-muted);cursor:pointer;text-decoration:underline;text-decoration-color:var(--border-200);text-underline-offset:3px}
-.gd-desc:hover{color:var(--ink)}
+.gd-desc{margin:6px 0 0;font-size:13px;color:var(--ink-muted)}
 .gd-meta{display:flex;flex-wrap:wrap;gap:var(--space-4);margin-top:8px;font:400 12px/16px var(--font-mono);color:var(--ink-muted)}
 .gd-meta span{display:inline-flex;align-items:center;gap:6px}
 .gd-meta svg.cx-i{width:13px;height:13px}

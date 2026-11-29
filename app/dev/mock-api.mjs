@@ -232,8 +232,8 @@ const LOG_FACETS = {
 };
 
 const ROLES = [
-    { id: "r1", name: "Admin", description: "Full access", is_system_role: true, permission_ids: ["p1", "p2"] },
-    { id: "r2", name: "Viewer", description: null, is_system_role: true, permission_ids: ["p1"] },
+    { id: "r1", name: "Admin", description: "Full access", is_system_role: true, permission_ids: ["p1", "p2"], restrict_resource_groups: false, resource_group_ids: [] },
+    { id: "r2", name: "Viewer", description: null, is_system_role: true, permission_ids: ["p1"], restrict_resource_groups: false, resource_group_ids: [] },
 ];
 
 const USERS = [

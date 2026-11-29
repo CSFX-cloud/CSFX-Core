@@ -11,7 +11,10 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    auth::rbac::{CanManageBuckets, CanViewBuckets},
+    auth::{
+        group_scope::{ensure_body_group_in_scope, restrict_listing},
+        rbac::{CanManageBuckets, CanViewBuckets},
+    },
     oidc::public_origin,
     routes::proxy::{proxy, with_query, ProxyError},
     service_client::Service,
@@ -29,22 +32,24 @@ async fn object_storage(
 }
 
 pub async fn create_bucket(
-    CanManageBuckets(_claims): CanManageBuckets,
+    CanManageBuckets(claims): CanManageBuckets,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
+    ensure_body_group_in_scope(&state, claims.user_id, &body).await?;
     object_storage(&state, Method::POST, "/buckets", &headers, body).await
 }
 
 pub async fn list_buckets(
-    CanViewBuckets(_claims): CanViewBuckets,
+    CanViewBuckets(claims): CanViewBuckets,
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ProxyError> {
     let path = with_query("/buckets", query);
-    object_storage(&state, Method::GET, &path, &headers, Bytes::new()).await
+    let response = object_storage(&state, Method::GET, &path, &headers, Bytes::new()).await?;
+    restrict_listing(&state, claims.user_id, response).await
 }
 
 pub async fn get_bucket(

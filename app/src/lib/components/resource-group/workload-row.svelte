@@ -3,12 +3,10 @@
     import type { Workload } from "$lib/api/resource-groups";
     import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
     import type { MenuAction } from "$lib/components/resource-group/menu-action";
-    import { formatBytes } from "$lib/utils/format";
+    import { workloadDetails } from "$lib/utils/resource-items";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import { knownWorkloadIcon } from "$lib/utils/image-icon";
     import { badgeClass, statusLabel } from "$lib/utils/tone";
-
-    const MILLICORES_PER_CORE = 1000;
 
     type Props = {
         w: Workload;
@@ -25,18 +23,12 @@
 
     let { w, href, icon, nodeName, indented = false, update = null, label, onRestart, onStop, onDelete }: Props = $props();
 
-    const isVm = $derived(w.runtime_class === "vm");
-    const details = $derived(isVm ? `${w.cpu_millicores / MILLICORES_PER_CORE} vCPU · ${formatBytes(w.memory_bytes)}` : containerDetails(w));
+    const details = $derived(workloadDetails(w));
     const actions = $derived<MenuAction[]>([
         { label: "Restart", icon: RefreshCw, onselect: onRestart, disabled: update !== null },
         { label: "Stop", icon: Square, onselect: onStop, disabled: w.desired_state === "stopped" },
         { label: "Delete", icon: Trash2, onselect: onDelete, danger: true },
     ]);
-
-    function containerDetails(workload: Workload): string {
-        const port = workload.ports?.[0]?.container_port;
-        return port ? `${workload.image} · port ${port}` : workload.image;
-    }
 </script>
 
 <tr>

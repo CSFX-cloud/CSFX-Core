@@ -9,6 +9,7 @@ use scheduler::server::{create_router, AppState};
 use scheduler::services::scheduler::SchedulerService;
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, Database, DatabaseConnection};
 use serde_json::{json, Value};
+use tokio::sync::RwLock;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -74,19 +75,34 @@ pub async fn find_workload(app: &Router, id: &str) -> Value {
         .expect("workload must be listed")
 }
 
+static PLACEMENT_GATE: RwLock<()> = RwLock::const_new(());
+
 pub struct Placing {
     pub service: SchedulerService,
     pub db: DatabaseConnection,
+    _gate: Box<dyn Send>,
 }
 
-pub async fn placing() -> Placing {
+async fn placing_with(gate: Box<dyn Send>) -> Placing {
     rustls::crypto::ring::default_provider()
         .install_default()
         .ok();
     let db = migrated_database().await;
     let service = SchedulerService::new(db.clone());
     insert_agent(&db).await;
-    Placing { service, db }
+    Placing {
+        service,
+        db,
+        _gate: gate,
+    }
+}
+
+pub async fn placing() -> Placing {
+    placing_with(Box::new(PLACEMENT_GATE.read().await)).await
+}
+
+pub async fn placing_exclusive() -> Placing {
+    placing_with(Box::new(PLACEMENT_GATE.write().await)).await
 }
 
 pub async fn insert_agent(db: &DatabaseConnection) -> Uuid {

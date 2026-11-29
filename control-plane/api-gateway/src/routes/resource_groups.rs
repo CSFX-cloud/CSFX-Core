@@ -21,11 +21,12 @@ use shared::{env_secrets, validate::is_dns_label, workload_status::LIVE_STATUSES
 use uuid::Uuid;
 
 use super::resource_group_network::{
-    create_vpn_config, ensure_no_node_address_inside, ensure_tenant_range, parse_cidr,
-    revoke_vpn_peer, suggest_cidr, MGMT_TUNNEL_CIDR,
+    create_vpn_config, ensure_no_node_address_inside, ensure_tenant_range, list_vpn_peers,
+    parse_cidr, revoke_vpn_peer, suggest_cidr, MGMT_TUNNEL_CIDR,
 };
 use crate::{
     auth::rbac::{CanManageResourceGroups, CanViewResourceGroups},
+    rbac_service::RbacService,
     AppState,
 };
 
@@ -141,10 +142,14 @@ fn validate_name(name: String) -> Result<String, ApiError> {
 }
 
 pub async fn list_resource_groups(
-    CanViewResourceGroups(_claims): CanViewResourceGroups,
+    CanViewResourceGroups(claims): CanViewResourceGroups,
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, ApiError> {
     let org_id = state.default_org_id;
+    let access = RbacService::new(state.db_conn.clone())
+        .resource_group_access(claims.user_id, org_id)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "permission check failed"))?;
 
     let groups = ResourceGroups::find()
         .filter(resource_groups::Column::OrganizationId.eq(org_id))
@@ -154,7 +159,11 @@ pub async fn list_resource_groups(
         .await
         .map_err(db_error("failed to list resource groups"))?;
 
-    let resp: Vec<ResourceGroupResponse> = groups.into_iter().map(Into::into).collect();
+    let resp: Vec<ResourceGroupResponse> = groups
+        .into_iter()
+        .filter(|group| access.allows(group.id))
+        .map(Into::into)
+        .collect();
     Ok((StatusCode::OK, Json(json!(resp))))
 }
 
@@ -590,6 +599,7 @@ pub fn resource_groups_routes() -> Router<AppState> {
             get(list_resource_group_networks),
         )
         .route("/resource-groups/{id}/vpn-config", post(create_vpn_config))
+        .route("/resource-groups/{id}/vpn/peers", get(list_vpn_peers))
         .route(
             "/resource-groups/{id}/vpn-peers/{peer_id}",
             delete(revoke_vpn_peer),

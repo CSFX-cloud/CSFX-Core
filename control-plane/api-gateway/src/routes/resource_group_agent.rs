@@ -8,9 +8,10 @@ use axum::{
 use chrono::Utc;
 use entity::{
     entities::{
-        agent_rg_wg_ports, agents, resource_group_vpn_peers, resource_groups, sites, workloads,
+        agent_rg_wg_ports, agents, resource_group_site_links, resource_group_vpn_peers,
+        resource_groups, sites, workloads,
     },
-    Agents, ResourceGroupVpnPeers, ResourceGroups, Sites, Workloads,
+    Agents, ResourceGroupSiteLinks, ResourceGroupVpnPeers, ResourceGroups, Sites, Workloads,
 };
 use sea_orm::{
     sea_query::OnConflict, ActiveValue::Set, ColumnTrait, DbConn, DbErr, EntityTrait, QueryFilter,
@@ -26,6 +27,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use uuid::Uuid;
 
+use super::resource_group_network::select_gateway;
 use super::resource_groups::{db_error, error, ApiError};
 use crate::AppState;
 
@@ -351,6 +353,42 @@ pub async fn list_resource_group_vpn_peers(
     Ok((StatusCode::OK, Json(json!(peers))))
 }
 
+#[derive(Debug, Serialize)]
+pub struct SitePeerInfo {
+    pub public_key: String,
+    pub endpoint: Option<String>,
+    pub allowed_ips: String,
+}
+
+pub async fn list_resource_group_site_peers(
+    agent: crate::auth::agent::AgentApiKey,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, ApiError> {
+    let is_gateway = match select_gateway(&state.agent_db, id).await {
+        Ok(gateway) => gateway.agent_id == agent.agent_id,
+        Err(_) => false,
+    };
+    let links = match is_gateway {
+        true => ResourceGroupSiteLinks::find()
+            .filter(resource_group_site_links::Column::ResourceGroupId.eq(id))
+            .all(&state.agent_db)
+            .await
+            .map_err(db_error("failed to list resource group site links"))?,
+        false => Vec::new(),
+    };
+    let peers: Vec<SitePeerInfo> = links
+        .into_iter()
+        .map(|link| SitePeerInfo {
+            public_key: link.remote_public_key,
+            endpoint: link.remote_endpoint,
+            allowed_ips: link.remote_cidrs,
+        })
+        .collect();
+
+    Ok((StatusCode::OK, Json(json!(peers))))
+}
+
 pub fn resource_groups_agent_routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -377,5 +415,9 @@ pub fn resource_groups_agent_routes() -> Router<AppState> {
         .route(
             "/resource-groups/{id}/vpn-peers",
             get(list_resource_group_vpn_peers),
+        )
+        .route(
+            "/resource-groups/{id}/site-peers",
+            get(list_resource_group_site_peers),
         )
 }

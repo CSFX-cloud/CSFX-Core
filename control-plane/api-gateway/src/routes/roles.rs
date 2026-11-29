@@ -6,8 +6,9 @@ use axum::{
     Router,
 };
 use entity::{
-    idp_group_mappings, permission, role, user_organization, IdpGroupMappings, Permission, Role,
-    RolePermission, UserOrganization,
+    idp_group_mappings, permission, resource_groups, role, role_resource_groups, user_organization,
+    IdpGroupMappings, Permission, ResourceGroups, Role, RolePermission, RoleResourceGroups,
+    UserOrganization,
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait,
@@ -20,8 +21,9 @@ use uuid::Uuid;
 
 use crate::{
     auth::rbac::CanManageRoles,
+    cache_sync,
     rbac_service::RbacService,
-    role_grants::{ensure_permissions_held, GrantError},
+    role_grants::{ensure_permissions_held, ensure_scope_held, GrantError, RoleScope},
     AppState,
 };
 
@@ -41,6 +43,8 @@ struct RoleDetail {
     description: Option<String>,
     is_system_role: bool,
     permission_ids: Vec<Uuid>,
+    restrict_resource_groups: bool,
+    resource_group_ids: Vec<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +52,10 @@ struct RolePayload {
     name: String,
     description: Option<String>,
     permission_ids: Vec<Uuid>,
+    #[serde(default)]
+    restrict_resource_groups: bool,
+    #[serde(default)]
+    resource_group_ids: Vec<Uuid>,
 }
 
 fn error(status: StatusCode, message: &str) -> ApiError {
@@ -89,6 +97,47 @@ async fn ensure_permissions_exist(
     }
 }
 
+async fn ensure_resource_groups_exist(
+    db: &DatabaseConnection,
+    group_ids: &[Uuid],
+) -> Result<(), ApiError> {
+    let found = ResourceGroups::find()
+        .filter(resource_groups::Column::Id.is_in(group_ids.iter().copied()))
+        .count(db)
+        .await
+        .map_err(internal("failed to verify resource groups"))?;
+    match found as usize == group_ids.len() {
+        true => Ok(()),
+        false => Err(error(StatusCode::BAD_REQUEST, "unknown resource group id")),
+    }
+}
+
+async fn store_scope(
+    db: &DatabaseConnection,
+    role_id: Uuid,
+    group_ids: &[Uuid],
+) -> Result<(), ApiError> {
+    RoleResourceGroups::delete_many()
+        .filter(role_resource_groups::Column::RoleId.eq(role_id))
+        .exec(db)
+        .await
+        .map_err(internal("failed to clear role resource groups"))?;
+    if group_ids.is_empty() {
+        return Ok(());
+    }
+    let rows = group_ids
+        .iter()
+        .map(|group_id| role_resource_groups::ActiveModel {
+            role_id: Set(role_id),
+            resource_group_id: Set(*group_id),
+        });
+    RoleResourceGroups::insert_many(rows)
+        .exec(db)
+        .await
+        .map_err(internal("failed to store role resource groups"))?;
+    Ok(())
+}
+
 async fn ensure_unique_name(
     db: &DatabaseConnection,
     organization_id: Uuid,
@@ -120,6 +169,12 @@ async fn validated_payload(
     let unique: HashSet<Uuid> = payload.permission_ids.drain(..).collect();
     payload.permission_ids = unique.into_iter().collect();
     ensure_permissions_exist(db, &payload.permission_ids).await?;
+    let groups: HashSet<Uuid> = payload.resource_group_ids.drain(..).collect();
+    payload.resource_group_ids = match payload.restrict_resource_groups {
+        true => groups.into_iter().collect(),
+        false => Vec::new(),
+    };
+    ensure_resource_groups_exist(db, &payload.resource_group_ids).await?;
     Ok(payload)
 }
 
@@ -157,11 +212,24 @@ async fn list_roles(
             .or_default()
             .push(grant.permission_id);
     }
+    let scopes = RoleResourceGroups::find()
+        .all(&state.db_conn)
+        .await
+        .map_err(internal("failed to list role resource groups"))?;
+    let mut groups_by_role: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for scope in scopes {
+        groups_by_role
+            .entry(scope.role_id)
+            .or_default()
+            .push(scope.resource_group_id);
+    }
     Ok(Json(
         roles
             .into_iter()
             .map(|r| RoleDetail {
                 permission_ids: by_role.remove(&r.id).unwrap_or_default(),
+                resource_group_ids: groups_by_role.remove(&r.id).unwrap_or_default(),
+                restrict_resource_groups: r.restrict_resource_groups,
                 id: r.id,
                 name: r.name,
                 description: r.description,
@@ -179,19 +247,31 @@ async fn create_role(
     let organization_id = state.default_org_id;
     let payload = validated_payload(&state.db_conn, payload).await?;
     ensure_grantable_permissions(&state, claims.user_id, organization_id, &payload).await?;
+    ensure_grantable_scope(&state, claims.user_id, &payload).await?;
     ensure_unique_name(&state.db_conn, organization_id, &payload.name, None).await?;
     let rbac = RbacService::new(state.db_conn.clone());
     let created = rbac
         .create_role(organization_id, payload.name, payload.description, false)
         .await
         .map_err(|cause| internal_rbac(cause.to_string()))?;
+    let created = apply_scope(
+        &state,
+        created,
+        &payload.resource_group_ids,
+        payload.restrict_resource_groups,
+    )
+    .await?;
     rbac.assign_permissions_to_role(created.id, payload.permission_ids.clone())
         .await
         .map_err(|cause| internal_rbac(cause.to_string()))?;
     tracing::info!(role_id = %created.id, actor = %claims.user_id, "role created");
     Ok((
         StatusCode::CREATED,
-        Json(detail(created, payload.permission_ids)),
+        Json(detail(
+            created,
+            payload.permission_ids,
+            payload.resource_group_ids,
+        )),
     ))
 }
 
@@ -216,14 +296,56 @@ fn internal_rbac(cause: String) -> ApiError {
     error(StatusCode::INTERNAL_SERVER_ERROR, "role storage failed")
 }
 
-fn detail(model: role::Model, permission_ids: Vec<Uuid>) -> RoleDetail {
+fn detail(
+    model: role::Model,
+    permission_ids: Vec<Uuid>,
+    resource_group_ids: Vec<Uuid>,
+) -> RoleDetail {
     RoleDetail {
         id: model.id,
         name: model.name,
         description: model.description,
         is_system_role: model.is_system_role,
+        restrict_resource_groups: model.restrict_resource_groups,
         permission_ids,
+        resource_group_ids,
     }
+}
+
+async fn ensure_grantable_scope(
+    state: &AppState,
+    actor_id: Uuid,
+    payload: &RolePayload,
+) -> Result<(), ApiError> {
+    let groups: HashSet<Uuid> = payload.resource_group_ids.iter().copied().collect();
+    ensure_scope_held(
+        &state.db_conn,
+        actor_id,
+        state.default_org_id,
+        &RoleScope {
+            restricted: payload.restrict_resource_groups,
+            groups: &groups,
+        },
+    )
+    .await
+    .map_err(grant_failure)
+}
+
+async fn apply_scope(
+    state: &AppState,
+    model: role::Model,
+    group_ids: &[Uuid],
+    restricted: bool,
+) -> Result<role::Model, ApiError> {
+    store_scope(&state.db_conn, model.id, group_ids).await?;
+    let mut active: role::ActiveModel = model.into();
+    active.restrict_resource_groups = Set(restricted);
+    let saved = active
+        .update(&state.db_conn)
+        .await
+        .map_err(internal("failed to update role scope"))?;
+    cache_sync::invalidate(&state.db_conn).await;
+    Ok(saved)
 }
 
 async fn update_role(
@@ -242,6 +364,7 @@ async fn update_role(
     }
     let payload = validated_payload(&state.db_conn, payload).await?;
     ensure_grantable_permissions(&state, claims.user_id, organization_id, &payload).await?;
+    ensure_grantable_scope(&state, claims.user_id, &payload).await?;
     ensure_unique_name(&state.db_conn, organization_id, &payload.name, Some(id)).await?;
     let mut active: role::ActiveModel = existing.into();
     active.name = Set(payload.name);
@@ -250,12 +373,23 @@ async fn update_role(
         .update(&state.db_conn)
         .await
         .map_err(internal("failed to update role"))?;
+    let updated = apply_scope(
+        &state,
+        updated,
+        &payload.resource_group_ids,
+        payload.restrict_resource_groups,
+    )
+    .await?;
     RbacService::new(state.db_conn.clone())
         .assign_permissions_to_role(id, payload.permission_ids.clone())
         .await
         .map_err(|cause| internal_rbac(cause.to_string()))?;
     tracing::info!(role_id = %id, actor = %claims.user_id, "role updated");
-    Ok(Json(detail(updated, payload.permission_ids)))
+    Ok(Json(detail(
+        updated,
+        payload.permission_ids,
+        payload.resource_group_ids,
+    )))
 }
 
 async fn role_in_use(db: &DatabaseConnection, id: Uuid) -> Result<bool, ApiError> {

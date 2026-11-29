@@ -1,4 +1,4 @@
-import { Bell, Database, Layers, LayoutDashboard, ScrollText, Network, Server, Settings } from "@lucide/svelte";
+import { Bell, Box, Cpu, Database, HardDrive, Layers, LayoutDashboard, ScrollText, Network, Server, Settings } from "@lucide/svelte";
 
 export interface NavItem {
     title: string;
@@ -14,7 +14,12 @@ export const PRIMARY_NAV: NavItem[] = [
     { title: "Logs", href: "/logs", icon: ScrollText },
 ];
 
-export const RESOURCE_NAV: NavItem[] = [{ title: "S3 buckets", href: "/buckets", icon: Database }];
+export const RESOURCE_NAV: NavItem[] = [
+    { title: "Virtual machines", href: "/virtual-machines", icon: Cpu },
+    { title: "Containers", href: "/containers", icon: Box },
+    { title: "Block storage", href: "/volumes", icon: HardDrive },
+    { title: "S3 buckets", href: "/buckets", icon: Database },
+];
 
 export const SETTINGS_NAV: NavItem = { title: "Settings", href: "/admin/settings", icon: Settings };
 

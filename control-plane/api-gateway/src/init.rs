@@ -239,6 +239,7 @@ pub async fn initialize_database(
             description: ActiveValue::Set(Some("Full access to organization".to_string())),
             organization_id: ActiveValue::Set(default_org_id),
             is_system_role: ActiveValue::Set(true),
+            restrict_resource_groups: ActiveValue::Set(false),
             created_at: ActiveValue::Set(now),
         };
         Role::insert(new_role).exec_without_returning(db).await?;
@@ -292,6 +293,7 @@ pub async fn initialize_database(
             description: ActiveValue::Set(Some("Can manage resources but not users".to_string())),
             organization_id: ActiveValue::Set(default_org_id),
             is_system_role: ActiveValue::Set(true),
+            restrict_resource_groups: ActiveValue::Set(false),
             created_at: ActiveValue::Set(now),
         };
         Role::insert(new_role).exec_without_returning(db).await?;
@@ -345,6 +347,7 @@ pub async fn initialize_database(
             description: ActiveValue::Set(Some("Read-only access to resources".to_string())),
             organization_id: ActiveValue::Set(default_org_id),
             is_system_role: ActiveValue::Set(true),
+            restrict_resource_groups: ActiveValue::Set(false),
             created_at: ActiveValue::Set(now),
         };
         Role::insert(new_role).exec_without_returning(db).await?;

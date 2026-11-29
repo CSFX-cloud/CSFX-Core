@@ -174,6 +174,13 @@ pub struct VpnPeer {
     pub client_tunnel_ip: String,
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct SitePeer {
+    pub public_key: String,
+    pub endpoint: Option<String>,
+    pub allowed_ips: String,
+}
+
 #[cfg(test)]
 pub(crate) fn install_test_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -505,6 +512,15 @@ impl ApiClient {
         self.get_json(&path, "fetch resource group vpn peers").await
     }
 
+    pub async fn fetch_resource_group_site_peers(
+        &self,
+        resource_group_id: &str,
+    ) -> Result<Vec<SitePeer>> {
+        let path = format!("/api/resource-groups/{resource_group_id}/site-peers");
+        self.get_json(&path, "fetch resource group site peers")
+            .await
+    }
+
     pub async fn fetch_active_resource_group_ids(&self) -> Result<Vec<String>> {
         self.get_json(
             "/api/resource-groups/agent/active-ids",
@@ -670,6 +686,12 @@ mod tests {
                 }),
             )
             .route(
+                "/api/resource-groups/{id}/site-peers",
+                get(|| async {
+                    Json(json!([{"public_key": "k", "endpoint": null, "allowed_ips": "192.168.10.0/24,192.168.11.0/24"}]))
+                }),
+            )
+            .route(
                 "/api/resource-groups/agent/active-ids",
                 get(|| async { Json(json!(["rg1", "rg2"])) }),
             )
@@ -745,6 +767,8 @@ mod tests {
         assert!(config["routes"].is_array());
         let vpn = client.fetch_resource_group_vpn_peers("rg").await.unwrap();
         assert_eq!(vpn[0].client_tunnel_ip, "10.8.0.2");
+        let sites = client.fetch_resource_group_site_peers("rg").await.unwrap();
+        assert_eq!(sites[0].allowed_ips, "192.168.10.0/24,192.168.11.0/24");
         let ids = client.fetch_active_resource_group_ids().await.unwrap();
         assert_eq!(ids, vec!["rg1".to_string(), "rg2".to_string()]);
     }

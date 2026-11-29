@@ -2,22 +2,25 @@
     import { onMount } from "svelte";
     import { Plus } from "@lucide/svelte";
     import { deleteRole, listPermissions, listRoles, type Permission, type Role } from "$lib/api/roles";
+    import { listResourceGroups, type ResourceGroup } from "$lib/api/resource-groups";
     import { pluralize } from "$lib/utils/format";
-    import RoleDialog from "$lib/components/settings/role-dialog.svelte";
+    import RoleDrawer from "$lib/components/settings/role-drawer.svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
 
     let roles = $state<Role[]>([]);
     let permissions = $state<Permission[]>([]);
+    let resourceGroups = $state<ResourceGroup[]>([]);
     let loading = $state(true);
     let error = $state<string | null>(null);
     let pendingDeleteId = $state<string | null>(null);
-    let dialog = $state<RoleDialog | null>(null);
+    let drawer = $state<RoleDrawer | null>(null);
 
     async function load() {
         try {
-            [roles, permissions] = await Promise.all([
+            [roles, permissions, resourceGroups] = await Promise.all([
                 listRoles(),
                 listPermissions(),
+                listResourceGroups(),
             ]);
             error = null;
         } catch (e) {
@@ -38,14 +41,18 @@
         }
     }
 
+    function scopeLabel(role: Role): string {
+        return role.restrict_resource_groups ? pluralize(role.resource_group_ids.length, "resource group") : "All resource groups";
+    }
+
     onMount(load);
 </script>
 
-<RoleDialog bind:this={dialog} {permissions} onSaved={load} />
+<RoleDrawer bind:this={drawer} {permissions} {resourceGroups} onSaved={load} />
 
 <SettingsPage title="Roles" description="Roles bundle permissions. Assign them to users or map them to identity provider groups.">
     {#snippet actions()}
-        <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => dialog?.open(null)}>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => drawer?.open(null)}>
             <Plus class="cx-i" aria-hidden="true" />
             Create role
         </button>
@@ -62,10 +69,10 @@
                     <div class="st-role">
                         <div style="min-width: 0">
                             <h3>{role.name}{#if role.is_system_role}<span class="cx-badge">System</span>{/if}</h3>
-                            <p>{role.description ?? "No description"} &middot; {pluralize(role.permission_ids.length, "permission")}</p>
+                            <p>{role.description ?? "No description"} &middot; {pluralize(role.permission_ids.length, "permission")} &middot; {scopeLabel(role)}</p>
                         </div>
                         <div class="db-actions" style="flex-shrink: 0">
-                            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => dialog?.open(role)}>
+                            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => drawer?.open(role)}>
                                 {role.is_system_role ? "View" : "Edit"}
                             </button>
                             {#if !role.is_system_role}
