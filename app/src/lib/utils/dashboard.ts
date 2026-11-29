@@ -85,13 +85,14 @@ export function chartCeiling(samples: UsageHistoryPoint[], keys: ("cpu" | "memor
     return Math.min(MAX_PERCENT, Math.max(Y_AXIS_STEP, Math.ceil(peak / Y_AXIS_STEP) * Y_AXIS_STEP));
 }
 
-export function alertTone(event: AlertEvent): Tone {
-    if (event.status === "resolved") return "success";
-    return event.severity === "critical" ? "danger" : "warning";
+export function alertTone(event: AlertEvent): Tone | "muted" {
+    if (event.status === "resolved") return "muted";
+    if (event.severity === "critical") return "danger";
+    return event.severity === "warning" ? "warning" : "success";
 }
 
 export function alertHref(event: AlertEvent): string {
-    return event.agent_id ? `/nodes/${event.agent_id}?tab=alerts` : "/monitoring";
+    return event.agent_id ? `/nodes/${event.agent_id}?tab=alerts` : "/notifications";
 }
 
 export function alertTitle(event: AlertEvent): string {

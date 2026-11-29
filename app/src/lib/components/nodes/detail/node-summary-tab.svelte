@@ -5,6 +5,7 @@
     import UsageChart from "$lib/components/dashboard/usage-chart.svelte";
     import TrafficChart from "$lib/components/nodes/detail/traffic-chart.svelte";
     import type { HistoryPoint } from "$lib/components/nodes/detail/node-live.svelte";
+    import AlertIcon from "$lib/components/dashboard/alert-icon.svelte";
     import { alertTitle, alertTone, chartCeiling, relativeTime, usageTone, USAGE_SERIES } from "$lib/utils/dashboard";
     import { formatBytes, formatCapacity, formatPercent, formatRate } from "$lib/utils/format";
     import { formatHeartbeat } from "$lib/utils/nodes";
@@ -176,7 +177,7 @@
                     {:else}
                         {#each openAlerts.slice(0, VISIBLE_ALERTS) as event (event.id)}
                             <div class="cx-alert cx-alert--{alertTone(event)}">
-                                <span class="cx-alert__dot"></span>
+                                <AlertIcon {event} />
                                 <span class="cx-alert__title">{alertTitle(event)}</span>
                                 <span class="cx-alert__time">{relativeTime(event.created_at, Date.now())}</span>
                                 <span class="cx-alert__body">{event.message ?? event.event_type}</span>

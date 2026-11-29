@@ -1,14 +1,21 @@
 <script lang="ts">
-    import { BellOff, Check } from "@lucide/svelte";
+    import { BellOff, Check, ChevronLeft, ChevronRight } from "@lucide/svelte";
     import type { AlertEvent } from "$lib/api/events";
     import EmptyState from "$lib/components/dashboard/empty-state.svelte";
     import { alertTitle } from "$lib/utils/dashboard";
 
     const SKELETON_ROWS = 3;
+    const PAGE_SIZE = 25;
 
     type Props = { alerts: AlertEvent[]; loading: boolean; error: string | null; onresolve: (id: string) => void };
 
     let { alerts, loading, error, onresolve }: Props = $props();
+
+    let page = $state(0);
+
+    const pageCount = $derived(Math.max(1, Math.ceil(alerts.length / PAGE_SIZE)));
+    const current = $derived(Math.min(page, pageCount - 1));
+    const visible = $derived(alerts.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE));
 
     function formatTime(value: string | null): string {
         return value ? new Date(value).toLocaleString() : "—";
@@ -35,7 +42,7 @@
             <table class="cx-table">
                 <thead><tr><th>Alert</th><th>Status</th><th>Raised</th><th>Resolved</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                 <tbody>
-                    {#each alerts as alert (alert.id)}
+                    {#each visible as alert (alert.id)}
                         <tr>
                             <td>
                                 <div class="nl-host">
@@ -59,5 +66,16 @@
                 </tbody>
             </table>
         </div>
+        {#if pageCount > 1}
+            <nav class="db-actions" style="justify-content: flex-end; align-items: center; margin-top: 12px" aria-label="Alerts pages">
+                <span class="cx-hint">Page {current + 1} of {pageCount}</span>
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" aria-label="Previous page" disabled={current === 0} onclick={() => (page = current - 1)}>
+                    <ChevronLeft class="cx-i" aria-hidden="true" />
+                </button>
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" aria-label="Next page" disabled={current === pageCount - 1} onclick={() => (page = current + 1)}>
+                    <ChevronRight class="cx-i" aria-hidden="true" />
+                </button>
+            </nav>
+        {/if}
     {/if}
 </section>
