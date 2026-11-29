@@ -35,7 +35,7 @@
     $effect(() => {
         void workload.stats_updated_at;
         if (cpu === null || memory === null) return;
-        const point: UsageHistoryPoint = { bucket: new Date().toISOString(), cpu, memory, disk: 0 };
+        const point: UsageHistoryPoint = { bucket: new Date().toISOString(), cpu, memory, disk: 0, rx_bps: 0, tx_bps: 0 };
         const next = [...untrack(() => samples), point].slice(-SAMPLE_CAPACITY);
         samples = next;
         saveUsageSamples(untrack(() => workload.id), next);
