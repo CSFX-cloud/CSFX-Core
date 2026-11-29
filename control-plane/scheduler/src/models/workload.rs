@@ -304,6 +304,7 @@ pub struct WorkloadResponse {
     pub replaces_workload_id: Option<Uuid>,
     pub retire_after: Option<DateTime<Utc>>,
     pub rollout_error: Option<String>,
+    pub status_reason: Option<String>,
     pub service_name: Option<String>,
     pub restart_policy: RestartPolicy,
     pub max_restarts: Option<i32>,

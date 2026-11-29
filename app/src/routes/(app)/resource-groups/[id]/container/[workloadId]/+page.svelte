@@ -106,7 +106,7 @@
     {:else if !container}
         <p class="cx-hint cx-hint--error">Container not found.</p>
     {:else}
-        <WorkloadHero label="Container {name}" title={name} status={container.status} {meta}>
+        <WorkloadHero label="Container {name}" title={name} status={container.status} reason={container.status_reason} {meta}>
             {#snippet lead()}
                 <ServiceIcon name="docker-containers" size="xl" brand={knownWorkloadIcon(container.image, container.runtime_class)} />
             {/snippet}

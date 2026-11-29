@@ -481,6 +481,7 @@ async fn forward_container_statuses(
             "workload_id": s.workload_id,
             "container_id": s.container_id,
             "status": s.status,
+            "reason": s.reason,
         })).collect::<Vec<_>>()
     });
 

@@ -39,7 +39,7 @@
         </div>
     </td>
     <td>
-        <span class={badgeClass(w.status)}>{statusLabel(w.status)}</span>
+        <span class={badgeClass(w.status)} title={w.status_reason ?? undefined}>{statusLabel(w.status)}</span>
         {#if w.rollout_error}
             <span class="cx-badge cx-badge--danger" title={w.rollout_error}>Update failed</span>
         {/if}
@@ -54,7 +54,10 @@
             </span>
         {/if}
     </td>
-    <td class="cx-soft">{details}</td>
+    <td class="cx-soft">
+        {details}
+        {#if w.status_reason}<span class="cx-hint cx-hint--error rs-reason">{w.status_reason}</span>{/if}
+    </td>
     <td class="cx-soft">{nodeName}</td>
     <td class="cx-num">{w.created_at.slice(0, 10)}</td>
     <td><ActionMenu label="Actions for {w.service_name ?? w.name}" {actions} /></td>

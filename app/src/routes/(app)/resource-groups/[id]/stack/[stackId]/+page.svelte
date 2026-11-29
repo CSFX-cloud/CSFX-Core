@@ -39,6 +39,10 @@
 
     const children = $derived(rg.workloads.filter((workload) => workload.stack_id === stackId));
     const storage = $derived(storageRows(children, rg.volumes));
+    const stackReason = $derived.by(() => {
+        const failing = children.find((child) => child.status_reason);
+        return failing ? `${failing.service_name ?? failing.name}: ${failing.status_reason}` : null;
+    });
     const running = $derived(children.filter((child) => child.status === "running").length);
     const name = $derived(stack?.name ?? "Stack");
     const meta = $derived<MetaItem[]>([
@@ -95,6 +99,7 @@
             title={name}
             status={children.length ? stackStatus(children) : "pending"}
             statusText={children.length ? `${running}/${children.length} running` : undefined}
+            reason={stackReason}
             {meta}
         >
             {#snippet lead()}

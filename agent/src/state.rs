@@ -42,6 +42,7 @@ pub struct WorkloadEntry {
     pub kind: Kind,
     pub handle: Option<String>,
     pub phase: Option<Phase>,
+    pub failure: Option<String>,
     pub restarts: u32,
 }
 
@@ -66,13 +67,13 @@ impl WorkloadTable {
             .collect()
     }
 
-    pub async fn pending(&self) -> Vec<(String, Phase)> {
+    pub async fn pending(&self) -> Vec<(String, Phase, Option<String>)> {
         self.0
             .lock()
             .await
             .iter()
             .filter(|(_, entry)| entry.handle.is_none())
-            .filter_map(|(id, entry)| Some((id.clone(), entry.phase?)))
+            .filter_map(|(id, entry)| Some((id.clone(), entry.phase?, entry.failure.clone())))
             .collect()
     }
 
@@ -109,17 +110,20 @@ impl WorkloadTable {
     }
 
     pub async fn set_phase(&self, workload_id: &str, phase: Phase) {
-        self.0
-            .lock()
-            .await
-            .entry(workload_id.to_string())
-            .or_default()
-            .phase = Some(phase);
+        self.set_phase_reason(workload_id, phase, None).await;
+    }
+
+    pub async fn set_phase_reason(&self, workload_id: &str, phase: Phase, reason: Option<String>) {
+        let mut table = self.0.lock().await;
+        let entry = table.entry(workload_id.to_string()).or_default();
+        entry.phase = Some(phase);
+        entry.failure = reason;
     }
 
     pub async fn clear_phase(&self, workload_id: &str) {
         if let Some(entry) = self.0.lock().await.get_mut(workload_id) {
             entry.phase = None;
+            entry.failure = None;
         }
     }
 
@@ -183,7 +187,7 @@ mod tests {
         table.clear_handle("w").await;
         assert_eq!(
             table.pending().await,
-            vec![("w".to_string(), Phase::Starting)]
+            vec![("w".to_string(), Phase::Starting, None)]
         );
     }
 

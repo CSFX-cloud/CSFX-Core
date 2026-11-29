@@ -72,6 +72,7 @@ fn sample_workload() -> workloads::Model {
         replaces_workload_id: None,
         retire_after: None,
         rollout_error: None,
+        status_reason: None,
         ports: None,
         volume_mounts: None,
         status: "running".to_string(),

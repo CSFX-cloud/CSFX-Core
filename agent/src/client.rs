@@ -993,6 +993,7 @@ mod tests {
             workload_id: "w".to_string(),
             container_id: "c".to_string(),
             status: "running".to_string(),
+            reason: None,
         }];
         let response = client
             .heartbeat(

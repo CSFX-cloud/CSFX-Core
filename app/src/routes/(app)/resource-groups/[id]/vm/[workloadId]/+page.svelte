@@ -101,7 +101,7 @@
     {:else if !workload}
         <p class="cx-hint cx-hint--error">VM not found.</p>
     {:else}
-        <WorkloadHero label="Virtual machine {name}" title={name} status={workload.status} {meta}>
+        <WorkloadHero label="Virtual machine {name}" title={name} status={workload.status} reason={workload.status_reason} {meta}>
             {#snippet lead()}
                 <VmConsolePreview {workload} onOpen={() => (tab = "console")} />
             {/snippet}

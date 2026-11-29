@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::models::workload::{AgentResources, TopologySpread};
 
+const BYTES_PER_MIB: i64 = 1024 * 1024;
 const SPREAD_PENALTY: f64 = 30.0;
 const PREFERRED_BONUS: f64 = 10.0;
 const BALANCE_WEIGHT: f64 = 0.5;
@@ -53,6 +54,56 @@ pub fn pick(demand: &Demand, agents: &[AgentResources], strategy: Strategy) -> O
         .map(|agent| (agent.agent_id, score(demand, agents, agent, strategy)))
         .max_by(|left, right| left.1.total_cmp(&right.1))
         .map(|(agent_id, _)| agent_id)
+}
+
+pub fn unplaceable_reason(demand: &Demand, agents: &[AgentResources]) -> String {
+    if agents.is_empty() {
+        return "No node is online and reporting metrics".to_string();
+    }
+    let total = agents.len();
+    let count =
+        |lacking: &dyn Fn(&AgentResources) -> bool| agents.iter().filter(|a| lacking(a)).count();
+    let causes = [
+        (
+            count(&|a| a.free_cpu_millicores < demand.cpu_millicores),
+            format!("not enough free CPU (needs {}m)", demand.cpu_millicores),
+        ),
+        (
+            count(&|a| a.free_memory_bytes < demand.memory_bytes),
+            format!(
+                "not enough free memory (needs {} MiB)",
+                demand.memory_bytes / BYTES_PER_MIB
+            ),
+        ),
+        (
+            count(&|a| a.free_disk_bytes < demand.disk_bytes),
+            format!(
+                "not enough free disk (needs {} MiB)",
+                demand.disk_bytes / BYTES_PER_MIB
+            ),
+        ),
+        (count(&|a| !a.kvm_capable), "no KVM support".to_string()),
+        (
+            count(&|a| !architecture_matches(demand, a)),
+            format!(
+                "architecture is not {}",
+                demand.architecture.unwrap_or_default()
+            ),
+        ),
+        (
+            count(&|a| !node_ports_free(demand, a)),
+            "a requested node port is already in use".to_string(),
+        ),
+    ];
+    let reasons: Vec<String> = causes
+        .into_iter()
+        .filter(|(nodes, _)| *nodes > 0)
+        .map(|(nodes, cause)| format!("{nodes}/{total} nodes: {cause}"))
+        .collect();
+    if reasons.is_empty() {
+        return "No node fits, spread constraints leave no eligible node".to_string();
+    }
+    format!("No node fits. {}", reasons.join("; "))
 }
 
 fn zone_replicas(demand: &Demand, agents: &[AgentResources], zone: &str) -> u32 {
@@ -389,5 +440,19 @@ mod tests {
             pick(&demand, &agents, Strategy::Spread),
             Some(agents[0].agent_id)
         );
+    }
+
+    #[test]
+    fn unplaceable_reason_names_the_blocking_resource() {
+        let demand = demand(None);
+        assert_eq!(
+            unplaceable_reason(&demand, &[]),
+            "No node is online and reporting metrics"
+        );
+        let agents = vec![agent(500, 8, true), agent(500, 8, false)];
+        let reason = unplaceable_reason(&demand, &agents);
+        assert!(reason.contains("2/2 nodes: not enough free CPU (needs 1000m)"));
+        assert!(reason.contains("1/2 nodes: no KVM support"));
+        assert!(!reason.contains("memory"));
     }
 }

@@ -13,13 +13,14 @@
         title: string;
         status: string;
         statusText?: string;
+        reason?: string | null;
         meta: MetaItem[];
         label: string;
         lead: Snippet;
         actions: Snippet;
     };
 
-    let { title, status, statusText, meta, label, lead, actions }: Props = $props();
+    let { title, status, statusText, reason, meta, label, lead, actions }: Props = $props();
 </script>
 
 <section class="cx-stage" aria-label={label}>
@@ -30,8 +31,9 @@
             <div style="min-width: 0">
                 <div class="rd-title">
                     <h1>{title}</h1>
-                    <span class={badgeClass(status)}>{statusText ?? statusLabel(status)}</span>
+                    <span class={badgeClass(status)} title={reason ?? undefined}>{statusText ?? statusLabel(status)}</span>
                 </div>
+                {#if reason}<p class="cx-hint cx-hint--error rd-reason">{reason}</p>{/if}
                 <div class="rd-meta">
                     {#each meta as item (item.text)}
                         <span>

@@ -35,6 +35,8 @@ pub struct ContainerStatus {
     pub workload_id: String,
     pub container_id: String,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -280,7 +280,11 @@ async fn workloads_wait_until_their_volumes_are_mounted() {
     assert!(!state.start_or_restart(&runtime, workload.clone()).await);
     assert_eq!(
         state.workloads.pending().await,
-        vec![("w1".to_string(), Phase::Scheduled)]
+        vec![(
+            "w1".to_string(),
+            Phase::Scheduled,
+            Some("Waiting for volumes to be mounted".to_string())
+        )]
     );
     assert!(runtime.started.lock().await.is_empty());
 
@@ -313,7 +317,11 @@ async fn exhausted_restart_budgets_fail_the_workload() {
 
     assert_eq!(
         state.workloads.pending().await,
-        vec![("w1".to_string(), Phase::Failed)]
+        vec![(
+            "w1".to_string(),
+            Phase::Failed,
+            Some("Restart limit reached".to_string())
+        )]
     );
     assert!(runtime.started.lock().await.is_empty());
 }
@@ -334,7 +342,11 @@ async fn start_failures_are_counted_and_marked_failed() {
 
     assert_eq!(
         state.workloads.pending().await,
-        vec![("w1".to_string(), Phase::Failed)]
+        vec![(
+            "w1".to_string(),
+            Phase::Failed,
+            Some("boot failed".to_string())
+        )]
     );
     assert_eq!(state.workloads.restarts("w1").await, 2);
 }

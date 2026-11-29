@@ -41,6 +41,7 @@ impl Reconciler {
                 workload_id,
                 container_id,
                 status,
+                reason: None,
             });
         }
 
@@ -88,11 +89,14 @@ impl Reconciler {
     }
 }
 
-fn pending_status((workload_id, phase): (String, Phase)) -> client::ContainerStatus {
+fn pending_status(
+    (workload_id, phase, reason): (String, Phase, Option<String>),
+) -> client::ContainerStatus {
     client::ContainerStatus {
         workload_id,
         container_id: String::new(),
         status: phase.as_str().to_string(),
+        reason,
     }
 }
 
