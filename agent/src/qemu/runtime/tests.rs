@@ -317,3 +317,80 @@ async fn unreadable_isos_are_rejected() {
 
     assert!(error.contains("qemu-img info failed"));
 }
+
+async fn serve_qmp_sessions(
+    path: &Path,
+    sessions: &'static [&'static [&'static str]],
+) -> Arc<Mutex<Vec<String>>> {
+    let listener = UnixListener::bind(path).unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    tokio::spawn(async move {
+        for replies in sessions {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (read_half, mut write_half) = stream.into_split();
+            let mut reader = BufReader::new(read_half);
+            write_half.write_all(b"{\"QMP\":{}}\n").await.unwrap();
+            for reply in *replies {
+                let mut request = String::new();
+                reader.read_line(&mut request).await.unwrap();
+                recorded.lock().await.push(request);
+                write_half.write_all(reply.as_bytes()).await.unwrap();
+            }
+        }
+    });
+    requests
+}
+
+#[tokio::test]
+async fn running_guests_are_powered_down_before_the_unit_is_stopped() {
+    let dir = temp_dir();
+    let socket = dir.join(QMP_SOCKET_NAME);
+    let requests = serve_qmp_sessions(
+        &socket,
+        &[
+            &[
+                "{\"return\":{}}\n",
+                "{\"return\":{\"status\":\"running\"}}\n",
+            ],
+            &["{\"return\":{}}\n", "{\"return\":{}}\n"],
+        ],
+    )
+    .await;
+    let _tools = FakeTools::install(&[("systemctl", "echo inactive\nexit 3")]);
+    shutdown::power_down_guest("0123456789abcdef", &socket).await;
+    let requests = requests.lock().await;
+    assert!(requests.last().unwrap().contains("system_powerdown"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn failed_guests_are_not_powered_down() {
+    let dir = temp_dir();
+    let socket = dir.join(QMP_SOCKET_NAME);
+    let requests = serve_qmp_sessions(
+        &socket,
+        &[&[
+            "{\"return\":{}}\n",
+            "{\"return\":{\"status\":\"guest-panicked\"}}\n",
+        ]],
+    )
+    .await;
+    shutdown::power_down_guest("0123456789abcdef", &socket).await;
+    assert_eq!(requests.lock().await.len(), 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn existing_boot_disks_keep_their_content_across_restarts() {
+    let dir = temp_dir();
+    let disk = dir.join("boot.raw");
+    std::fs::write(&disk, vec![0xAB_u8; 4096]).unwrap();
+    let tools = FakeTools::install(&[("qemu-img", "exit 0")]);
+    ensure_boot_disk(disk.to_str().unwrap(), 4096)
+        .await
+        .unwrap();
+    assert!(tools.calls("qemu-img").is_empty());
+    assert_eq!(std::fs::read(&disk).unwrap(), vec![0xAB_u8; 4096]);
+    std::fs::remove_dir_all(dir).ok();
+}

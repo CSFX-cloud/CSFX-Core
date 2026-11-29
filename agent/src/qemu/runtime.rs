@@ -17,6 +17,7 @@ use crate::spec::WorkloadSpec;
 use crate::vm_host::{self, process_gid, process_uid};
 use images::{ensure_boot_disk, ensure_iso_cached, ensure_raw_image};
 use nics::{read_tap_bytes, remove_taps, tap_devices, GuestNic};
+use shutdown::power_down_guest;
 
 pub(crate) const VM_STATE_DIR: &str = "/var/lib/csfx-agent/qemu";
 const QMP_SOCKET_NAME: &str = "qmp.sock";
@@ -28,6 +29,7 @@ const HOST_MEMORY_OVERHEAD_MIB: i64 = 1024;
 
 mod images;
 mod nics;
+mod shutdown;
 
 fn qemu_bin_path() -> String {
     std::env::var("CSFX_QEMU_BIN_PATH")
@@ -272,9 +274,10 @@ impl crate::runtime::Runtime for QemuRuntime {
     async fn stop_workload(&self, workload_handle: &str) -> Result<()> {
         let handle = self.handles.lock().await.remove(workload_handle);
 
+        let dir = vm_dir(workload_handle);
+        power_down_guest(workload_handle, &dir.join(QMP_SOCKET_NAME)).await;
         stop_unit(workload_handle).await;
 
-        let dir = vm_dir(workload_handle);
         let sidecar = vm_host::read_sidecar::<VmSidecarMetadata>(&dir).await;
         let extra_nic_count = sidecar
             .as_ref()
