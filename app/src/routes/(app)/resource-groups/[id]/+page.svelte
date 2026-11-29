@@ -15,7 +15,7 @@
 
     async function loadNodeNames() {
         const nodes = await listNodes().catch(() => []);
-        nodeNames = new Map(nodes.map((node) => [node.id, node.hostname]));
+        nodeNames = new Map(nodes.map((node) => [node.id, node.name]));
     }
 
     $effect(() => {

@@ -86,7 +86,7 @@
         const agentId = container?.assigned_agent_id;
         if (!agentId || !auth.user) return;
         getNode(agentId)
-            .then((node) => (nodeName = node.hostname))
+            .then((node) => (nodeName = node.name))
             .catch(() => (nodeName = null));
     });
 

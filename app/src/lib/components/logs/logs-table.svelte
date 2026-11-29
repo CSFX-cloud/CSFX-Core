@@ -23,7 +23,7 @@
 
     let { kind, entries, selectedId, loading, offset, total, pageLimit, hasMore, nodeLabel, actorLabel, onselect, onpage }: Props = $props();
 
-    const summary = $derived(entries.length === 0 ? "No events match these filters" : `${(offset + 1).toLocaleString()}–${(offset + entries.length).toLocaleString()} of ${total.toLocaleString()} events`);
+    const summary = $derived(`${(offset + 1).toLocaleString()}–${(offset + entries.length).toLocaleString()} of ${total.toLocaleString()} events`);
 
     function time(value: string): string {
         return value.slice(0, 19).replace("T", " ");
@@ -79,11 +79,13 @@
             </table>
         </div>
     {/if}
-    <div class="lg-foot">
-        <span>{loading ? "Loading events" : summary}</span>
-        <div class="db-actions">
-            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={offset === 0} onclick={() => onpage(Math.max(0, offset - pageLimit))}>Previous</button>
-            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={!hasMore} onclick={() => onpage(offset + pageLimit)}>Next</button>
+    {#if entries.length > 0}
+        <div class="lg-foot">
+            <span>{loading ? "Loading events" : summary}</span>
+            <div class="db-actions">
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={offset === 0} onclick={() => onpage(Math.max(0, offset - pageLimit))}>Previous</button>
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={!hasMore} onclick={() => onpage(offset + pageLimit)}>Next</button>
+            </div>
         </div>
-    </div>
+    {/if}
 </section>
