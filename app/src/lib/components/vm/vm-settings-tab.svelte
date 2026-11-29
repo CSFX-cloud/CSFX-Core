@@ -140,7 +140,7 @@
                         <div class="md__foot" style="justify-content: flex-start; align-items: center">
                             <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={form.addresses.length > MAX_EXTRA_NICS} onclick={() => (form.addresses = [...form.addresses, ""])}>
                                 <Plus class="cx-i" aria-hidden="true" />
-                                Add address
+                                Add network adapter
                             </button>
                             <span class="cx-hint">Leave an address empty to pick the next free one in {cidr}.</span>
                         </div>

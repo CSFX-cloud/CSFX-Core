@@ -50,7 +50,7 @@
         <div class="md__foot" style="justify-content: flex-start; align-items: center">
             <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={!draft.canAddNic} onclick={() => draft.addNic()}>
                 <Plus class="cx-i" aria-hidden="true" />
-                Add address
+                Add network adapter
             </button>
             <span class="cx-hint">Each additional address is a separate network adapter in the VM.</span>
         </div>
