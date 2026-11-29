@@ -126,7 +126,7 @@ async fn decoding_key(
     client_secret: &str,
 ) -> Result<DecodingKey, OidcError> {
     if header.alg == Algorithm::HS256 {
-        return Ok(DecodingKey::from_secret(client_secret.as_bytes()));
+        return Ok(DecodingKey::from_secret(client_secret.as_bytes())?);
     }
     let jwks: JwkSet = http()
         .get(&endpoints.jwks_uri)
