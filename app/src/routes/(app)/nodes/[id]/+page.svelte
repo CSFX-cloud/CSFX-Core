@@ -32,7 +32,6 @@
     import NodeNetworkTab from "$lib/components/nodes/detail/node-network-tab.svelte";
     import NodeStorageTab from "$lib/components/nodes/detail/node-storage-tab.svelte";
     import NodeSummaryTab from "$lib/components/nodes/detail/node-summary-tab.svelte";
-    import NodeTasksTab from "$lib/components/nodes/detail/node-tasks-tab.svelte";
     import NodeWorkloadsTab from "$lib/components/nodes/detail/node-workloads-tab.svelte";
     import { NODE_TABS, type NodeActions, type NodeTab } from "$lib/components/nodes/detail/types";
     import { maintenanceLabel } from "$lib/utils/nodes";
@@ -235,10 +234,8 @@
             {:else}
                 <p class="cx-hint">{live.error ?? "Loading"}</p>
             {/if}
-        {:else if activeTab === "alerts"}
-            <NodeAlertsTab {alerts} loading={alertsLoading} error={alertsError} onresolve={resolveAlert} />
         {:else}
-            <NodeTasksTab />
+            <NodeAlertsTab {alerts} loading={alertsLoading} error={alertsError} onresolve={resolveAlert} />
         {/if}
     {/if}
 </div>
