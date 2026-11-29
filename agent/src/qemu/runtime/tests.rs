@@ -56,6 +56,7 @@ fn handle(dir: &Path) -> VmHandle {
     VmHandle {
         qmp_socket_path: dir.join(QMP_SOCKET_NAME),
         vnc_socket_path: dir.join(VNC_SOCKET_NAME),
+        serial_socket_path: dir.join(SERIAL_SOCKET_NAME),
         resource_group_id: Some("rg".to_string()),
         extra_nic_count: 0,
         previous_cpu_sample: Arc::default(),
@@ -74,10 +75,11 @@ fn identifiers_fit_linux_interface_limits() {
 }
 
 #[tokio::test]
-async fn vnc_socket_is_known_only_for_tracked_vms() {
+async fn console_sockets_are_known_only_for_tracked_vms() {
     let runtime = runtime();
     let dir = temp_dir();
     assert!(runtime.vnc_socket_path("w").await.is_none());
+    assert!(runtime.serial_socket_path("w").await.is_none());
     runtime
         .handles
         .lock()
@@ -86,6 +88,10 @@ async fn vnc_socket_is_known_only_for_tracked_vms() {
     assert_eq!(
         runtime.vnc_socket_path("w").await,
         Some(dir.join(VNC_SOCKET_NAME))
+    );
+    assert_eq!(
+        runtime.serial_socket_path("w").await,
+        Some(dir.join(SERIAL_SOCKET_NAME))
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
