@@ -491,6 +491,8 @@
 .vm-screen__off{display:grid;justify-items:center;gap:6px;font:400 10px/14px var(--font-mono);letter-spacing:.08em;text-transform:uppercase}
 .vm-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:var(--space-3);align-items:start}
 .vm-console{display:grid;gap:12px}
+.vm-console--fill{height:100%;grid-template-rows:auto minmax(0,1fr)}
+.vm-console--fill .vm-console__screen{height:auto;min-height:0}
 .vm-console__screen{height:min(62vh,560px);min-height:420px;overflow:hidden;background:#050505;border:1px solid var(--border-200);border-radius:var(--radius-lg)}
 .cp-head{position:relative;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--space-5);padding:var(--space-5)}
 .cp-title{display:flex;align-items:center;gap:var(--space-4)}

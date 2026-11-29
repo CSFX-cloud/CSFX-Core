@@ -37,6 +37,7 @@ async fn proxy_routes_require_permissions() {
         (Method::GET, format!("/api/workloads/{id}/logs")),
         (Method::POST, format!("/api/workloads/{id}/exec/ticket")),
         (Method::POST, format!("/api/workloads/{id}/vnc/ticket")),
+        (Method::POST, format!("/api/workloads/{id}/serial/ticket")),
         (Method::POST, format!("/api/agents/{id}/metrics/ticket")),
         (Method::POST, format!("/api/agents/{id}/power")),
         (Method::GET, format!("/api/agents/{id}/disks")),
@@ -60,6 +61,7 @@ async fn tickets_are_issued_to_authorized_users() {
     for uri in [
         format!("/api/workloads/{id}/exec/ticket"),
         format!("/api/workloads/{id}/vnc/ticket"),
+        format!("/api/workloads/{id}/serial/ticket"),
         format!("/api/agents/{id}/metrics/ticket"),
     ] {
         assert!(!ticket(&harness, &uri).await.is_empty());
@@ -199,12 +201,12 @@ async fn connect(
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn exec_and_vnc_sockets_bridge_to_the_agent() {
+async fn exec_vnc_and_serial_sockets_bridge_to_the_agent() {
     let harness = scripted_harness().await;
     let address = serve(&harness).await;
     let (workload_id, _) = hosted_workload(&harness, None).await;
 
-    for kind in ["exec", "vnc"] {
+    for kind in ["exec", "vnc", "serial"] {
         let ticket = ticket(
             &harness,
             &format!("/api/workloads/{workload_id}/{kind}/ticket"),

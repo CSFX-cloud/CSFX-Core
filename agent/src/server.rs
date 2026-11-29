@@ -52,6 +52,7 @@ async fn serve(state: ServerState, listener: tokio::net::TcpListener) -> Result<
         .route("/logs/{workload_id}", get(logs_handler))
         .route("/exec/{workload_id}", get(exec_handler))
         .route("/vnc/{workload_id}", get(vnc_handler))
+        .route("/serial/{workload_id}", get(serial_handler))
         .route("/metrics/stream", get(metrics_stream_handler))
         .route("/power", post(power_handler))
         .route("/disks", get(disks_handler))
@@ -241,7 +242,7 @@ where
 {
     let (mut ws_sink, mut ws_stream) = socket.split();
 
-    let output_task = tokio::spawn(async move {
+    let mut output_task = tokio::spawn(async move {
         let mut buf = [0u8; 4096];
         while let Ok(read) = guest_read.read(&mut buf).await {
             if read == 0 {
@@ -254,7 +255,7 @@ where
         }
     });
 
-    let input_task = tokio::spawn(async move {
+    let mut input_task = tokio::spawn(async move {
         while let Some(Ok(message)) = ws_stream.next().await {
             let written = match message {
                 Message::Binary(data) => guest_write.write_all(&data).await,
@@ -269,9 +270,11 @@ where
     });
 
     tokio::select! {
-        _ = output_task => {}
-        _ = input_task => {}
+        _ = &mut output_task => {}
+        _ = &mut input_task => {}
     }
+    output_task.abort();
+    input_task.abort();
 }
 
 async fn vnc_handler(
@@ -281,32 +284,55 @@ async fn vnc_handler(
     ws: WebSocketUpgrade,
 ) -> Result<axum::response::Response, (StatusCode, String)> {
     authorize(&state, &headers, &workload_id)?;
-
-    let vnc_socket_path = state
-        .qemu
-        .vnc_socket_path(&workload_id)
-        .await
-        .ok_or((StatusCode::NOT_FOUND, "vm not running here".to_string()))?;
-
-    Ok(ws.on_upgrade(move |socket| handle_vnc_socket(socket, workload_id, vnc_socket_path)))
+    let socket_path = state.qemu.vnc_socket_path(&workload_id).await;
+    upgrade_vm_console(ws, workload_id, socket_path, "vnc", false)
 }
 
-async fn handle_vnc_socket(
+async fn serial_handler(
+    State(state): State<ServerState>,
+    Path(workload_id): Path<String>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<axum::response::Response, (StatusCode, String)> {
+    authorize(&state, &headers, &workload_id)?;
+    let socket_path = state.qemu.serial_socket_path(&workload_id).await;
+    upgrade_vm_console(ws, workload_id, socket_path, "serial", true)
+}
+
+fn upgrade_vm_console(
+    ws: WebSocketUpgrade,
+    workload_id: String,
+    socket_path: Option<std::path::PathBuf>,
+    kind: &'static str,
+    accept_text: bool,
+) -> Result<axum::response::Response, (StatusCode, String)> {
+    let socket_path = socket_path.filter(|path| path.exists()).ok_or((
+        StatusCode::NOT_FOUND,
+        "vm console unavailable, restart the vm".to_string(),
+    ))?;
+    Ok(ws.on_upgrade(move |socket| {
+        handle_vm_console_socket(socket, workload_id, socket_path, kind, accept_text)
+    }))
+}
+
+async fn handle_vm_console_socket(
     socket: WebSocket,
     workload_id: String,
-    vnc_socket_path: std::path::PathBuf,
+    socket_path: std::path::PathBuf,
+    kind: &'static str,
+    accept_text: bool,
 ) {
-    let stream = match tokio::net::UnixStream::connect(&vnc_socket_path).await {
+    let stream = match tokio::net::UnixStream::connect(&socket_path).await {
         Ok(stream) => stream,
         Err(e) => {
-            warn!(workload_id = %workload_id, error = %e, "failed to connect to vnc socket");
+            warn!(workload_id = %workload_id, kind = kind, error = %e, "failed to connect to vm console socket");
             return;
         }
     };
 
-    let (vnc_read, vnc_write) = stream.into_split();
-    pump(socket, vnc_read, vnc_write, false).await;
-    info!(workload_id = %workload_id, "vnc session closed");
+    let (console_read, console_write) = stream.into_split();
+    pump(socket, console_read, console_write, accept_text).await;
+    info!(workload_id = %workload_id, kind = kind, "vm console session closed");
 }
 
 async fn metrics_stream_handler(
@@ -640,7 +666,7 @@ mod tests {
     #[tokio::test]
     async fn websocket_routes_require_a_ticket() {
         let base = start_server().await;
-        for path in ["exec/w", "vnc/w", "metrics/stream"] {
+        for path in ["exec/w", "vnc/w", "serial/w", "metrics/stream"] {
             let result = tokio_tungstenite::connect_async(format!("ws://{base}/{path}")).await;
             match result {
                 Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {

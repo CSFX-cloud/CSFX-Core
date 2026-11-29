@@ -15,15 +15,18 @@ use crate::qemu::qmp::QmpClient;
 use crate::rg_dhcp::RgDhcpSupervisor;
 use crate::spec::WorkloadSpec;
 use crate::vm_host::{self, process_gid, process_uid};
+use images::{ensure_boot_disk, ensure_iso_cached, ensure_raw_image};
 use nics::{read_tap_bytes, remove_taps, tap_devices, GuestNic};
 
 pub(crate) const VM_STATE_DIR: &str = "/var/lib/csfx-agent/qemu";
 const QMP_SOCKET_NAME: &str = "qmp.sock";
 const VNC_SOCKET_NAME: &str = "vnc.sock";
+const SERIAL_SOCKET_NAME: &str = "serial.sock";
 const BYTES_PER_MIB: i64 = 1024 * 1024;
 const MIN_MEMORY_MIB: i64 = 512;
 const HOST_MEMORY_OVERHEAD_MIB: i64 = 1024;
 
+mod images;
 mod nics;
 
 fn qemu_bin_path() -> String {
@@ -65,6 +68,7 @@ fn short_id(workload_id: &str) -> String {
 struct VmHandle {
     qmp_socket_path: PathBuf,
     vnc_socket_path: PathBuf,
+    serial_socket_path: PathBuf,
     resource_group_id: Option<String>,
     extra_nic_count: usize,
     previous_cpu_sample: Arc<Mutex<Option<(std::time::Instant, u64)>>>,
@@ -109,6 +113,14 @@ impl QemuRuntime {
             .await
             .get(workload_id)
             .map(|h| h.vnc_socket_path.clone())
+    }
+
+    pub async fn serial_socket_path(&self, workload_id: &str) -> Option<PathBuf> {
+        self.handles
+            .lock()
+            .await
+            .get(workload_id)
+            .map(|h| h.serial_socket_path.clone())
     }
 
     pub async fn check_dhcp_liveness(&self) {
@@ -190,6 +202,7 @@ impl crate::runtime::Runtime for QemuRuntime {
 
         let qmp_socket_path = dir.join(QMP_SOCKET_NAME);
         let vnc_socket_path = dir.join(VNC_SOCKET_NAME);
+        let serial_socket_path = dir.join(SERIAL_SOCKET_NAME);
 
         let boot_result = spawn_vm(
             &spec.workload_id,
@@ -200,6 +213,7 @@ impl crate::runtime::Runtime for QemuRuntime {
             &nics,
             &qmp_socket_path,
             &vnc_socket_path,
+            &serial_socket_path,
         )
         .await;
 
@@ -215,6 +229,7 @@ impl crate::runtime::Runtime for QemuRuntime {
             VmHandle {
                 qmp_socket_path,
                 vnc_socket_path,
+                serial_socket_path,
                 resource_group_id: spec.resource_group_id.clone(),
                 extra_nic_count: vm_spec.config.extra_nics.len(),
                 previous_cpu_sample: Arc::default(),
@@ -284,6 +299,7 @@ impl crate::runtime::Runtime for QemuRuntime {
 
         let _ = tokio::fs::remove_file(dir.join(QMP_SOCKET_NAME)).await;
         let _ = tokio::fs::remove_file(dir.join(VNC_SOCKET_NAME)).await;
+        let _ = tokio::fs::remove_file(dir.join(SERIAL_SOCKET_NAME)).await;
         let _ = tokio::fs::remove_file(dir.join("qemu.pid")).await;
 
         info!(workload_id = %workload_handle, "QEMU VM stopped");
@@ -345,6 +361,7 @@ impl crate::runtime::Runtime for QemuRuntime {
             let handle = VmHandle {
                 qmp_socket_path: dir.join(QMP_SOCKET_NAME),
                 vnc_socket_path: dir.join(VNC_SOCKET_NAME),
+                serial_socket_path: dir.join(SERIAL_SOCKET_NAME),
                 extra_nic_count: sidecar.as_ref().map_or(0, |s| s.extra_nic_count),
                 resource_group_id: sidecar.and_then(|s| s.resource_group_id),
                 previous_cpu_sample: Arc::default(),
@@ -395,80 +412,6 @@ struct VmSidecarMetadata {
     extra_nic_count: usize,
 }
 
-fn iso_download_client() -> Result<reqwest::Client> {
-    let ca_pem = crate::pki::AgentPki::load_ca_pem().context("Failed to load cluster CA")?;
-    let ca = reqwest::Certificate::from_pem(ca_pem.as_bytes()).context("Invalid cluster CA")?;
-    reqwest::Client::builder()
-        .tls_certs_merge([ca])
-        .build()
-        .context("Failed to build iso download client")
-}
-
-async fn ensure_iso_cached(workload_id: &str, iso_url: &str) -> Result<PathBuf> {
-    let path = iso_cache_path(workload_id);
-    if tokio::fs::metadata(&path).await.is_ok() {
-        return Ok(path);
-    }
-
-    info!(workload_id = %workload_id, "Downloading vm iso image");
-
-    let client = iso_download_client()?;
-
-    let response = client
-        .get(iso_url)
-        .send()
-        .await
-        .context("Failed to request iso image")?
-        .error_for_status()
-        .context("Iso download request failed")?;
-
-    let tmp_path = path.with_extension("iso.tmp");
-    let mut file = tokio::fs::File::create(&tmp_path)
-        .await
-        .context("Failed to create iso temp file")?;
-
-    let mut stream = response.bytes_stream();
-    use futures_util::StreamExt;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.context("Failed to read iso download chunk")?;
-        tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
-            .await
-            .context("Failed to write iso chunk to disk")?;
-    }
-
-    tokio::fs::rename(&tmp_path, &path)
-        .await
-        .context("Failed to finalize iso image")?;
-
-    info!(workload_id = %workload_id, path = ?path, "Vm iso image cached");
-
-    Ok(path)
-}
-
-async fn ensure_raw_image(path: &Path) -> Result<()> {
-    let output = Command::new("qemu-img")
-        .args(["info", "--output=json"])
-        .arg(path)
-        .output()
-        .await
-        .context("Failed to execute qemu-img info")?;
-
-    if !output.status.success() {
-        anyhow::bail!("qemu-img info failed for iso {}", path.display());
-    }
-
-    let info: serde_json::Value =
-        serde_json::from_slice(&output.stdout).context("Failed to parse qemu-img info output")?;
-    match info["format"].as_str() {
-        Some("raw") => Ok(()),
-        format => anyhow::bail!(
-            "iso {} has unsupported format {}",
-            path.display(),
-            format.unwrap_or("unknown")
-        ),
-    }
-}
-
 fn ensure_architecture(config: &crate::spec::VmConfig) -> Result<()> {
     let Some(requested) = config.architecture.as_deref() else {
         return Ok(());
@@ -498,33 +441,6 @@ async fn stage_data_disks(
     Ok(staged)
 }
 
-async fn ensure_boot_disk(path: &str, size_bytes: i64) -> Result<()> {
-    let size = size_bytes.to_string();
-    match tokio::fs::metadata(path).await {
-        Ok(metadata)
-            if i64::try_from(metadata.len()).is_ok_and(|current| current >= size_bytes) =>
-        {
-            Ok(())
-        }
-        Ok(_) => run_qemu_img(&["resize", "-f", "raw", path, &size], "resize", path).await,
-        Err(_) => run_qemu_img(&["create", "-f", "raw", path, &size], "create", path).await,
-    }
-}
-
-async fn run_qemu_img(args: &[&str], action: &str, path: &str) -> Result<()> {
-    let status = Command::new("qemu-img")
-        .args(args)
-        .status()
-        .await
-        .with_context(|| format!("Failed to execute qemu-img {action}"))?;
-
-    if !status.success() {
-        anyhow::bail!("qemu-img {} failed for boot disk {}", action, path);
-    }
-
-    Ok(())
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn spawn_vm(
     workload_id: &str,
@@ -535,6 +451,7 @@ async fn spawn_vm(
     nics: &[GuestNic],
     qmp_socket_path: &Path,
     vnc_socket_path: &Path,
+    serial_socket_path: &Path,
 ) -> Result<()> {
     let vcpu_count = spec.vcpu_count();
     let mem_size_mib = (spec.memory_limit_bytes / BYTES_PER_MIB).max(MIN_MEMORY_MIB);
@@ -578,6 +495,8 @@ async fn spawn_vm(
         format!("unix:{},server,nowait", qmp_socket_path.display()),
         "-vnc".to_string(),
         format!("unix:{}", vnc_socket_path.display()),
+        "-serial".to_string(),
+        format!("unix:{},server,nowait", serial_socket_path.display()),
     ]);
     for (index, path) in data_disks.iter().enumerate() {
         args.extend(data_disk_args(index, path));
