@@ -2,7 +2,7 @@ use api_gateway::auth::crypto::{
     decrypt_password, generate_salt, hash_password, verify_password, RsaKeyPair,
 };
 use api_gateway::auth::jwt::{
-    create_ticket, verify_ticket, EXEC_PURPOSE, NODE_METRICS_PURPOSE, VNC_PURPOSE,
+    create_ticket, verify_ticket, EXEC_PURPOSE, NODE_METRICS_PURPOSE, SERIAL_PURPOSE, VNC_PURPOSE,
 };
 use api_gateway::auth::rate_limit::{JwtOrIpKeyExtractor, RateLimitKey};
 use api_gateway::auth_service::AuthService;
@@ -161,6 +161,9 @@ fn tickets_are_bound_to_their_purpose() {
     );
     assert!(verify_ticket(&exec, EXEC_PURPOSE, Uuid::new_v4()).is_err());
     assert!(verify_ticket(&vnc, EXEC_PURPOSE, workload).is_err());
+    let serial = create_ticket(SERIAL_PURPOSE, workload, user).unwrap();
+    assert!(verify_ticket(&serial, SERIAL_PURPOSE, workload).is_ok());
+    assert!(verify_ticket(&serial, VNC_PURPOSE, workload).is_err());
     assert!(verify_ticket(&metrics, VNC_PURPOSE, workload).is_err());
     assert!(verify_ticket("garbage", NODE_METRICS_PURPOSE, workload).is_err());
 }

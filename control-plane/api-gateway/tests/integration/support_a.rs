@@ -159,6 +159,10 @@ fn agent_router() -> Router {
             get(|ws: WebSocketUpgrade| async { ws.on_upgrade(echo_socket) }),
         )
         .route(
+            "/serial/{id}",
+            get(|ws: WebSocketUpgrade| async { ws.on_upgrade(echo_socket) }),
+        )
+        .route(
             "/metrics/stream",
             get(|ws: WebSocketUpgrade| async { ws.on_upgrade(metrics_socket) }),
         )
