@@ -8,7 +8,7 @@
     import { getNode } from "$lib/api/nodes";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
-    import VncConsole from "$lib/components/vnc-console.svelte";
+    import VmConsolePanel from "$lib/components/vm/vm-console-panel.svelte";
     import VmConsolePreview from "$lib/components/vm/vm-console-preview.svelte";
     import VmDetailsTab from "$lib/components/vm/vm-details-tab.svelte";
         import VmSettingsTab from "$lib/components/vm/vm-settings-tab.svelte";
@@ -38,7 +38,6 @@
 
     const workload = $derived(rg.workloads.find((candidate) => candidate.id === workloadId) ?? null);
     const name = $derived(workload?.service_name ?? workload?.name ?? "");
-    const running = $derived(workload?.status === "running");
     const stopped = $derived(workload?.desired_state === "stopped" || workload?.status === "stopped");
     const usedIps = $derived(
         rg.workloads
@@ -132,27 +131,9 @@
         {#if tab === "summary"}
             <VmSummaryTab {workload} {nodeIp} />
         {:else if tab === "console"}
-            {#if !running || !auth.user}
-                <section class="cx-stage empty" aria-label="Console unavailable" style="min-height: 420px">
-                    <div class="cx-stage__canvas"></div>
-                    <div class="empty__in">
-                        <span class="glow" aria-hidden="true"><Monitor class="cx-i" /></span>
-                        <h2>Start the VM to open its console.</h2>
-                        <p>The console shows the VM's screen and takes keyboard input while it runs.</p>
-                        <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" style="margin-top: 8px" disabled={actionBusy} onclick={() => runAction(restartWorkload, "Failed to start VM")}>
-                            <Play class="cx-i" aria-hidden="true" />Start VM
-                        </button>
-                    </div>
-                </section>
-            {:else}
-                <section class="vm-console" aria-label="Console">
-                    <div class="vm-console__screen">
-                        {#key workload.id}
-                            <VncConsole workloadId={workload.id} />
-                        {/key}
-                    </div>
-                </section>
-            {/if}
+            {#key workload.id}
+                <VmConsolePanel {workload} onchange={rg.load} />
+            {/key}
         {:else if tab === "settings"}
             <VmSettingsTab {workload} rgId={rg.rgId} volumes={rg.volumes} cidr={rg.group?.internal_cidr ?? ""} {usedIps} onSaved={rg.load} />
         {:else}
