@@ -42,7 +42,7 @@
                     <span class="cx-badge cx-badge--danger">Breaking changes</span>
                 </h3>
                 <ul class="rn-list">
-                    {#each notes.breaking as entry (entry)}<li>{entry}</li>{/each}
+                    {#each notes.breaking as entry, entryIndex (entryIndex)}<li>{entry}</li>{/each}
                 </ul>
             </section>
         {/if}
@@ -60,7 +60,7 @@
                                 <p class="rn-text">{block.text}</p>
                             {:else if block.type === "list"}
                                 <ul class="rn-list">
-                                    {#each block.items as item (item)}<li>{item}</li>{/each}
+                                    {#each block.items as item, itemIndex (itemIndex)}<li>{item}</li>{/each}
                                 </ul>
                             {:else}
                                 <figure class="rn-figure">

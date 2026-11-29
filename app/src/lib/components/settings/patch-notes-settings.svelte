@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { FileText, FlaskConical } from "@lucide/svelte";
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
     import ReleaseNotesDrawer from "$lib/components/shell/release-notes-drawer.svelte";
@@ -73,9 +74,9 @@
                         <div class="st-release__name">
                             {release.version}
                             {#if release.is_current}<span class="cx-badge cx-badge--success">Installed</span>{/if}
-                            {#if release.prerelease}<span class="cx-badge">Pre-release</span>{/if}
+                            {#if release.prerelease}<span class="cx-badge cx-badge--icon"><FlaskConical size={12} aria-hidden="true" />Pre-release</span>{/if}
                         </div>
-                        <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => openNotes(release)}>Patch notes</button>
+                        <button class="cx-icon-btn" type="button" aria-label="Patch notes for {release.version}" title="Patch notes" onclick={() => openNotes(release)}><FileText size={14} aria-hidden="true" /></button>
                     </div>
                 {/each}
             </div>
