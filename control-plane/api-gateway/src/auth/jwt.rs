@@ -93,6 +93,7 @@ pub fn get_jwt_secret() -> &'static str {
 
 pub const EXEC_PURPOSE: &str = "workload-exec";
 pub const VNC_PURPOSE: &str = "workload-vnc";
+pub const SERIAL_PURPOSE: &str = "workload-serial";
 pub const NODE_METRICS_PURPOSE: &str = "node-metrics";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

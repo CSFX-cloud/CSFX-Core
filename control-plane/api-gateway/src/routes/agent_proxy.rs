@@ -22,7 +22,10 @@ use tokio_tungstenite::tungstenite::Message as TungsteniteMessage;
 use uuid::Uuid;
 
 use crate::{
-    auth::jwt::{create_ticket, verify_ticket, EXEC_PURPOSE, NODE_METRICS_PURPOSE, VNC_PURPOSE},
+    auth::jwt::{
+        create_ticket, verify_ticket, EXEC_PURPOSE, NODE_METRICS_PURPOSE, SERIAL_PURPOSE,
+        VNC_PURPOSE,
+    },
     auth::rbac::{CanManageSystem, CanManageWorkloads, CanViewAgents, CanViewWorkloads},
     AppState,
 };
@@ -303,7 +306,7 @@ async fn bridge_exec_sockets(
     let (mut browser_sink, mut browser_stream) = browser_socket.split();
     let (mut agent_sink, mut agent_stream) = agent_socket.split();
 
-    let browser_to_agent = tokio::spawn(async move {
+    let mut browser_to_agent = tokio::spawn(async move {
         while let Some(Ok(msg)) = browser_stream.next().await {
             let forwarded = match msg {
                 Message::Binary(data) => TungsteniteMessage::Binary(data),
@@ -317,7 +320,7 @@ async fn bridge_exec_sockets(
         }
     });
 
-    let agent_to_browser = tokio::spawn(async move {
+    let mut agent_to_browser = tokio::spawn(async move {
         while let Some(Ok(msg)) = agent_stream.next().await {
             let forwarded = match msg {
                 TungsteniteMessage::Binary(data) => Message::Binary(data),
@@ -332,9 +335,11 @@ async fn bridge_exec_sockets(
     });
 
     tokio::select! {
-        _ = browser_to_agent => {}
-        _ = agent_to_browser => {}
+        _ = &mut browser_to_agent => {}
+        _ = &mut agent_to_browser => {}
     }
+    browser_to_agent.abort();
+    agent_to_browser.abort();
 }
 
 pub async fn issue_vnc_ticket(
@@ -352,6 +357,24 @@ pub async fn vnc_workload(
 ) -> Result<axum::response::Response, ProxyError> {
     check_ticket(&query.ticket, VNC_PURPOSE, "vnc", workload_id)?;
     let agent_socket = connect_workload_socket(&state, workload_id, "vnc").await?;
+    Ok(ws.on_upgrade(move |browser_socket| bridge_exec_sockets(browser_socket, agent_socket)))
+}
+
+pub async fn issue_serial_ticket(
+    CanManageWorkloads(claims): CanManageWorkloads,
+    Path(workload_id): Path<Uuid>,
+) -> Result<impl IntoResponse, ProxyError> {
+    issue_ticket(SERIAL_PURPOSE, "serial", workload_id, claims.user_id)
+}
+
+pub async fn serial_workload(
+    State(state): State<AppState>,
+    Path(workload_id): Path<Uuid>,
+    Query(query): Query<TicketQuery>,
+    ws: WebSocketUpgrade,
+) -> Result<axum::response::Response, ProxyError> {
+    check_ticket(&query.ticket, SERIAL_PURPOSE, "serial", workload_id)?;
+    let agent_socket = connect_workload_socket(&state, workload_id, "serial").await?;
     Ok(ws.on_upgrade(move |browser_socket| bridge_exec_sockets(browser_socket, agent_socket)))
 }
 
@@ -500,6 +523,11 @@ pub fn agent_proxy_routes() -> Router<AppState> {
             axum::routing::post(issue_vnc_ticket),
         )
         .route("/workloads/{id}/vnc", get(vnc_workload))
+        .route(
+            "/workloads/{id}/serial/ticket",
+            axum::routing::post(issue_serial_ticket),
+        )
+        .route("/workloads/{id}/serial", get(serial_workload))
         .route(
             "/agents/{id}/metrics/ticket",
             axum::routing::post(issue_node_metrics_ticket),
