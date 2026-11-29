@@ -364,9 +364,13 @@ export async function streamWorkloadLogs(id: string, signal: AbortSignal): Promi
     return res.body;
 }
 
-export async function openWorkloadExecSocket(id: string): Promise<WebSocket> {
-    return new WebSocket(await openSocketUrl(`/workloads/${id}/exec/ticket`, `/workloads/${id}/exec`));
+async function openWorkloadSocket(id: string, kind: 'exec' | 'serial'): Promise<WebSocket> {
+    return new WebSocket(await openSocketUrl(`/workloads/${id}/${kind}/ticket`, `/workloads/${id}/${kind}`));
 }
+
+export const openWorkloadExecSocket = (id: string) => openWorkloadSocket(id, 'exec');
+
+export const openWorkloadSerialSocket = (id: string) => openWorkloadSocket(id, 'serial');
 
 export const getWorkloadVncUrl = (id: string) => openSocketUrl(`/workloads/${id}/vnc/ticket`, `/workloads/${id}/vnc`);
 

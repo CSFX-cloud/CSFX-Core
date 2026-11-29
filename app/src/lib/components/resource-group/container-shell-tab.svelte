@@ -1,9 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { Play, Terminal as TerminalIcon } from "@lucide/svelte";
-    import type { Terminal } from "@xterm/xterm";
-    import "@xterm/xterm/css/xterm.css";
     import { openWorkloadExecSocket, type Workload } from "$lib/api/resource-groups";
+    import { startTerminalSession } from "$lib/components/terminal/terminal-session";
 
     let { workload, onstart }: { workload: Workload; onstart: () => void } = $props();
 
@@ -12,37 +11,9 @@
 
     const running = $derived(workload.status === "running");
 
-    async function startSession(element: HTMLDivElement): Promise<() => void> {
-        const { Terminal } = await import("@xterm/xterm");
-        const { FitAddon } = await import("@xterm/addon-fit");
-
-        const terminal: Terminal = new Terminal({ convertEol: true, cursorBlink: true, theme: { background: "#070707" } });
-        const fitAddon = new FitAddon();
-        terminal.loadAddon(fitAddon);
-        terminal.open(element);
-        fitAddon.fit();
-
-        let socket: WebSocket | null = null;
-        try {
-            socket = await openWorkloadExecSocket(workload.id);
-            socket.binaryType = "arraybuffer";
-            socket.onmessage = (event) => terminal.write(event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : event.data);
-            socket.onerror = () => (error = "Exec socket error");
-            socket.onclose = () => terminal.write("\r\n[session closed]\r\n");
-            terminal.onData((data) => socket?.send(data));
-        } catch (e) {
-            error = e instanceof Error ? e.message : "Failed to start exec session";
-        }
-
-        return () => {
-            socket?.close();
-            terminal.dispose();
-        };
-    }
-
     onMount(() => {
         if (!terminalElement || !running) return;
-        const session = startSession(terminalElement);
+        const session = startTerminalSession(terminalElement, () => openWorkloadExecSocket(workload.id), (message) => (error = message));
         return () => {
             session.then((cleanup) => cleanup());
         };
