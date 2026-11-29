@@ -1,6 +1,7 @@
 <script lang="ts">
     import { BellOff } from "@lucide/svelte";
     import type { AlertEvent } from "$lib/api/events";
+    import AlertIcon from "$lib/components/dashboard/alert-icon.svelte";
     import EmptyState from "$lib/components/dashboard/empty-state.svelte";
     import { alertHref, alertTitle, alertTone, parseTimestamp, relativeTime } from "$lib/utils/dashboard";
 
@@ -16,10 +17,10 @@
 <section class="cx-panel db-alerts" aria-labelledby="db-alerts-title" aria-busy={loading}>
     <div class="cx-panel__head">
         <div>
-            <h2 class="cx-panel__title" id="db-alerts-title">Recent alerts</h2>
-            <p class="cx-panel__sub">{loading ? "Loading events" : recent.length ? "Latest cluster events" : "No alerts yet"}</p>
+            <h2 class="cx-panel__title" id="db-alerts-title">Recent events</h2>
+            <p class="cx-panel__sub">{loading ? "Loading events" : recent.length ? "Latest cluster events" : "No events yet"}</p>
         </div>
-        <a class="cx-link" href="/monitoring" style="font-size: 13px">View all</a>
+        <a class="cx-link" href="/notifications" style="font-size: 13px">View all</a>
     </div>
     {#if loading}
         <div class="db-alerts__list">
@@ -28,12 +29,12 @@
             {/each}
         </div>
     {:else if recent.length === 0}
-        <EmptyState icon={BellOff} label="No alerts" />
+        <EmptyState icon={BellOff} label="No events" />
     {:else}
         <div class="db-alerts__list">
             {#each recent as event (event.id)}
                 <a class="cx-alert cx-alert--{alertTone(event)}" href={alertHref(event)}>
-                    <span class="cx-alert__dot"></span>
+                    <AlertIcon {event} />
                     <span class="cx-alert__title">
                         {alertTitle(event)}
                         {#if event.status === "open"}<span class="cx-alert__new">NEW</span>{/if}

@@ -116,13 +116,17 @@
 .cx-stat__value small{font-size:18px;color:var(--ink-muted);font-weight:400}
 .cx-stat__foot{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--ink-muted)}
 
-.cx-alert{display:grid;grid-template-columns:8px 1fr auto;column-gap:12px;row-gap:4px;padding:14px 16px;background:var(--bg-100);border:1px solid var(--border-100);border-radius:var(--radius-md)}
-.cx-alert__dot{width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--ink-muted)}
-.cx-alert--danger .cx-alert__dot{background:var(--danger)}
-.cx-alert--warning .cx-alert__dot{background:var(--warning)}
-.cx-alert--success .cx-alert__dot{background:var(--success)}
+.cx-alert{display:grid;grid-template-columns:16px 1fr auto;column-gap:12px;row-gap:4px;padding:14px 16px;background:var(--bg-100);border:1px solid var(--border-100);border-radius:var(--radius-md)}
+.cx-alert__dot{width:8px;height:8px;margin:6px 4px 0;border-radius:50%;background:var(--ink-muted)}
+.cx-alert--danger .cx-alert__dot{background:var(--danger);box-shadow:0 0 0 3px var(--danger-tint)}
+.cx-alert--warning .cx-alert__dot{background:var(--warning);box-shadow:0 0 0 3px var(--warning-tint)}
+.cx-alert--success .cx-alert__dot{background:var(--success);box-shadow:0 0 0 3px var(--success-tint)}
+.cx-alert__icon{margin-top:2px;color:var(--ink-muted)}
+.cx-alert--danger .cx-alert__icon{color:var(--danger)}
+.cx-alert--warning .cx-alert__icon{color:var(--warning)}
+.cx-alert--success .cx-alert__icon{color:var(--success)}
 .cx-alert__title{font:500 14px/20px var(--font-sans);color:var(--ink)}
-.cx-alert__new{font:500 11px/20px var(--font-mono);letter-spacing:.08em;color:var(--success)}
+.cx-alert__new{padding:0 6px;border-radius:999px;font:500 10px/16px var(--font-mono);letter-spacing:.06em;color:var(--ink-soft);background:var(--bg-200)}
 .cx-alert__body{grid-column:2/4;font:400 13px/19px var(--font-sans);color:var(--ink-soft)}
 .cx-alert__time{grid-column:2/4;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-muted)}
 .cx-alert__time svg.cx-i{width:12px;height:12px}
