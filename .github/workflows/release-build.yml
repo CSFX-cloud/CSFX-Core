@@ -210,10 +210,15 @@ jobs:
             csfx-cp-${{ matrix.binary }}-${{ matrix.arch }}.sha256
           retention-days: 7
 
+  sbom:
+    name: SBOM
+    needs: prepare
+    uses: ./.github/workflows/sbom.yml
+
   attach-binaries-release:
     name: Attach binaries to release
     runs-on: ubuntu-latest
-    needs: [prepare, build-binaries, build-cp-binaries, build-frontend]
+    needs: [prepare, build-binaries, build-cp-binaries, build-frontend, sbom]
     steps:
       - uses: actions/checkout@v7
 
@@ -254,6 +259,7 @@ jobs:
             csfx-guest-init-arm64.sha256 \
             csfx-frontend.tar.gz \
             csfx-frontend.tar.gz.sha256 \
+            csfx-sbom.spdx.json \
             release-notes/* \
             ${CP_BINS} \
             --clobber
