@@ -16,6 +16,7 @@
     const COUNTS_INTERVAL_MS = 15_000;
     const ACCOUNT_HREF = "/admin/settings/account";
     const RESOURCES_SECTION = "resources";
+    const HOME_SECTION = "home";
 
     let version = $state<string | null>(null);
     let latestRelease = $state<ReleaseEntry | null>(null);
@@ -57,7 +58,7 @@
     const currentItem = $derived(findNavItem(page.url.pathname));
     const section = $derived(NAV_SECTIONS.find((entry) => entry.id === picked) ?? findNavSection(page.url.pathname));
     const items = $derived(section.id === RESOURCES_SECTION ? section.items.filter((item) => item === section.items[0] || sidebarPreferences.isVisible(item.href)) : section.items);
-    const showFavorites = $derived(section.id === RESOURCES_SECTION && favorites.groups.length > 0 && sidebarPreferences.isVisible(FAVORITES_ENTRY));
+    const showFavorites = $derived(section.id === HOME_SECTION && favorites.groups.length > 0 && sidebarPreferences.isVisible(FAVORITES_ENTRY));
     const subtitle = $derived(section.id === RESOURCES_SECTION ? `${pluralize(navCounts.resources, "resource")} in ${pluralize(navCounts.groups, "group")}` : version ? `csfx.cloud v${version}` : null);
     const accountLabel = $derived(auth.user?.email ?? auth.user?.username ?? "");
 </script>
