@@ -21,7 +21,7 @@
             <p class="cx-hint">No users available.</p>
         {:else}
             <div class="db-scroll">
-                <table class="cx-table rg-table">
+                <table class="cx-table cx-data-table">
                     <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Joined (UTC)</th></tr></thead>
                     <tbody>
                         {#each rg.users as user (user.id)}

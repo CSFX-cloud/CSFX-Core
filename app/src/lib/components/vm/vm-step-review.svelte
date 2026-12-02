@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { Volume } from "$lib/api/resource-groups";
     import { architectureLabel, NIC_MODELS } from "$lib/utils/vm-options";
-    import ProgressRing from "./progress-ring.svelte";
+    import ProgressRing from "$lib/components/design-system/progress-ring.svelte";
     import type { VmDraft } from "./vm-draft.svelte";
 
     let { draft, volumes, cidr }: { draft: VmDraft; volumes: Volume[]; cidr: string } = $props();

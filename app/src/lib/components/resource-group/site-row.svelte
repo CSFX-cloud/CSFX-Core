@@ -5,11 +5,11 @@
     import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
     import type { MenuAction } from "$lib/components/resource-group/menu-action";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
-    import RowOwner from "$lib/components/resource-group/row-owner.svelte";
+    import OwnerCell from "$lib/components/design-system/owner-cell.svelte";
     import { formatUtc } from "$lib/utils/format";
-    import RowId from "$lib/components/resource-group/row-id.svelte";
-    import RowSelect from "$lib/components/resource-group/row-select.svelte";
-    import ResourceStatus from "$lib/components/resource-group/resource-status.svelte";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { deploymentStatus, repoLabel } from "$lib/utils/site-status";
 
     let { s, href, owner, selected = false, onSelect, onRedeploy, onDelete }: { s: SiteSummary; href: string; owner?: string; selected?: boolean; onSelect?: () => void; onRedeploy: () => void; onDelete: () => void } = $props();
@@ -24,7 +24,7 @@
 </script>
 
 <tr aria-selected={selected}>
-    <RowSelect checked={selected} label="Select {s.name}" ontoggle={onSelect} />
+    <SelectionCell checked={selected} label="Select {s.name}" ontoggle={onSelect} />
     <td>
         <div class="rs-name">
             <ServiceIcon plain name="web-apps" />
@@ -34,11 +34,11 @@
             </span>
         </div>
     </td>
-    <td><ResourceStatus tone={status.tone} label={status.label} /></td>
-    <RowId id={s.id} />
+    <td><StatusIndicator tone={status.tone} label={status.label} /></td>
+    <td><CopyableId id={s.id} short /></td>
     <td class="cx-soft">{domain ?? repoLabel(s.repo_url)}</td>
     <td class="cx-soft">&mdash;</td>
-    <RowOwner name={owner} />
+    <OwnerCell name={owner} />
     <td class="cx-num">{formatUtc(s.created_at)}</td>
     <td><ActionMenu label="Actions for {s.name}" {actions} /></td>
 </tr>

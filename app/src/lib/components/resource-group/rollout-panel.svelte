@@ -1,7 +1,7 @@
 <script lang="ts">
     import { ShieldCheck } from "@lucide/svelte";
     import type { Workload } from "$lib/api/resource-groups";
-    import ResourceStatus from "$lib/components/resource-group/resource-status.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { formatAge, formatUtc } from "$lib/utils/format";
     import { imageTag, nextTrafficShare, rolloutStep, ROLLOUT_STEPS } from "$lib/utils/rollout";
 
@@ -53,7 +53,7 @@
                     <tr>
                         <td class="mono">{replica.workload.id.slice(0, SHORT_ID_LENGTH)}</td>
                         <td><span class="rg-roll__dot" class:current={replica.current}></span>{imageTag(replica.workload.image)}</td>
-                        <td><ResourceStatus status={replica.workload.status} /></td>
+                        <td><StatusIndicator status={replica.workload.status} /></td>
                         <td class="num mono">{replica.share}%</td>
                         <td class="num mono">{formatAge(replica.workload.created_at)}</td>
                     </tr>

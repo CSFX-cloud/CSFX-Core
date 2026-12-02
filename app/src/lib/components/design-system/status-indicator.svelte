@@ -26,7 +26,7 @@
     );
 </script>
 
-<span class="rg-st rg-st--{resolvedTone || 'idle'}" data-status={status?.toLowerCase()} {title}>
-    <Icon class="cx-i {transient || restarting ? 'rg-st__spin' : ''}" aria-hidden="true" />
+<span class="cx-status cx-status--{resolvedTone || 'idle'}" data-status={status?.toLowerCase()} {title}>
+    <Icon class="cx-i {transient || restarting ? 'cx-status__spin' : ''}" aria-hidden="true" />
     {resolvedLabel}
 </span>

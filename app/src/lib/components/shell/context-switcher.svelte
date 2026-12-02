@@ -5,16 +5,14 @@
     import { listResourceGroups, type ResourceGroup } from "$lib/api/resource-groups";
     import { getOrganization } from "$lib/api/users";
     import { auth } from "$lib/auth/store.svelte";
+    import { AnchoredMenu } from "$lib/components/design-system/anchored-menu.svelte";
     import RgIcon from "$lib/components/rg-icon.svelte";
 
-    const MENU_GAP_PX = 4;
     const GROUP_PATH = /^\/resource-groups\/([^/]+)/;
 
     let organization = $state<string | null>(null);
     let groups = $state<ResourceGroup[]>([]);
-    let open = $state(false);
-    let trigger = $state<HTMLButtonElement>();
-    let position = $state({ top: 0, left: 0 });
+    const menu = new AnchoredMenu();
 
     const currentId = $derived(GROUP_PATH.exec(page.url.pathname)?.[1] ?? null);
     const current = $derived(groups.find((group) => group.id === currentId));
@@ -31,43 +29,25 @@
         load();
     });
 
-    function toggle() {
-        if (open) {
-            open = false;
-            return;
-        }
-        const bounds = trigger?.getBoundingClientRect();
-        if (bounds) position = { top: bounds.bottom + MENU_GAP_PX, left: bounds.left };
-        open = true;
-    }
-
     function select(href: string) {
-        open = false;
+        menu.close();
         goto(href);
-    }
-
-    function closeOnOutside(event: MouseEvent) {
-        if (open && !trigger?.contains(event.target as Node)) open = false;
-    }
-
-    function closeOnKey(event: KeyboardEvent) {
-        if (event.key === "Escape") open = false;
     }
 </script>
 
-<svelte:window onclick={closeOnOutside} onkeydown={closeOnKey} onscroll={() => (open = false)} onresize={() => (open = false)} />
+<svelte:window onclick={menu.closeOnOutside} onkeydown={menu.closeOnKey} onscroll={menu.close} onresize={menu.close} />
 
 <div class="ctx">
     {#if organization}<span class="ctx-org">{organization}<small>Org</small></span>{/if}
     <span class="ctx-sep" aria-hidden="true">/</span>
-    <button class="ctx-sw" type="button" aria-haspopup="menu" aria-expanded={open} bind:this={trigger} onclick={toggle}>
+    <button class="ctx-sw" type="button" aria-haspopup="menu" aria-expanded={menu.open} bind:this={menu.trigger} onclick={menu.toggle}>
         {current?.name ?? "All groups"}<small>Resource group</small>
         <ChevronDown class="cx-i" aria-hidden="true" />
     </button>
 </div>
 
-{#if open}
-    <div class="am-menu ctx-menu" role="menu" aria-label="Resource groups" style="top: {position.top}px; left: {position.left}px">
+{#if menu.open}
+    <div class="am-menu ctx-menu" role="menu" aria-label="Resource groups" style="top: {menu.position.top}px; left: {menu.position.left}px">
         {#each groups as group (group.id)}
             <button class="am-item" type="button" role="menuitem" aria-current={group.id === currentId ? "true" : undefined} onclick={() => select(`/resource-groups/${group.id}`)}>
                 <RgIcon id={group.id} icon={group.icon} color={group.color} hasIconImage={group.has_icon_image} size={16} />

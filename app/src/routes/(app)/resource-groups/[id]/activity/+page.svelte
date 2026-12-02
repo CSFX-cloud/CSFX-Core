@@ -62,7 +62,7 @@
             <p class="cx-hint">No recorded activity for this resource group yet.</p>
         {:else}
             <div class="db-scroll">
-                <table class="cx-table rg-table">
+                <table class="cx-table cx-data-table">
                     <thead><tr><th>Time (UTC)</th><th>Action</th><th>Actor</th><th>Target</th></tr></thead>
                     <tbody>
                         {#each visible as entry (entry.id)}

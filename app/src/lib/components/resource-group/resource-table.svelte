@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Box, Cpu, ExternalLink, HardDrive, KeyRound, Plus, RefreshCw, Search, ShieldCheck, Square, X } from "@lucide/svelte";
+    import { Box, Cpu, ExternalLink, HardDrive, KeyRound, Plus, RefreshCw, Search, ShieldCheck, Square } from "@lucide/svelte";
     import type { Component } from "svelte";
     import type { Gateway } from "$lib/api/ingress";
     import {
@@ -32,9 +32,10 @@
         type GroupInventory,
     } from "$lib/utils/delete-preview";
     import BucketRow from "./bucket-row.svelte";
-    import FilterSelect from "./filter-select.svelte";
+    import BulkBar from "$lib/components/design-system/bulk-bar.svelte";
+    import FilterSelect from "$lib/components/design-system/filter-select.svelte";
     import RolloutPanel from "./rollout-panel.svelte";
-    import RowSelect from "./row-select.svelte";
+    import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
     import DeleteDialog from "./delete-dialog.svelte";
     import SiteRow from "./site-row.svelte";
     import StackRow from "./stack-row.svelte";
@@ -239,39 +240,35 @@
     </section>
 {:else}
     <section class="rg-list" aria-label="Resources in {groupName}">
-        <div class="rg-bar2">
-            <label class="rg-filter">
+        <div class="cx-toolbar">
+            <label class="cx-search-field">
                 <Search class="cx-i" aria-hidden="true" />
                 <input type="search" placeholder="Filter by name" aria-label="Filter by name" bind:value={query} />
             </label>
             <FilterSelect label="View" bind:value={view} allLabel="All resources" options={TABS.slice(1)} />
             <FilterSelect label="Type" bind:value={kindFilter} options={KIND_OPTIONS} />
             <FilterSelect label="Status" bind:value={statusFilter} options={statusOptions} />
-            <div class="rg-seg" role="group" aria-label="Row density">
+            <div class="cx-segmented" role="group" aria-label="Row density">
                 <button type="button" aria-pressed={!dense} onclick={() => (dense = false)}>Comfortable</button>
                 <button type="button" aria-pressed={dense} onclick={() => (dense = true)}>Compact</button>
             </div>
-            <button class="cx-icon-btn rg-refresh" type="button" aria-label="Refresh" onclick={() => run(async () => {}, "Failed to refresh")}>
+            <button class="cx-icon-btn cx-toolbar__icon" type="button" aria-label="Refresh" onclick={() => run(async () => {}, "Failed to refresh")}>
                 <RefreshCw class="cx-i" aria-hidden="true" />
             </button>
         </div>
         {#if selectedItems.length > 0}
-            <div class="rg-bulk" role="toolbar" aria-label="Bulk actions">
-                <b>{selectedItems.length} selected</b>
+            <BulkBar count={selectedItems.length} onclear={() => (selection = new Set())}>
                 <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={bulkTargets.length === 0} onclick={() => bulk("restart")}>
                     <RefreshCw class="cx-i" aria-hidden="true" />Restart
                 </button>
                 <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={bulkTargets.length === 0} onclick={() => bulk("stop")}>
                     <Square class="cx-i" aria-hidden="true" />Stop
                 </button>
-                <button class="cx-icon-btn cx-icon-btn--sm rg-bulk__x" type="button" aria-label="Clear selection" onclick={() => (selection = new Set())}>
-                    <X class="cx-i" aria-hidden="true" />
-                </button>
-            </div>
+            </BulkBar>
         {/if}
-        <div class="rg-tbl">
-            <table class="cx-table rg-table" class:rg-table--dense={dense}>
-                <thead><tr><RowSelect header checked={allState} label="Select all" ontoggle={toggleAll} /><th>Name</th><th>Status</th><th>ID</th><th>Details</th><th>Location</th><th>Owner</th><th>Created (UTC)</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
+        <div class="cx-table-frame">
+            <table class="cx-table cx-data-table" class:cx-data-table--dense={dense}>
+                <thead><tr><SelectionCell header checked={allState} label="Select all" ontoggle={toggleAll} /><th>Name</th><th>Status</th><th>ID</th><th>Details</th><th>Location</th><th>Owner</th><th>Created (UTC)</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                 <tbody>
                     {#each visible as item (item.kind + (item.kind === "stack" ? item.data.stack_id : item.data.id))}
                         {#if item.kind === "container" || item.kind === "vm"}

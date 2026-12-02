@@ -6,7 +6,7 @@
 
 <td>
     {#if name}
-        <span class="rg-own"><i>{name.slice(0, INITIALS_LENGTH).toUpperCase()}</i>{name}</span>
+        <span class="cx-owner"><i>{name.slice(0, INITIALS_LENGTH).toUpperCase()}</i>{name}</span>
     {:else}
         <span class="cx-soft">&mdash;</span>
     {/if}

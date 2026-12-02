@@ -5,10 +5,10 @@
     import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
     import type { MenuAction } from "$lib/components/resource-group/menu-action";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
-    import RowOwner from "$lib/components/resource-group/row-owner.svelte";
-    import RowId from "$lib/components/resource-group/row-id.svelte";
-    import RowSelect from "$lib/components/resource-group/row-select.svelte";
-    import ResourceStatus from "$lib/components/resource-group/resource-status.svelte";
+    import OwnerCell from "$lib/components/design-system/owner-cell.svelte";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { formatBytes, formatUtc } from "$lib/utils/format";
     
     let { b, owner, selected = false, onSelect, onDelete }: { b: Bucket; owner?: string; selected?: boolean; onSelect?: () => void; onDelete: () => void } = $props();
@@ -23,7 +23,7 @@
 </script>
 
 <tr aria-selected={selected}>
-    <RowSelect checked={selected} label="Select {b.name}" ontoggle={onSelect} />
+    <SelectionCell checked={selected} label="Select {b.name}" ontoggle={onSelect} />
     <td>
         <div class="rs-name">
             <ServiceIcon plain name="object-storage" />
@@ -33,11 +33,11 @@
             </span>
         </div>
     </td>
-    <td><ResourceStatus status={b.status} /></td>
-    <RowId id={b.id} />
+    <td><StatusIndicator status={b.status} /></td>
+    <td><CopyableId id={b.id} short /></td>
     <td class="cx-soft">{b.quota_max_size ? formatBytes(b.quota_max_size) : "unlimited"} &middot; {b.exposure}</td>
     <td class="cx-soft">&mdash;</td>
-    <RowOwner name={owner} />
+    <OwnerCell name={owner} />
     <td class="cx-num">{formatUtc(b.created_at)}</td>
     <td><ActionMenu label="Actions for {b.name}" {actions} /></td>
 </tr>

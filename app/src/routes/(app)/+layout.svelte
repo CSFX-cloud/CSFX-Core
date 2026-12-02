@@ -2,6 +2,7 @@
     import "@fontsource-variable/inter/index.css";
     import "$lib/styles/csfx-design-system.css";
     import "$lib/styles/csfx-app.css";
+    import "$lib/styles/csfx-components.css";
     import "$lib/styles/csfx-resource-group.css";
     import "$lib/styles/csfx-nav.css";
     import "$lib/styles/csfx-topbar.css";

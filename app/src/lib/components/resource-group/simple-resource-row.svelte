@@ -5,12 +5,12 @@
     import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
     import type { MenuAction } from "$lib/components/resource-group/menu-action";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
-    import RowOwner from "$lib/components/resource-group/row-owner.svelte";
+    import OwnerCell from "$lib/components/design-system/owner-cell.svelte";
     import { formatUtc } from "$lib/utils/format";
     import type { Tone } from "$lib/utils/dashboard";
-    import RowId from "$lib/components/resource-group/row-id.svelte";
-    import RowSelect from "$lib/components/resource-group/row-select.svelte";
-    import ResourceStatus from "$lib/components/resource-group/resource-status.svelte";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
 
     type Props = {
         name: string;
@@ -38,7 +38,7 @@
 </script>
 
 <tr aria-selected={selected}>
-    <RowSelect checked={selected} label="Select {name}" ontoggle={onSelect} />
+    <SelectionCell checked={selected} label="Select {name}" ontoggle={onSelect} />
     <td>
         <div class="rs-name">
             <ServiceIcon plain name={service} />
@@ -48,11 +48,11 @@
             </span>
         </div>
     </td>
-    <td><ResourceStatus {tone} label={badgeLabel} /></td>
-    <RowId {id} />
+    <td><StatusIndicator {tone} label={badgeLabel} /></td>
+    <td><CopyableId {id} short /></td>
     <td class="cx-soft">{detail}</td>
     <td class="cx-soft">&mdash;</td>
-    <RowOwner name={owner} />
+    <OwnerCell name={owner} />
     <td class="cx-num">{formatUtc(createdAt)}</td>
     <td><ActionMenu label="Actions for {name}" {actions} /></td>
 </tr>

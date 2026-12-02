@@ -3,11 +3,11 @@
     import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
     import type { MenuAction } from "$lib/components/resource-group/menu-action";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
-    import RowOwner from "$lib/components/resource-group/row-owner.svelte";
+    import OwnerCell from "$lib/components/design-system/owner-cell.svelte";
     import { formatUtc } from "$lib/utils/format";
-    import RowId from "$lib/components/resource-group/row-id.svelte";
-    import RowSelect from "$lib/components/resource-group/row-select.svelte";
-    import ResourceStatus from "$lib/components/resource-group/resource-status.svelte";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { stackStatus, type WorkloadStack } from "$lib/utils/resource-items";
 
     type Props = {
@@ -39,7 +39,7 @@
 </script>
 
 <tr aria-selected={selected}>
-    <RowSelect checked={selected} label="Select {stack.stack_name}" ontoggle={onSelect} />
+    <SelectionCell checked={selected} label="Select {stack.stack_name}" ontoggle={onSelect} />
     <td>
         <div class="rs-name">
             <button class="rs-expand" type="button" aria-label={expanded ? "Collapse stack" : "Expand stack"} aria-expanded={expanded} onclick={onToggle}>
@@ -50,14 +50,14 @@
         </div>
     </td>
     <td>
-        <ResourceStatus status={status} title="{running}/{current.length} running" />
+        <StatusIndicator status={status} title="{running}/{current.length} running" />
         {#if updating}<span class="cx-badge cx-badge--warning" title="A new version is starting next to the running one.">Updating</span>{/if}
         {#if failure}<span class="cx-badge cx-badge--danger" title={failure}>Update failed</span>{/if}
     </td>
-    <RowId id={stack.stack_id} />
+    <td><CopyableId id={stack.stack_id} short /></td>
     <td class="cx-soft">{current.length} services &middot; {running} running</td>
     <td class="cx-soft">{nodeName}</td>
-    <RowOwner name={owner} />
+    <OwnerCell name={owner} />
     <td class="cx-num">{stack.children[0] ? formatUtc(stack.children[0].created_at) : "—"}</td>
     <td><ActionMenu label="Actions for {stack.stack_name}" {actions} /></td>
 </tr>
