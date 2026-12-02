@@ -1,4 +1,4 @@
-import { listResourceGroups, type ResourceGroup } from "$lib/api/resource-groups";
+import { listResourceGroups, updateResourceGroup, type ResourceGroup } from "$lib/api/resource-groups";
 
 function byName(first: ResourceGroup, second: ResourceGroup): number {
     return first.name.localeCompare(second.name);
@@ -18,6 +18,12 @@ class Favorites {
     sync(group: ResourceGroup) {
         const others = this.groups.filter((entry) => entry.id !== group.id);
         this.groups = group.pinned ? [...others, group].sort(byName) : others;
+    }
+
+    async pin(group: ResourceGroup, pinned: boolean): Promise<ResourceGroup> {
+        const updated = await updateResourceGroup(group.id, { pinned });
+        this.sync(updated);
+        return updated;
     }
 }
 

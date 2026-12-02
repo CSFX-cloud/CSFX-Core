@@ -1,7 +1,7 @@
 <script lang="ts">
     import { Check, Plus, Settings } from "@lucide/svelte";
     import { page } from "$app/state";
-    import { updateResourceGroup, type ResourceGroup } from "$lib/api/resource-groups";
+    import type { ResourceGroup } from "$lib/api/resource-groups";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import CopyableId from "$lib/components/design-system/copyable-id.svelte";
     import PageHeader from "$lib/components/design-system/page-header.svelte";
@@ -36,9 +36,7 @@
 
     async function togglePin() {
         try {
-            const updated = await updateResourceGroup(group.id, { pinned: !group.pinned });
-            favorites.sync(updated);
-            onupdated(updated);
+            onupdated(await favorites.pin(group, !group.pinned));
         } catch (e) {
             onerror(e instanceof Error ? e.message : "Failed to update resource group");
         }

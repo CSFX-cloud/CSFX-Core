@@ -6,6 +6,7 @@ import type { SiteSummary } from "$lib/api/sites";
 import type { Vault } from "$lib/api/vaults";
 import { loadGroupInventory } from "$lib/utils/delete-preview";
 import { groupHealth } from "$lib/utils/group-health";
+import { inventoryStatuses } from "$lib/utils/inventory-summary";
 import type { OrganizationUser } from "$lib/api/users";
 import { loadOwnership } from "$lib/utils/ownership";
 import { isTransientStatus } from "$lib/utils/tone";
@@ -32,9 +33,7 @@ export class ResourceGroupState {
         { label: "Buckets", running: this.buckets.filter((b) => b.status === "active").length, total: this.buckets.length },
     ]);
 
-    health = $derived(
-        groupHealth(this.group?.status ?? "", [...this.workloads, ...this.volumes].map((resource) => resource.status)),
-    );
+    health = $derived(groupHealth(this.group?.status ?? "", inventoryStatuses(this)));
 
     hasTransientStatus = $derived(
         this.workloads.some((w) => isTransientStatus(w.status)) ||
