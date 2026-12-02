@@ -39,7 +39,7 @@
 <div class="db-content">
     <div class="db-head">
         <div>
-            <h1 class="db-title">S3 buckets</h1>
+            <h1 class="db-title">Buckets</h1>
             <p class="db-sub">Object storage across all resource groups.</p>
         </div>
         <div class="db-actions">

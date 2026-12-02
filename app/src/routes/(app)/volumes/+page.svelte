@@ -45,7 +45,7 @@
 <div class="db-content">
     <div class="db-head">
         <div>
-            <h1 class="db-title">Block storage</h1>
+            <h1 class="db-title">Volumes</h1>
             <p class="db-sub">Volumes across all resource groups.</p>
         </div>
         <div class="db-actions">

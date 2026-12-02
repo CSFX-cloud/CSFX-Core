@@ -6,11 +6,14 @@
     import { commandPalette } from "$lib/components/command-palette/command-palette-store.svelte.js";
     import RgIcon from "$lib/components/rg-icon.svelte";
     import { favorites } from "$lib/components/shell/favorites.svelte";
+    import { navCounts } from "$lib/components/shell/nav-counts.svelte";
     import { FAVORITES_ENTRY, sidebarPreferences } from "$lib/components/shell/sidebar-preferences.svelte";
+    import { pluralize } from "$lib/utils/format";
     import UserAvatar from "$lib/components/user-avatar.svelte";
     import { findNavItem, findNavSection, NAV_SECTIONS, SETTINGS_NAV, UPDATES_NAV, type NavItem } from "$lib/components/shell/navigation";
 
     const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+    const COUNTS_INTERVAL_MS = 15_000;
     const ACCOUNT_HREF = "/admin/settings/account";
     const RESOURCES_SECTION = "resources";
 
@@ -35,6 +38,13 @@
 
     $effect(() => {
         if (!auth.user) return;
+        navCounts.load();
+        const timer = setInterval(() => navCounts.load(), COUNTS_INTERVAL_MS);
+        return () => clearInterval(timer);
+    });
+
+    $effect(() => {
+        if (!auth.user) return;
         void page.url.pathname;
         favorites.load();
     });
@@ -48,12 +58,14 @@
     const section = $derived(NAV_SECTIONS.find((entry) => entry.id === picked) ?? findNavSection(page.url.pathname));
     const items = $derived(section.id === RESOURCES_SECTION ? section.items.filter((item) => item === section.items[0] || sidebarPreferences.isVisible(item.href)) : section.items);
     const showFavorites = $derived(section.id === RESOURCES_SECTION && favorites.groups.length > 0 && sidebarPreferences.isVisible(FAVORITES_ENTRY));
+    const subtitle = $derived(section.id === RESOURCES_SECTION ? `${pluralize(navCounts.resources, "resource")} in ${pluralize(navCounts.groups, "group")}` : version ? `csfx.cloud v${version}` : null);
     const accountLabel = $derived(auth.user?.email ?? auth.user?.username ?? "");
 </script>
 
 {#snippet link(item: NavItem)}
     <a class="nv-it" href={item.href} aria-current={item === currentItem ? "page" : undefined}>
         <item.icon class="cx-i" aria-hidden="true" /><span>{item.title}</span>
+        {#if navCounts.forHref(item.href) !== undefined}<small>{navCounts.forHref(item.href)}</small>{/if}
     </a>
 {/snippet}
 
@@ -87,7 +99,7 @@
     <div class="nv-panel">
         <div class="nv-head">
             <b>{section.label}</b>
-            {#if version}<small>csfx.cloud v{version}</small>{/if}
+            {#if subtitle}<small>{subtitle}</small>{/if}
         </div>
         <button class="cx-search db-search" type="button" onclick={() => commandPalette.show()}>
             <Search class="cx-i" aria-hidden="true" />
@@ -96,7 +108,10 @@
         </button>
         {#key section.id}
             <div class="nv-sec">
-                {#each items as item (item.href)}{@render link(item)}{/each}
+                {#each items as item, index (item.href)}
+                    {#if item.group && item.group !== items[index - 1]?.group}<div class="nv-grp">{item.group}</div>{/if}
+                    {@render link(item)}
+                {/each}
                 {#if showFavorites}
                     <div class="nv-grp">Favorites</div>
                     {#each favorites.groups as group (group.id)}

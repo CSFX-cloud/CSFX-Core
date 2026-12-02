@@ -1,9 +1,10 @@
-import { ArrowUpCircle, Bell, Box, Cpu, Database, HardDrive, Layers, LayoutDashboard, ScrollText, Network, Server, Settings } from "@lucide/svelte";
+import { AppWindow, ArrowUpCircle, Bell, Box, Cpu, Database, Globe, HardDrive, Layers, LayoutDashboard, LayoutGrid, ScrollText, Network, Route, Server, Settings } from "@lucide/svelte";
 
 export interface NavItem {
     title: string;
     href: string;
     icon: typeof Server;
+    group?: string;
 }
 
 export const PRIMARY_NAV: NavItem[] = [
@@ -15,10 +16,14 @@ export const PRIMARY_NAV: NavItem[] = [
 ];
 
 export const RESOURCE_NAV: NavItem[] = [
-    { title: "Virtual machines", href: "/virtual-machines", icon: Cpu },
-    { title: "Containers", href: "/containers", icon: Box },
-    { title: "Block storage", href: "/volumes", icon: HardDrive },
-    { title: "S3 buckets", href: "/buckets", icon: Database },
+    { title: "All resources", href: "/all-resources", icon: LayoutGrid },
+    { title: "Virtual machines", href: "/virtual-machines", icon: Cpu, group: "Compute" },
+    { title: "Containers", href: "/containers", icon: Box, group: "Compute" },
+    { title: "Web Apps", href: "/web-apps", icon: AppWindow, group: "Compute" },
+    { title: "Buckets", href: "/buckets", icon: Database, group: "Data & storage" },
+    { title: "Volumes", href: "/volumes", icon: HardDrive, group: "Data & storage" },
+    { title: "DNS", href: "/dns", icon: Globe, group: "Networking" },
+    { title: "API gateway", href: "/api-gateways", icon: Route, group: "Networking" },
 ];
 
 export const SETTINGS_NAV: NavItem = { title: "Settings", href: "/admin/settings", icon: Settings };
