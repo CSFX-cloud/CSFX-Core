@@ -5,10 +5,13 @@
     import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
     import type { MenuAction } from "$lib/components/resource-group/menu-action";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
-    import { formatBytes } from "$lib/utils/format";
-    import { badgeClass, statusLabel } from "$lib/utils/tone";
-
-    let { b, onDelete }: { b: Bucket; onDelete: () => void } = $props();
+    import RowOwner from "$lib/components/resource-group/row-owner.svelte";
+    import RowId from "$lib/components/resource-group/row-id.svelte";
+    import RowSelect from "$lib/components/resource-group/row-select.svelte";
+    import ResourceStatus from "$lib/components/resource-group/resource-status.svelte";
+    import { formatBytes, formatUtc } from "$lib/utils/format";
+    
+    let { b, owner, selected = false, onSelect, onDelete }: { b: Bucket; owner?: string; selected?: boolean; onSelect?: () => void; onDelete: () => void } = $props();
 
     const browse = () => goto(`/buckets/${b.id}`);
 
@@ -19,19 +22,22 @@
     ]);
 </script>
 
-<tr>
+<tr aria-selected={selected}>
+    <RowSelect checked={selected} label="Select {b.name}" ontoggle={onSelect} />
     <td>
         <div class="rs-name">
-            <ServiceIcon name="object-storage" />
+            <ServiceIcon plain name="object-storage" />
             <span class="rs-text">
                 <button class="rs-link" type="button" onclick={browse}>{b.name}</button>
                 <span>{b.global_alias}</span>
             </span>
         </div>
     </td>
-    <td><span class={badgeClass(b.status)}>{statusLabel(b.status)}</span></td>
+    <td><ResourceStatus status={b.status} /></td>
+    <RowId id={b.id} />
     <td class="cx-soft">{b.quota_max_size ? formatBytes(b.quota_max_size) : "unlimited"} &middot; {b.exposure}</td>
     <td class="cx-soft">&mdash;</td>
-    <td class="cx-num">{b.created_at.slice(0, 10)}</td>
+    <RowOwner name={owner} />
+    <td class="cx-num">{formatUtc(b.created_at)}</td>
     <td><ActionMenu label="Actions for {b.name}" {actions} /></td>
 </tr>

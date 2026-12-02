@@ -4,14 +4,14 @@
 
     const BRAND_SIZES = { md: 18, lg: 22, xl: 28 };
 
-    type Props = { name: string; size?: "md" | "lg" | "xl"; brand?: string | null };
+    type Props = { name: string; size?: "md" | "lg" | "xl"; brand?: string | null; plain?: boolean };
 
-    let { name, size = "md", brand = null }: Props = $props();
+    let { name, size = "md", brand = null, plain = false }: Props = $props();
 
     const icon = $derived(serviceIcon(name));
 </script>
 
-<span class="svc-tile {size === 'md' ? '' : `svc-tile--${size}`}" style="background: {icon.tile}" aria-hidden="true">
+<span class={plain ? "svc-glyph" : `svc-tile ${size === "md" ? "" : `svc-tile--${size}`}`} style={plain ? undefined : `background: ${icon.tile}`} aria-hidden="true">
     {#if brand}
         <Icon icon={brand} width={BRAND_SIZES[size]} height={BRAND_SIZES[size]} />
     {:else}
