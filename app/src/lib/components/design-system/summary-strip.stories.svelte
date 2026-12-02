@@ -11,11 +11,11 @@
 	const groupSummary = [
 		{ label: "Resources", value: 10, detail: "· 2 volumes, 1 bucket" },
 		{ label: "Needs attention", value: 1, detail: "· 1 pending" },
-		{ label: "Compute", value: 1.75, detail: "vCPU · 1.8 GB" },
-		{ label: "Storage", value: "25 GB", detail: "· 2 block, 1 object" },
-		{ label: "Private network", value: "10.42.0.0/24", detail: "· 254 addresses", mono: true },
+		{ label: "Compute", value: 1.75, detail: "vCPU · 42.0% in use", usage: 0.42 },
+		{ label: "Memory", value: "1.8 GB", detail: "· 0.9 GB in use", usage: 0.5 },
+		{ label: "Storage", value: "25 GB", detail: "· 2 block, 1 object", usage: 0.64 },
 	];
-	const quiet = groupSummary.map((item) => ({ ...item, value: item.mono ? item.value : 0, detail: "" }));
+	const quiet = groupSummary.map((item) => ({ ...item, value: 0, detail: "", usage: null }));
 </script>
 
 <Story asChild name="Resource group">

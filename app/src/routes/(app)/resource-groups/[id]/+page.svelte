@@ -45,7 +45,7 @@
 
         {#if rg.error}<p class="cx-hint cx-hint--error">{rg.error}</p>{/if}
 
-        <GroupStats workloads={rg.workloads} volumes={rg.volumes} buckets={rg.buckets} cidr={rg.group.internal_cidr} />
+        <GroupStats workloads={rg.workloads} volumes={rg.volumes} buckets={rg.buckets} />
         <ResourceTable
             groupId={rg.group.id}
             groupName={rg.group.name}
