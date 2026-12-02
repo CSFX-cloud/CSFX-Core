@@ -48,6 +48,7 @@
             group={rg.group}
             {base}
             health={rg.health}
+            resourceCount={rg.workloads.length + rg.volumes.length + rg.buckets.length}
             onupdated={(updated) => (rg.group = updated)}
             onerror={(message) => (rg.error = message)}
         />

@@ -1,5 +1,6 @@
 <script lang="ts">
     import { Calendar, Check, Copy, Network, Plus, Settings } from "@lucide/svelte";
+    import { page } from "$app/state";
     import { updateResourceGroup, type ResourceGroup } from "$lib/api/resource-groups";
     import GroupTile from "$lib/components/resource-group/group-tile.svelte";
     import { favorites } from "$lib/components/shell/favorites.svelte";
@@ -10,13 +11,15 @@
         group: ResourceGroup;
         base: string;
         health: GroupHealth;
+        resourceCount: number;
         onupdated: (group: ResourceGroup) => void;
         onerror: (message: string) => void;
     };
 
-    let { group, base, health, onupdated, onerror }: Props = $props();
+    let { group, base, health, resourceCount, onupdated, onerror }: Props = $props();
 
     const clipboard = createClipboard();
+    const inSettings = $derived(page.url.pathname.startsWith(`${base}/settings`));
 
     async function togglePin() {
         try {
@@ -62,4 +65,8 @@
         <span><Network class="cx-i" aria-hidden="true" />{group.internal_cidr}</span>
         <span><Calendar class="cx-i" aria-hidden="true" />Created {group.created_at.slice(0, 10)}</span>
     </div>
+    <nav class="rg-tabs" aria-label="Sections">
+        <a href={base} aria-current={inSettings ? undefined : "page"}>Resources <small>{resourceCount}</small></a>
+        <a href="{base}/settings" aria-current={inSettings ? "page" : undefined}>Settings</a>
+    </nav>
 </section>

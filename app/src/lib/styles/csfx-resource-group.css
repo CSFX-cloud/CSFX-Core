@@ -1,4 +1,4 @@
-.rg-bar{display:grid;gap:14px;padding:var(--space-4) 0 var(--space-5);border-bottom:1px solid var(--border-200)}
+.rg-bar{display:grid;gap:14px;padding:var(--space-4) 0 0;border-bottom:1px solid var(--border-200)}
 .rg-bar__row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-4)}
 .rg-title{display:flex;align-items:center;gap:12px;min-width:0}
 .rg-title h1{margin:0;font:600 24px/30px var(--font-sans);letter-spacing:-0.01em;color:var(--ink)}
@@ -33,3 +33,9 @@
 .rg-table th{padding-left:12px;font-size:12px;font-weight:500;color:var(--ink-muted)}
 .rg-table td{padding-left:12px}
 .rg-table--dense td{padding-top:5px;padding-bottom:5px}
+.rg-tabs{display:flex;gap:22px;margin-top:4px}
+.rg-tabs a{display:inline-flex;align-items:center;gap:6px;height:40px;margin-bottom:-1px;border-bottom:2px solid transparent;font-size:13px;font-weight:500;color:var(--ink-muted);text-decoration:none}
+.rg-tabs a:hover{color:var(--ink)}
+.rg-tabs a:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.rg-tabs a[aria-current="page"]{border-color:var(--ink);color:var(--ink)}
+.rg-tabs small{font:400 11px/1 var(--font-mono);color:var(--ink-muted)}
