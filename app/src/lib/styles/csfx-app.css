@@ -282,7 +282,6 @@
 .ga-back{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-muted);text-decoration:none}
 .ga-back:hover{color:var(--ink)}
 .ga-back svg.cx-i{width:14px;height:14px}
-.rg-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-4) var(--space-4) 0;max-width:1280px;width:100%;margin:0 auto;box-sizing:border-box}
 .ga-tabs{overflow-x:auto;padding:2px}
 .ga-tabs .cx-tab{white-space:nowrap}
 .ga-sec{display:grid;gap:var(--space-3)}

@@ -18,6 +18,7 @@
         if (auth.user && !loadStarted) {
             loadStarted = true;
             rg.load();
+            rg.loadOwnership();
         }
     });
 

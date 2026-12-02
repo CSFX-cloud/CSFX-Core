@@ -46,3 +46,15 @@ export function formatPercent(value: number | null | undefined): string {
 export function pluralize(count: number, noun: string): string {
     return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
+
+export function formatUtc(iso: string): string {
+    return new Date(iso).toISOString().slice(0, 16).replace("T", " ");
+}
+
+export function formatAge(iso: string, now = Date.now()): string {
+    const seconds = Math.max(0, Math.floor((now - new Date(iso + (iso.endsWith("Z") ? "" : "Z")).getTime()) / 1000));
+    if (seconds >= SECONDS_PER_DAY) return `${Math.floor(seconds / SECONDS_PER_DAY)}d`;
+    if (seconds >= SECONDS_PER_HOUR) return `${Math.floor(seconds / SECONDS_PER_HOUR)}h`;
+    if (seconds >= SECONDS_PER_MINUTE) return `${Math.floor(seconds / SECONDS_PER_MINUTE)}m`;
+    return `${seconds}s`;
+}

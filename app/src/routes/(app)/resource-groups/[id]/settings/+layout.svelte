@@ -1,8 +1,8 @@
 <script lang="ts">
     import type { Component, Snippet } from "svelte";
-    import { ChevronLeft, Network, ShieldCheck, SlidersHorizontal } from "@lucide/svelte";
+    import { Network, ShieldCheck, SlidersHorizontal } from "@lucide/svelte";
     import { page } from "$app/state";
-    import GroupHero from "$lib/components/resource-group/group-hero.svelte";
+    import GroupHeader from "$lib/components/resource-group/group-header.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
 
@@ -42,25 +42,11 @@
     });
 </script>
 
-{#if rg.group}
-    <div class="db-content" style="flex: none; padding-bottom: 0">
-        <GroupHero
-            group={rg.group}
-            {base}
-            health={rg.health}
-            resourceCount={rg.workloads.length + rg.volumes.length + rg.buckets.length}
-            onupdated={(updated) => (rg.group = updated)}
-            onerror={(message) => (rg.error = message)}
-        />
-    </div>
-{/if}
+<GroupHeader />
 
+<div class="db-content st-in">
 <div class="st-main">
     <nav class="st-nav" aria-label="Resource group settings">
-        <a class="ga-back" href={base} style="margin: 0 10px 8px">
-            <ChevronLeft class="cx-i" aria-hidden="true" />
-            {rg.group?.name ?? "Resource group"}
-        </a>
         <h1>Settings</h1>
         {#each groups as group, index (group.title)}
             <div class="cx-side__section" style={index === 0 ? "padding-top: 4px" : ""}>{group.title}</div>
@@ -80,4 +66,5 @@
             {@render children()}
         {/if}
     </div>
+</div>
 </div>

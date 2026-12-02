@@ -32,5 +32,5 @@
     <div><dt>Needs attention</dt><dd>{attention} <small>&middot; {pending} pending</small></dd></div>
     <div><dt>Compute</dt><dd>{vcpu} <small>vCPU &middot; {formatCapacity(memory)}</small></dd></div>
     <div><dt>Storage</dt><dd>{formatCapacity(blockBytes)} <small>&middot; {volumes.length} block, {buckets.length} object</small></dd></div>
-    <div><dt>Private network</dt><dd class="rg-sum__mono">{cidr} <small>{addresses === null ? "" : `&middot; ${addresses} addresses`}</small></dd></div>
+    <div><dt>Private network</dt><dd><span class="rg-sum__mono">{cidr}</span> <small>{addresses === null ? "" : `\u00b7 ${addresses} addresses`}</small></dd></div>
 </dl>

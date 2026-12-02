@@ -58,6 +58,7 @@
             registries={rg.registries}
             gateways={rg.gateways}
             {nodeNames}
+            owners={rg.creators}
             onChanged={rg.load}
             onError={(message) => (rg.error = message)}
         />
