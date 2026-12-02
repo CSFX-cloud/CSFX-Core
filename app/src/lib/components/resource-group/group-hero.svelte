@@ -1,9 +1,10 @@
 <script lang="ts">
-    import { Calendar, Check, Network, Plus, Settings } from "@lucide/svelte";
+    import { Calendar, Check, Copy, Network, Plus, Settings } from "@lucide/svelte";
     import { updateResourceGroup, type ResourceGroup } from "$lib/api/resource-groups";
     import GroupTile from "$lib/components/resource-group/group-tile.svelte";
     import { favorites } from "$lib/components/shell/favorites.svelte";
     import type { GroupHealth } from "$lib/utils/group-health";
+    import { createClipboard } from "$lib/utils/clipboard.svelte";
 
     type Props = {
         group: ResourceGroup;
@@ -14,6 +15,8 @@
     };
 
     let { group, base, health, onupdated, onerror }: Props = $props();
+
+    const clipboard = createClipboard();
 
     async function togglePin() {
         try {
@@ -26,35 +29,37 @@
     }
 </script>
 
-<section class="cx-stage" aria-label="Resource group {group.name}">
-    <div class="cx-stage__canvas"></div>
-    <div class="gd-head">
-        <div class="gd-id">
+<section class="rg-bar" aria-label="Resource group {group.name}">
+    <div class="rg-bar__row">
+        <div class="rg-title">
             <GroupTile {group} size="lg" />
-            <div style="min-width: 0">
-                <div class="gd-title">
-                    <h1 class="gd-name">{group.name}</h1>
-                    <span class="cx-badge {health.tone ? `cx-badge--${health.tone}` : ''}">{health.label}</span>
-                </div>
-                <p class="gd-desc">{group.description || "No description"}</p>
-                <div class="gd-meta">
-                    <span><Network class="cx-i" aria-hidden="true" />{group.internal_cidr}</span>
-                    <span><Calendar class="cx-i" aria-hidden="true" />Created {group.created_at.slice(0, 10)}</span>
-                </div>
-            </div>
+            <h1>{group.name}</h1>
+            <span class="cx-badge {health.tone ? `cx-badge--${health.tone}` : ''}">{health.label}</span>
         </div>
         <div class="db-actions">
             <button class="cx-icon-btn rg-pin-btn" type="button" aria-pressed={group.pinned} aria-label={group.pinned ? "Remove from favorites" : "Add to favorites"} title={group.pinned ? "Remove from favorites" : "Add to favorites"} onclick={togglePin}>
                 <Plus class="cx-i rg-pin-btn__plus" aria-hidden="true" />
                 <Check class="cx-i rg-pin-btn__check" aria-hidden="true" />
             </button>
-            <a class="cx-icon-btn" href="{base}/settings" aria-label="Group settings" title="Group settings">
+            <a class="cx-btn cx-btn--secondary cx-btn--sm" href="{base}/settings">
                 <Settings class="cx-i" aria-hidden="true" />
+                Settings
             </a>
             <a class="cx-btn cx-btn--primary cx-btn--sm" href="{base}/add">
                 <Plus class="cx-i" aria-hidden="true" />
                 Add resource
             </a>
         </div>
+    </div>
+    <p class="rg-desc">{group.description || "No description"}</p>
+    <div class="rg-meta">
+        <span class="rg-id">
+            {group.id}
+            <button class="rg-copy" type="button" aria-label="Copy ID" onclick={() => clipboard.copy(group.id, "id")}>
+                {#if clipboard.copiedKey === "id"}<Check class="cx-i" aria-hidden="true" />{:else}<Copy class="cx-i" aria-hidden="true" />{/if}
+            </button>
+        </span>
+        <span><Network class="cx-i" aria-hidden="true" />{group.internal_cidr}</span>
+        <span><Calendar class="cx-i" aria-hidden="true" />Created {group.created_at.slice(0, 10)}</span>
     </div>
 </section>

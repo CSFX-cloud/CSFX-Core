@@ -2,6 +2,8 @@
     import "@fontsource-variable/inter/index.css";
     import "$lib/styles/csfx-design-system.css";
     import "$lib/styles/csfx-app.css";
+    import "$lib/styles/csfx-resource-group.css";
+    import "$lib/styles/csfx-nav.css";
     import AppSidebar from "$lib/components/shell/app-sidebar.svelte";
     import AppTopbar from "$lib/components/shell/app-topbar.svelte";
     import CommandPalette from "$lib/components/command-palette/command-palette.svelte";

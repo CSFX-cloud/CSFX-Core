@@ -87,6 +87,17 @@ export function filterResources(items: ResourceItem[], tab: ResourceTab): Resour
     return items.filter((item) => matchesTab(item, tab));
 }
 
+export function resourceName(item: ResourceItem): string {
+    if (item.kind === "stack") return item.data.stack_name;
+    if (item.kind === "container" || item.kind === "vm") return item.data.service_name ?? item.data.name;
+    return item.data.name;
+}
+
+export function searchResources(items: ResourceItem[], query: string): ResourceItem[] {
+    const needle = query.trim().toLowerCase();
+    return needle ? items.filter((item) => resourceName(item).toLowerCase().includes(needle)) : items;
+}
+
 export function stackStatus(children: Workload[]): string {
     if (children.every((c) => c.status === "running")) return "running";
     if (children.some((c) => c.status === "failed" || c.status === "error")) return "failed";

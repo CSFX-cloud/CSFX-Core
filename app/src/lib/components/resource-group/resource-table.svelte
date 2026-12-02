@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ExternalLink, KeyRound, Plus } from "@lucide/svelte";
+    import { ExternalLink, KeyRound, Plus, Search } from "@lucide/svelte";
     import type { Gateway } from "$lib/api/ingress";
     import {
         deleteBucket,
@@ -17,7 +17,7 @@
     import { deleteRegistry, type Registry } from "$lib/api/registries";
     import { deleteSite, redeploySite, type SiteSummary } from "$lib/api/sites";
     import { deleteVault, type Vault } from "$lib/api/vaults";
-    import { buildResourceItems, filterResources, workloadHref, type ResourceTab } from "$lib/utils/resource-items";
+    import { buildResourceItems, filterResources, searchResources, workloadHref, type ResourceTab } from "$lib/utils/resource-items";
     import {
         singleDeletePreview,
         stackDeletePreview,
@@ -65,11 +65,13 @@
     let { groupId, groupName, base, workloads, volumes, buckets, vaults, sites, registries, gateways, nodeNames, onChanged, onError }: Props = $props();
 
     let activeTab = $state<ResourceTab>("all");
+    let query = $state("");
+    let dense = $state(false);
     let expandedStacks = $state<Set<string>>(new Set());
     let deleteDialog = $state<DeleteDialog | null>(null);
 
     const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries));
-    const visible = $derived(filterResources(allResources, activeTab));
+    const visible = $derived(searchResources(filterResources(allResources, activeTab), query));
 
     async function run(action: () => Promise<unknown>, failure: string) {
         try {
@@ -161,12 +163,12 @@
         </div>
     </section>
 {:else}
-    <section class="cx-panel" aria-labelledby="rs-title">
-        <div class="cx-panel__head" style="align-items: center">
-            <div>
-                <h2 class="cx-panel__title" id="rs-title">Resources</h2>
-                <p class="cx-panel__sub">Everything running in {groupName}</p>
-            </div>
+    <section class="rg-list" aria-label="Resources in {groupName}">
+        <div class="rg-bar2">
+            <label class="rg-filter">
+                <Search class="cx-i" aria-hidden="true" />
+                <input type="search" placeholder="Filter by name" aria-label="Filter by name" bind:value={query} />
+            </label>
             <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Filter by kind">
                 {#each TABS as tab (tab.value)}
                     <button class="cx-tab" role="tab" type="button" aria-selected={activeTab === tab.value} onclick={() => (activeTab = tab.value)}>
@@ -174,9 +176,13 @@
                     </button>
                 {/each}
             </div>
+            <div class="rg-seg" role="group" aria-label="Row density">
+                <button type="button" aria-pressed={!dense} onclick={() => (dense = false)}>Comfortable</button>
+                <button type="button" aria-pressed={dense} onclick={() => (dense = true)}>Compact</button>
+            </div>
         </div>
         <div class="db-scroll">
-            <table class="cx-table">
+            <table class="cx-table rg-table" class:rg-table--dense={dense}>
                 <thead><tr><th>Name</th><th>Status</th><th>Details</th><th>Node</th><th>Created</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                 <tbody>
                     {#each visible as item (item.kind + (item.kind === "stack" ? item.data.stack_id : item.data.id))}
