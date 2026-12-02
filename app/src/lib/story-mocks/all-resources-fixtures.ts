@@ -1,4 +1,5 @@
 import type { DnsRecord, Gateway } from "$lib/api/ingress";
+import type { Workload } from "$lib/api/resource-groups";
 import type { LogEntry } from "$lib/api/logs";
 import type { SiteSummary } from "$lib/api/sites";
 import type { OverviewRow } from "$lib/utils/global-resources";
@@ -63,11 +64,11 @@ const dnsRecord = (name: string, groupId: string, value: string): DnsRecord => (
     created_at: CREATED,
 });
 
-const created = (targetId: string, userIndex: number) =>
-    ({ action: "workload.create", target_id: targetId, actor_user_id: sampleUsers[userIndex].id }) as LogEntry;
+export const created = (targetId: string, userIndex: number, action = "workload.create") =>
+    ({ action, target_id: targetId, actor_user_id: sampleUsers[userIndex].id }) as LogEntry;
 
-const groupRoutes = (resource: string, byGroup: Record<string, unknown[]> = {}) =>
-    Object.fromEntries(sampleGroups.map((group) => [`/resource-groups/${group.id}/${resource}`, byGroup[group.id] ?? []]));
+export const groupRoutes = (resource: string, byGroup: Record<string, unknown[]> = {}, groups = sampleGroups) =>
+    Object.fromEntries(groups.map((group) => [`/resource-groups/${group.id}/${resource}`, byGroup[group.id] ?? []]));
 
 const emptyGroupRoutes = { ...groupRoutes("sites"), ...groupRoutes("gateways"), ...groupRoutes("dns-records") };
 
@@ -82,6 +83,10 @@ export const allResourcesApiRoutes: Record<string, unknown> = {
     "/organization/users": sampleUsers,
     "/logs": { entries: [created(sampleWorkloads[0].id, 0), created(analyticsWorkloads[0].id, 1), created(gateway.id, 2)], total: 3, has_more: false },
 };
+
+export const allRunning = (workloads: Workload[]) => workloads.map((item) => ({ ...item, status: "running" }));
+
+export const healthyApiRoutes: Record<string, unknown> = { ...allResourcesApiRoutes, "/workloads": allRunning(allResourcesApiRoutes["/workloads"] as Workload[]) };
 
 export const emptyApiRoutes: Record<string, unknown> = { ...storyApiRoutes, ...emptyGroupRoutes, "/workloads": [], "/volumes": [], "/buckets": [] };
 

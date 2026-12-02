@@ -51,6 +51,8 @@ export function formatUtc(iso: string): string {
     return new Date(iso).toISOString().slice(0, 16).replace("T", " ");
 }
 
+export const formatUtcTime = (date: Date) => date.toISOString().slice(11, 19);
+
 export function formatAge(iso: string, now = Date.now()): string {
     const seconds = Math.max(0, Math.floor((now - new Date(iso + (iso.endsWith("Z") ? "" : "Z")).getTime()) / 1000));
     if (seconds >= SECONDS_PER_DAY) return `${Math.floor(seconds / SECONDS_PER_DAY)}d`;

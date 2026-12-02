@@ -3,12 +3,15 @@
     import { LayoutGrid, Plus } from "@lucide/svelte";
     import { auth } from "$lib/auth/store.svelte";
     import { listResourceGroups, type ResourceGroup } from "$lib/api/resource-groups";
+    import { ATTENTION_OPTION } from "$lib/components/design-system/filter-select.svelte";
+    import HealthPill from "$lib/components/design-system/health-pill.svelte";
     import PageHeader from "$lib/components/design-system/page-header.svelte";
     import SummaryStrip from "$lib/components/design-system/summary-strip.svelte";
-    import { summarizeRows } from "$lib/utils/all-resources";
-    import { pluralize } from "$lib/utils/format";
+    import { rowNeedsAttention, summarizeRows } from "$lib/utils/all-resources";
+    import { formatUtcTime, pluralize } from "$lib/utils/format";
     import { loadAllResources, type OverviewRow } from "$lib/utils/global-resources";
     import { loadOwnership } from "$lib/utils/ownership";
+    import { statusTone } from "$lib/utils/tone";
     import AllResourcesTable from "./all-resources-table.svelte";
 
     const SKELETON_ROWS = 6;
@@ -20,8 +23,11 @@
     let loading = $state(true);
     let refreshing = $state(false);
     let error = $state<string | null>(null);
+    let status = $state("");
+    let updatedAt = $state(new Date());
 
     const summary = $derived(summarizeRows(rows));
+    const attention = $derived(rows.filter(rowNeedsAttention).map((row) => ({ name: row.name, tone: statusTone(row.status ?? "") })));
 
     async function refresh() {
         if (refreshing) return;
@@ -32,6 +38,7 @@
             rows = loaded;
             owners = ownership.creators;
             groups = new Map(groupList.map((group) => [group.id, group]));
+            updatedAt = new Date();
             error = null;
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to load resources";
@@ -57,9 +64,8 @@
         {/snippet}
         {#snippet meta()}
             {#if rows.length > 0}
-                <span>Resources <b>{rows.length}</b></span>
-                <span>Resource groups <b>{groups.size}</b></span>
-                <span>Types <b>{new Set(rows.map((row) => row.kind)).size}</b></span>
+                <HealthPill items={attention} pressed={status === ATTENTION_OPTION.value} onclick={() => (status = status === ATTENTION_OPTION.value ? "" : ATTENTION_OPTION.value)} />
+                <span>Updated <b>{formatUtcTime(updatedAt)}</b> UTC</span>
             {/if}
         {/snippet}
     </PageHeader>
@@ -85,6 +91,6 @@
         </section>
     {:else if rows.length > 0}
         <SummaryStrip items={summary} />
-        <AllResourcesTable {rows} {groups} {owners} {refreshing} onRefresh={refresh} onError={(message) => (error = message)} />
+        <AllResourcesTable {rows} {groups} {owners} {refreshing} bind:status onRefresh={refresh} onError={(message) => (error = message)} />
     {/if}
 </div>

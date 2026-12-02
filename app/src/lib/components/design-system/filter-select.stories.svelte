@@ -25,6 +25,12 @@
 		{ value: "bucket", label: "Bucket", service: "object-storage" },
 	];
 	const states = ["running", "available", "failed", "restarting", "stopped"].map((status) => ({ value: status, label: status, status }));
+	const health = [
+		{ value: "success", label: "Healthy", tone: "success" as const },
+		{ value: "warning", label: "Pending", tone: "warning" as const },
+		{ value: "danger", label: "Failing", tone: "danger" as const },
+		{ value: "idle", label: "Empty", tone: "" as const },
+	];
 	const groups = sampleGroups.map((group) => ({ value: group.id, label: group.name }));
 </script>
 
@@ -69,5 +75,11 @@
 <Story asChild name="Custom icon menu open" play={clickElements(".cx-filter-select")}>
 	<div class="cx-root" style="min-height: 240px; padding: 24px">
 		<FilterSelect label="Resource group" options={groups} value="" optionIcon={groupIcon} />
+	</div>
+</Story>
+
+<Story asChild name="Tone menu open" play={clickElements(".cx-filter-select")}>
+	<div class="cx-root" style="min-height: 240px; padding: 24px">
+		<FilterSelect label="Health" options={health} value="danger" />
 	</div>
 </Story>

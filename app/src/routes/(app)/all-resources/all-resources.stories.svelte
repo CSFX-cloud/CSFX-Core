@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { allResourcesApiRoutes, emptyApiRoutes, failingApiRoutes } from "$lib/story-mocks/all-resources-fixtures";
+	import { allResourcesApiRoutes, emptyApiRoutes, failingApiRoutes, healthyApiRoutes } from "$lib/story-mocks/all-resources-fixtures";
 	import { mockApi } from "$lib/story-mocks/api-mock";
 	import { signedInPage } from "$lib/story-mocks/app-state";
 	import { clickElements } from "$lib/story-mocks/play";
@@ -14,6 +14,14 @@
 </script>
 
 <Story name="Overview" beforeEach={() => mockApi(allResourcesApiRoutes)}>
+	<AppLayout><AllResourcesPage /></AppLayout>
+</Story>
+
+<Story name="All healthy" beforeEach={() => mockApi(healthyApiRoutes)}>
+	<AppLayout><AllResourcesPage /></AppLayout>
+</Story>
+
+<Story name="Attention filter" beforeEach={() => mockApi(allResourcesApiRoutes)} play={clickElements(".cx-health-pill")}>
 	<AppLayout><AllResourcesPage /></AppLayout>
 </Story>
 

@@ -2,7 +2,7 @@
     import { RefreshCw, Search, Square } from "@lucide/svelte";
     import { restartWorkload, stopWorkload, type ResourceGroup } from "$lib/api/resource-groups";
     import BulkBar from "$lib/components/design-system/bulk-bar.svelte";
-    import FilterSelect, { statusOptions } from "$lib/components/design-system/filter-select.svelte";
+    import FilterSelect, { ATTENTION_OPTION, statusOptions } from "$lib/components/design-system/filter-select.svelte";
     import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
     import RgIcon from "$lib/components/rg-icon.svelte";
     import { filterRows, isWorkloadRow, rowKey } from "$lib/utils/all-resources";
@@ -16,19 +16,19 @@
         refreshing: boolean;
         onRefresh: () => Promise<void>;
         onError: (message: string) => void;
+        status?: string;
     };
 
-    let { rows, groups, owners, refreshing, onRefresh, onError }: Props = $props();
+    let { rows, groups, owners, refreshing, onRefresh, onError, status = $bindable("") }: Props = $props();
 
     let query = $state("");
     let kind = $state("");
-    let status = $state("");
     let groupId = $state("");
     let dense = $state(false);
     let selection = $state<Set<string>>(new Set());
 
     const kindOptions = $derived([...new Map(rows.map((row) => [row.kind, { value: row.kind, label: row.kind, service: row.service }])).values()]);
-    const statuses = $derived(statusOptions(rows.flatMap((row) => (row.status ? [row.status] : []))));
+    const statuses = $derived([ATTENTION_OPTION, ...statusOptions(rows.flatMap((row) => (row.status ? [row.status] : [])))]);
     const groupOptions = $derived([...groups.values()].filter((group) => rows.some((row) => row.groupId === group.id)).map((group) => ({ value: group.id, label: group.name })));
     const visible = $derived(filterRows(rows, { query, kind, status, groupId }));
     const selectedRows = $derived(visible.filter((row) => selection.has(rowKey(row))));

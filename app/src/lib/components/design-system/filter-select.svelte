@@ -1,4 +1,6 @@
 <script module lang="ts">
+    export const ATTENTION_OPTION = { value: "attention", label: "Needs attention", tone: "warning" as const };
+
     export const statusOptions = (statuses: Iterable<string>) =>
         [...new Set(statuses)].sort().map((value) => ({ value, label: value.replaceAll("_", " "), status: value }));
 </script>
@@ -6,11 +8,12 @@
 <script lang="ts">
     import { Check, ChevronDown } from "@lucide/svelte";
     import type { Component, Snippet } from "svelte";
+    import type { Tone } from "$lib/utils/dashboard";
     import { AnchoredMenu } from "$lib/components/design-system/anchored-menu.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
 
-    type Option = { value: string; label: string; icon?: Component; service?: string; status?: string };
+    type Option = { value: string; label: string; icon?: Component; service?: string; status?: string; tone?: Tone | "" };
     type Props = { label: string; options: Option[]; value: string; allLabel?: string; optionIcon?: Snippet<[string]> };
 
     let { label, options, value = $bindable(), allLabel = "All", optionIcon }: Props = $props();
@@ -39,6 +42,8 @@
                 <span class="cx-filter-select__tick">{#if entry.value === value}<Check class="cx-i" aria-hidden="true" />{/if}</span>
                 {#if "status" in entry && entry.status}
                     <StatusIndicator status={entry.status} />
+                {:else if "tone" in entry && entry.tone !== undefined}
+                    <StatusIndicator tone={entry.tone} label={entry.label} />
                 {:else}
                     {#if optionIcon && entry.value !== ""}
                         {@render optionIcon(entry.value)}

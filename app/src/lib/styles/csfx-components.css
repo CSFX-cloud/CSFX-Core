@@ -11,7 +11,19 @@
 .cx-root .cx-page-header .cx-icon-btn svg.cx-i{width:14px;height:14px}
 .cx-root .cx-page-header__meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;padding-left:42px;font-size:13px;line-height:18px;color:var(--ink-muted)}
 .cx-root .cx-page-header__meta:last-child{padding-bottom:14px}
-.cx-root .cx-page-header__meta b{font-weight:400;color:var(--ink-soft)}
+.cx-root .cx-page-header__meta b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.cx-root .cx-health-pill{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px 0 10px;box-sizing:border-box;border:1px solid transparent;border-radius:999px;background:var(--success-tint);font:400 13px/18px var(--font-sans);color:var(--ink-muted)}
+.cx-root .cx-health-pill .cx-status{font-weight:500}
+.cx-root .cx-health-pill .cx-status svg.cx-i{width:14px;height:14px}
+.cx-root .cx-health-pill--success .cx-status{color:var(--success)}
+.cx-root .cx-health-pill--warning{background:var(--warning-tint)}
+.cx-root .cx-health-pill--danger{background:var(--danger-tint)}
+.cx-root button.cx-health-pill{cursor:pointer}
+.cx-root .cx-health-pill--warning:hover,.cx-root .cx-health-pill--warning[aria-pressed="true"]{border-color:var(--warning)}
+.cx-root .cx-health-pill--danger:hover,.cx-root .cx-health-pill--danger[aria-pressed="true"]{border-color:var(--danger)}
+.cx-root button.cx-health-pill:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.cx-root .cx-health-pill b{font-weight:500;color:var(--ink)}
+.cx-root .cx-health-pill__chevron{width:14px;height:14px;margin-right:-4px}
 .cx-root .cx-copy-id{display:inline-flex;align-items:center;gap:6px;font:400 12px/18px var(--font-mono);color:var(--ink-soft)}
 .cx-root .cx-copy-id__btn{display:inline-grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--ink-muted);cursor:pointer}
 .cx-root .cx-copy-id__btn:hover{background:var(--bg-200);color:var(--ink)}
