@@ -33,7 +33,7 @@
     } from "$lib/utils/delete-preview";
     import BucketRow from "./bucket-row.svelte";
     import BulkBar from "$lib/components/design-system/bulk-bar.svelte";
-    import FilterSelect from "$lib/components/design-system/filter-select.svelte";
+    import FilterSelect, { statusOptions } from "$lib/components/design-system/filter-select.svelte";
     import RolloutPanel from "./rollout-panel.svelte";
     import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
     import DeleteDialog from "./delete-dialog.svelte";
@@ -93,7 +93,7 @@
 
     const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries));
     const viewTab = $derived<ResourceTab>(view === "" ? "all" : (view as ResourceTab));
-    const statusOptions = $derived([...new Set(allResources.map(itemStatus))].sort().map((value) => ({ value, label: value.replaceAll("_", " "), status: value })));
+    const statuses = $derived(statusOptions(allResources.map(itemStatus)));
     const visible = $derived(
         searchResources(filterResources(allResources, viewTab), query).filter(
             (item) => (kindFilter === "" || item.kind === kindFilter) && (statusFilter === "" || itemStatus(item) === statusFilter),
@@ -247,7 +247,7 @@
             </label>
             <FilterSelect label="View" bind:value={view} allLabel="All resources" options={TABS.slice(1)} />
             <FilterSelect label="Type" bind:value={kindFilter} options={KIND_OPTIONS} />
-            <FilterSelect label="Status" bind:value={statusFilter} options={statusOptions} />
+            <FilterSelect label="Status" bind:value={statusFilter} options={statuses} />
             <div class="cx-segmented" role="group" aria-label="Row density">
                 <button type="button" aria-pressed={!dense} onclick={() => (dense = false)}>Comfortable</button>
                 <button type="button" aria-pressed={dense} onclick={() => (dense = true)}>Compact</button>

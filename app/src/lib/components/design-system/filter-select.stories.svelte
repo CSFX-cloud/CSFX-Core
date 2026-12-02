@@ -2,6 +2,8 @@
 	import { Box, Cpu, HardDrive, ShieldCheck } from "@lucide/svelte";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { clickElements } from "$lib/story-mocks/play";
+	import RgIcon from "$lib/components/rg-icon.svelte";
+	import { sampleGroups } from "$lib/story-mocks/resource-group-fixtures";
 	import FilterSelect from "./filter-select.svelte";
 
 	const { Story } = defineMeta({
@@ -23,7 +25,13 @@
 		{ value: "bucket", label: "Bucket", service: "object-storage" },
 	];
 	const states = ["running", "available", "failed", "restarting", "stopped"].map((status) => ({ value: status, label: status, status }));
+	const groups = sampleGroups.map((group) => ({ value: group.id, label: group.name }));
 </script>
+
+{#snippet groupIcon(id: string)}
+	{@const group = sampleGroups.find((candidate) => candidate.id === id)}
+	{#if group}<RgIcon id={group.id} icon={group.icon} color={group.color} hasIconImage={false} size={16} />{/if}
+{/snippet}
 
 <Story asChild name="Default">
 	<div class="cx-root" style="display: flex; gap: 8px; padding: 24px">
@@ -55,5 +63,11 @@
 <Story asChild name="Status menu open" play={clickElements(".cx-filter-select")}>
 	<div class="cx-root" style="min-height: 300px; padding: 24px">
 		<FilterSelect label="Status" options={states} value="running" />
+	</div>
+</Story>
+
+<Story asChild name="Custom icon menu open" play={clickElements(".cx-filter-select")}>
+	<div class="cx-root" style="min-height: 240px; padding: 24px">
+		<FilterSelect label="Resource group" options={groups} value="" optionIcon={groupIcon} />
 	</div>
 </Story>

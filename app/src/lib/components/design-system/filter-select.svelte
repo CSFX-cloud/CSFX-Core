@@ -1,14 +1,19 @@
+<script module lang="ts">
+    export const statusOptions = (statuses: Iterable<string>) =>
+        [...new Set(statuses)].sort().map((value) => ({ value, label: value.replaceAll("_", " "), status: value }));
+</script>
+
 <script lang="ts">
     import { Check, ChevronDown } from "@lucide/svelte";
-    import type { Component } from "svelte";
+    import type { Component, Snippet } from "svelte";
     import { AnchoredMenu } from "$lib/components/design-system/anchored-menu.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
 
     type Option = { value: string; label: string; icon?: Component; service?: string; status?: string };
-    type Props = { label: string; options: Option[]; value: string; allLabel?: string };
+    type Props = { label: string; options: Option[]; value: string; allLabel?: string; optionIcon?: Snippet<[string]> };
 
-    let { label, options, value = $bindable(), allLabel = "All" }: Props = $props();
+    let { label, options, value = $bindable(), allLabel = "All", optionIcon }: Props = $props();
 
     const menu = new AnchoredMenu();
     const entries = $derived([{ value: "", label: allLabel }, ...options]);
@@ -35,7 +40,9 @@
                 {#if "status" in entry && entry.status}
                     <StatusIndicator status={entry.status} />
                 {:else}
-                    {#if "service" in entry && entry.service}
+                    {#if optionIcon && entry.value !== ""}
+                        {@render optionIcon(entry.value)}
+                    {:else if "service" in entry && entry.service}
                         <ServiceIcon plain name={entry.service} />
                     {:else if "icon" in entry && entry.icon}
                         <entry.icon class="cx-i" aria-hidden="true" />
