@@ -4,6 +4,8 @@
     import type { ResourceGroup } from "$lib/api/resource-groups";
     import { auth } from "$lib/auth/store.svelte";
     import { ATTENTION_OPTION } from "$lib/components/design-system/filter-select.svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import ErrorState from "$lib/components/design-system/error-state.svelte";
     import HealthPill from "$lib/components/design-system/health-pill.svelte";
     import PageHeader from "$lib/components/design-system/page-header.svelte";
     import SummaryStrip from "$lib/components/design-system/summary-strip.svelte";
@@ -84,7 +86,7 @@
         {/snippet}
     </PageHeader>
 
-    {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
+    {#if error}<ErrorState message={error} onretry={refresh} />{/if}
     {#if !complete}<p class="cx-hint">Some resources could not be loaded. Counts and health may be incomplete.</p>{/if}
 
     {#if loading}
@@ -92,15 +94,9 @@
             {#each { length: SKELETON_ROWS } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
         </div>
     {:else if rows.length === 0 && !error}
-        <section class="cx-stage empty bk-empty" aria-label="No resource groups yet">
-            <div class="cx-stage__canvas"></div>
-            <div class="empty__in">
-                <span class="glow" aria-hidden="true"><Layers class="cx-i" /></span>
-                <h2>No resource groups yet.</h2>
-                <p>A resource group is an isolated namespace with its own private network. Create one to start adding resources.</p>
-                {@render createButton()}
-            </div>
-        </section>
+        <EmptyState icon={Layers} title="No resource groups yet." description="A resource group is an isolated namespace with its own private network. Create one to start adding resources.">
+            {@render createButton()}
+        </EmptyState>
     {:else if rows.length > 0}
         <SummaryStrip items={summary} />
         <GroupListTable
