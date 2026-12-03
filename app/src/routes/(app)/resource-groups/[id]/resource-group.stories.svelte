@@ -13,7 +13,7 @@
 	const BASE = `/resource-groups/${GROUP_ID}`;
 
 	const { Story } = defineMeta({
-		title: "Pages/Resource group",
+		title: "Pages/Resources/Resource group",
 		parameters: { layout: "fullscreen" },
 		beforeEach: () => mockApi(),
 	});

@@ -8,7 +8,7 @@
 	import AllResourcesPage from "./+page.svelte";
 
 	const { Story } = defineMeta({
-		title: "Pages/All resources",
+		title: "Pages/Resources/All resources",
 		parameters: { layout: "fullscreen", ...signedInPage("/all-resources") },
 	});
 </script>

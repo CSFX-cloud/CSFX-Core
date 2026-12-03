@@ -6,9 +6,17 @@ import '../src/lib/styles/csfx-components.css'
 import '../src/lib/styles/csfx-resource-group.css'
 import '../src/lib/styles/csfx-nav.css'
 import '../src/lib/styles/csfx-topbar.css'
+import { enableStoryNavigation } from './story-navigation'
+
+enableStoryNavigation()
 
 const preview: Preview = {
   parameters: {
+    options: {
+      storySort: {
+        order: ['Design System', ['Foundations', '*'], 'Pages', ['Auth', ['Login', 'Setup', 'Two-factor code', 'Password change'], 'Home', 'Resources', ['All resources', 'Resource groups', 'Resource group', 'Container'], 'Monitoring', 'Hardware', 'Ops', 'Settings', ['General', 'Account', 'Users', 'Roles']], '*'],
+      },
+    },
     controls: {
       matchers: {
        color: /(background|color)$/i,

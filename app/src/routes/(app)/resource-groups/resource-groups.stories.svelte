@@ -8,7 +8,7 @@
 	import ResourceGroupsPage from "./+page.svelte";
 
 	const { Story } = defineMeta({
-		title: "Pages/Resource groups",
+		title: "Pages/Resources/Resource groups",
 		parameters: { layout: "fullscreen", ...signedInPage("/resource-groups") },
 	});
 </script>
