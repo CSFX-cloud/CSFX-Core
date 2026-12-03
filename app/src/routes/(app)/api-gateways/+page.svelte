@@ -1,15 +1,6 @@
 <script lang="ts">
-    import { Route } from "@lucide/svelte";
-    import ResourceOverview from "$lib/components/dashboard/resource-overview.svelte";
-    import { loadGateways } from "$lib/utils/global-resources";
+    import AllResourcesPage from "$lib/components/all-resources/all-resources-page.svelte";
+    import { RESOURCE_SCOPES } from "$lib/components/all-resources/resource-scopes";
 </script>
 
-<ResourceOverview
-    title="API gateway"
-    description="Gateways across all resource groups."
-    emptyTitle="No API gateways yet."
-    emptyText="Gateways live inside a resource group and publish services under local or public domains."
-    service="api-gateway"
-    icon={Route}
-    load={loadGateways}
-/>
+<AllResourcesPage scope={RESOURCE_SCOPES.apiGateways} />

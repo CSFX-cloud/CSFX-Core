@@ -53,3 +53,11 @@ export function summarizeRows(rows: OverviewRow[]): SummaryItem[] {
         { label: "Networking", value: gateways + records, detail: `· ${pluralize(gateways, "gateway")}, ${records} DNS` },
     ];
 }
+
+export function summarizeScope(rows: OverviewRow[]): SummaryItem[] {
+    const groups = new Set(rows.flatMap((row) => (row.groupId ? [row.groupId] : []))).size;
+    return [
+        { label: "Total", value: rows.length, detail: `· ${pluralize(groups, "group")}` },
+        attentionItem(rows.flatMap((row) => (row.status ? [row.status] : []))),
+    ];
+}

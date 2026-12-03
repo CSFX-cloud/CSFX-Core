@@ -1,15 +1,6 @@
 <script lang="ts">
-    import { Globe } from "@lucide/svelte";
-    import ResourceOverview from "$lib/components/dashboard/resource-overview.svelte";
-    import { loadDnsRecords } from "$lib/utils/global-resources";
+    import AllResourcesPage from "$lib/components/all-resources/all-resources-page.svelte";
+    import { RESOURCE_SCOPES } from "$lib/components/all-resources/resource-scopes";
 </script>
 
-<ResourceOverview
-    title="DNS"
-    description="DNS records across all resource groups."
-    emptyTitle="No DNS records yet."
-    emptyText="DNS records are managed per resource group, next to its API gateway."
-    service="dns"
-    icon={Globe}
-    load={loadDnsRecords}
-/>
+<AllResourcesPage scope={RESOURCE_SCOPES.dns} />

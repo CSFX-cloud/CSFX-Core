@@ -6,7 +6,7 @@
     let { items, label = "Summary" }: { items: SummaryItem[]; label?: string } = $props();
 </script>
 
-<dl class="cx-summary" aria-label={label}>
+<dl class="cx-summary" aria-label={label} style="--cx-cols: {items.length}">
     {#each items as item (item.label)}
         <div>
             <dt>{item.label}</dt>

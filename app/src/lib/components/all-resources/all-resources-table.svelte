@@ -17,9 +17,10 @@
         onRefresh: () => Promise<void>;
         onError: (message: string) => void;
         status?: string;
+        label?: string;
     };
 
-    let { rows, groups, owners, refreshing, onRefresh, onError, status = $bindable("") }: Props = $props();
+    let { rows, groups, owners, refreshing, onRefresh, onError, status = $bindable(""), label = "All resources" }: Props = $props();
 
     let query = $state("");
     let kind = $state("");
@@ -65,13 +66,13 @@
     {#if group}<RgIcon id={group.id} icon={group.icon} color={group.color} hasIconImage={group.has_icon_image} size={16} />{/if}
 {/snippet}
 
-<section class="rg-list" aria-label="All resources">
+<section class="rg-list" aria-label={label}>
     <div class="cx-toolbar">
         <label class="cx-search-field">
             <Search class="cx-i" aria-hidden="true" />
             <input type="search" placeholder="Filter by name" aria-label="Filter by name" bind:value={query} />
         </label>
-        <FilterSelect label="Type" bind:value={kind} options={kindOptions} />
+        {#if kindOptions.length > 1}<FilterSelect label="Type" bind:value={kind} options={kindOptions} />{/if}
         <FilterSelect label="Status" bind:value={status} options={statuses} />
         <FilterSelect label="Resource group" bind:value={groupId} options={groupOptions} optionIcon={groupIcon} />
         <div class="cx-segmented" role="group" aria-label="Row density">
