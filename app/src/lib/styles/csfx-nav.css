@@ -41,3 +41,5 @@
 @keyframes nv-in{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.nv-sec{animation:none}}
 @media (max-width:860px){.cx-shell.db-shell{grid-template-columns:1fr}.nv{height:auto;border-right:0;border-bottom:1px solid var(--border-100)}}
+.nv-head__group{display:flex;align-items:center;gap:8px;min-width:0}
+.nv-head__group b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

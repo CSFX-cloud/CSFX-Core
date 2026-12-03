@@ -1,6 +1,7 @@
 <script lang="ts">
-        import { page } from "$app/state";
+    import { page } from "$app/state";
     import { ArrowUpCircle, Search } from "@lucide/svelte";
+    import { getResourceGroup, type ResourceGroup } from "$lib/api/resource-groups";
     import { getReleases, getUpdateStatus, type ReleaseEntry } from "$lib/api/system";
     import { auth } from "$lib/auth/store.svelte";
     import { commandPalette } from "$lib/components/command-palette/command-palette-store.svelte.js";
@@ -15,12 +16,14 @@
     const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
     const COUNTS_INTERVAL_MS = 15_000;
     const ACCOUNT_HREF = "/admin/settings/account";
+    const GROUP_PATH = /^\/resource-groups\/([^/]+)/;
     const RESOURCES_SECTION = "resources";
     const HOME_SECTION = "home";
 
     let version = $state<string | null>(null);
     let latestRelease = $state<ReleaseEntry | null>(null);
     let picked = $state<string | null>(null);
+    let group = $state<ResourceGroup | null>(null);
 
     async function loadVersions() {
         const [status, releases] = await Promise.allSettled([getUpdateStatus(), getReleases()]);
@@ -55,11 +58,21 @@
         picked = null;
     });
 
+    $effect(() => {
+        const id = GROUP_PATH.exec(page.url.pathname)?.[1];
+        if (!id || !auth.user) {
+            group = null;
+            return;
+        }
+        if (group?.id !== id) getResourceGroup(id).then((loaded) => (group = loaded)).catch(() => (group = null));
+    });
+
     const currentItem = $derived(findNavItem(page.url.pathname));
     const section = $derived(NAV_SECTIONS.find((entry) => entry.id === picked) ?? findNavSection(page.url.pathname));
     const items = $derived(section.id === RESOURCES_SECTION ? section.items.filter((item) => item === section.items[0] || sidebarPreferences.isVisible(item.href)) : section.items);
     const showFavorites = $derived(section.id === HOME_SECTION && favorites.groups.length > 0 && sidebarPreferences.isVisible(FAVORITES_ENTRY));
-    const subtitle = $derived(section.id === RESOURCES_SECTION ? `${pluralize(navCounts.resources, "resource")} in ${pluralize(navCounts.groups, "group")}` : version ? `csfx.cloud v${version}` : null);
+    const activeGroup = $derived(section.id === RESOURCES_SECTION ? group : null);
+    const subtitle = $derived(activeGroup ? "Resource group" : section.id === RESOURCES_SECTION ? `${pluralize(navCounts.resources, "resource")} in ${pluralize(navCounts.groups, "group")}` : version ? `csfx.cloud v${version}` : null);
     const accountLabel = $derived(auth.user?.email ?? auth.user?.username ?? "");
 </script>
 
@@ -99,7 +112,14 @@
     </nav>
     <div class="nv-panel">
         <div class="nv-head">
-            <b>{section.label}</b>
+            {#if activeGroup}
+                <span class="nv-head__group">
+                    <RgIcon id={activeGroup.id} icon={activeGroup.icon} color={activeGroup.color} hasIconImage={activeGroup.has_icon_image} size={20} />
+                    <b>{activeGroup.name}</b>
+                </span>
+            {:else}
+                <b>{section.label}</b>
+            {/if}
             {#if subtitle}<small>{subtitle}</small>{/if}
         </div>
         <button class="cx-search db-search" type="button" onclick={() => commandPalette.show()}>
