@@ -1,4 +1,5 @@
 import { GROUP_ID, NODE_ID, sampleBuckets, sampleGroups, sampleVolumes, sampleWorkloads } from "./resource-group-fixtures";
+import { workloadStreamRoutes } from "./workload-streams";
 
 const API_PREFIX = "/api";
 const CURRENT_VERSION = "0.42.0";
@@ -19,7 +20,9 @@ export const storyApiRoutes: Record<string, unknown> = {
     "/buckets": sampleBuckets,
     "/events": [],
     "/agents": [{ id: NODE_ID, name: "node-01" }],
+    [`/agents/${NODE_ID}`]: { id: NODE_ID, name: "node-01", ip_address: "203.0.113.10" },
     [`/resource-groups/${GROUP_ID}`]: sampleGroups[0],
+    ...workloadStreamRoutes(sampleWorkloads),
 };
 
 function requestUrl(input: RequestInfo | URL): URL {
@@ -33,7 +36,8 @@ export function mockApi(routes: Record<string, unknown> = storyApiRoutes): () =>
         if (url.origin !== location.origin || !url.pathname.startsWith(`${API_PREFIX}/`)) return original(input, init);
         const path = url.pathname.slice(API_PREFIX.length);
         if (!(path in routes)) return Response.json({ error: `No story mock for ${path}` }, { status: 404 });
-        return Response.json(routes[path]);
+        const body = routes[path];
+        return typeof body === "string" ? new Response(body) : Response.json(body);
     };
     return () => {
         globalThis.fetch = original;

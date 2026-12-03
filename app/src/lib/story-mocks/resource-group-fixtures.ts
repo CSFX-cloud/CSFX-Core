@@ -1,3 +1,4 @@
+import type { UsageHistoryPoint } from "$lib/api/nodes";
 import type { Bucket, ResourceGroup, Volume, Workload } from "$lib/api/resource-groups";
 import type { OrganizationUser } from "$lib/api/users";
 import type { UserProfile } from "$lib/auth/api";
@@ -8,6 +9,8 @@ const SECONDS_AGO = (seconds: number) => new Date(NOW - seconds * 1000).toISOStr
 
 export const GROUP_ID = "81760aad-de26-43e7-bb86-83a7e8f7bdbd";
 export const NODE_ID = "5f0c2a9e-3b41-4c8e-9d7a-1e2f3a4b5c6d";
+const WEB_ASSETS_ID = "a1b2c3d4-0001-4000-8000-000000000001";
+const DB_DATA_ID = "a1b2c3d4-0002-4000-8000-000000000002";
 
 export function workload(overrides: Partial<Workload>): Workload {
     return {
@@ -82,7 +85,32 @@ const rollingNext = workload({ name: "api-backend", status: "running", image: "t
 export const rollout = { previous, next: rollingNext };
 
 export const sampleWorkloads: Workload[] = [
-    workload({ name: "nginx-frontend", image: "nginx:alpine" }),
+    workload({
+        name: "nginx-frontend",
+        image: "nginx:alpine",
+        ports: [
+            { container_port: 80, protocol: "tcp", rg_port: 8080, node_port: 30080 },
+            { container_port: 443, protocol: "tcp", rg_port: null, node_port: null },
+        ],
+        network_rx_bytes: 734_003_200,
+        network_tx_bytes: 215_040_000,
+        volume_mounts: [
+            { volume_id: WEB_ASSETS_ID, mount_path: "/usr/share/nginx/html" },
+            { volume_id: DB_DATA_ID, mount_path: "/var/cache/nginx" },
+        ],
+        volume_usage: [
+            {
+                mount_path: "/usr/share/nginx/html",
+                used_bytes: 2_147_483_648,
+                total_bytes: 5_368_709_120,
+                entries: [
+                    { name: "assets", bytes: 1_073_741_824 },
+                    { name: "uploads", bytes: 536_870_912 },
+                ],
+            },
+            { mount_path: "/var/cache/nginx", used_bytes: 6_442_450_944, total_bytes: 21_474_836_480, entries: [{ name: "proxy", bytes: 4_294_967_296 }] },
+        ],
+    }),
     workload({ name: "redis-cache", image: "redis:7-alpine" }),
     workload({ name: "worker-queue", status: "stopped", desired_state: "stopped" }),
     workload({ name: "batch-import", status: "failed" }),
@@ -90,7 +118,7 @@ export const sampleWorkloads: Workload[] = [
     previous,
     rollingNext,
 ];
-export const sampleVolumes: Volume[] = [volume({ name: "web-assets" }), volume({ name: "db-data", status: "attached", size_gb: 20 })];
+export const sampleVolumes: Volume[] = [volume({ id: WEB_ASSETS_ID, name: "web-assets" }), volume({ id: DB_DATA_ID, name: "db-data", status: "attached", size_gb: 20 })];
 export const sampleBuckets: Bucket[] = [bucket({})];
 export const sampleOwners = new Map<string, string>([
     [GROUP_ID, "admin"],
@@ -149,4 +177,28 @@ export function sampleGroupState(): ResourceGroupState {
     state.users = sampleUsers;
     state.loading = false;
     return state;
+}
+
+const HISTORY_POINTS = 40;
+const HISTORY_STEP_SECONDS = 30;
+
+export const usageHistory = (): UsageHistoryPoint[] =>
+    Array.from({ length: HISTORY_POINTS }, (_, index) => ({
+        bucket: new Date(NOW - (HISTORY_POINTS - index) * HISTORY_STEP_SECONDS * 1000).toISOString(),
+        cpu: 35 + 22 * Math.sin(index / 4) + (index % 5) * 2,
+        memory: 44 + 8 * Math.sin(index / 9) + index * 0.2,
+        disk: 0,
+        rx_bps: 0,
+        tx_bps: 0,
+    }));
+
+let pollCount = 0;
+
+export function liveWorkloads(): Workload[] {
+    pollCount += 1;
+    return sampleWorkloads.map((entry) =>
+        entry.status === "running"
+            ? { ...entry, cpu_usage_percent: 35 + 20 * Math.sin(pollCount), memory_usage_bytes: 120_000_000 + pollCount * 2_000_000, stats_updated_at: new Date().toISOString() }
+            : entry,
+    );
 }
