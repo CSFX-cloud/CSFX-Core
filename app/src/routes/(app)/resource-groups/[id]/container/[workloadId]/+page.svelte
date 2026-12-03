@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
-    import { Layers, Package, Play, RefreshCw, Server, Square, Trash2 } from "@lucide/svelte";
+    import { Play, RefreshCw, Square, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
     import { auth } from "$lib/auth/store.svelte";
@@ -16,7 +16,8 @@
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import WorkloadHero, { type MetaItem } from "$lib/components/workload/workload-hero.svelte";
-    import WorkloadTabs from "$lib/components/workload/workload-tabs.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
+    import { formatUtc } from "$lib/utils/format";
     import { storageRows } from "$lib/utils/storage";
     import { knownWorkloadIcon } from "$lib/utils/image-icon";
 
@@ -56,9 +57,10 @@
     const storage = $derived(container ? storageRows([container], rg.volumes) : []);
     const available = $derived(rg.volumes.filter((volume) => !volume.attached_to_workload && volume.status === "available"));
     const meta = $derived<MetaItem[]>([
-        { icon: Package, text: container?.image ?? "" },
-        { icon: Layers, text: rg.group?.name ?? "Resource group", href: `/resource-groups/${rg.rgId}` },
-        ...(nodeName ? [{ icon: Server, text: nodeName }] : []),
+        { label: "Image", text: container?.image ?? "" },
+        { label: "Group", text: rg.group?.name ?? "Resource group", href: `/resource-groups/${rg.rgId}` },
+        ...(nodeName ? [{ label: "Node", text: nodeName }] : []),
+        ...(container ? [{ label: "Created", text: `${formatUtc(container.created_at)} UTC` }] : []),
     ]);
 
     async function runAction(action: (id: string) => Promise<unknown>, failure: string) {
@@ -106,9 +108,9 @@
     {:else if !container}
         <p class="cx-hint cx-hint--error">Container not found.</p>
     {:else}
-        <WorkloadHero label="Container {name}" title={name} status={container.status} {meta}>
+        <WorkloadHero kind="Container" title={name} id={container.id} status={container.status} {meta}>
             {#snippet lead()}
-                <ServiceIcon name="docker-containers" size="xl" brand={knownWorkloadIcon(container.image, container.runtime_class)} />
+                <ServiceIcon name="docker-containers" plain brand={knownWorkloadIcon(container.image, container.runtime_class)} />
             {/snippet}
             {#snippet actions()}
                 {#if stopped}
@@ -127,12 +129,11 @@
                     <Trash2 class="cx-i" aria-hidden="true" />
                 </button>
             {/snippet}
+            <PageTabs {tabs} active={tab} label="Container sections" onselect={(id) => (tab = id)} />
         </WorkloadHero>
 
         {#if actionError}<p class="cx-hint cx-hint--error">{actionError}</p>{/if}
         {#if container?.rollout_error}<p class="cx-hint cx-hint--error">{container.rollout_error}</p>{/if}
-
-        <WorkloadTabs {tabs} active={tab} label="Container sections" onselect={(id) => (tab = id)} />
 
         {#if tab === "logs"}
             <ContainerLogsTab workloadId={container.id} running={!stopped} />

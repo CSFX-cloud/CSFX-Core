@@ -57,41 +57,42 @@
     }
 </script>
 
-<section class="cx-panel st-panel" aria-labelledby="ct-set">
-    <div><h3 id="ct-set">Configuration</h3><p>Changes apply on the next redeploy.</p></div>
+<section class="cx-section" aria-labelledby="ct-set">
+    <div class="cx-section__head"><div><h2 id="ct-set">Configuration</h2><p>Changes apply on the next redeploy.</p></div></div>
     <form
-        class="rd-form"
+        class="cx-form"
         onsubmit={(event) => {
             event.preventDefault();
             redeploy();
         }}
     >
-        <div class="cx-field">
-            <label class="cx-label" for="s-image">Image</label>
-            <input class="cx-input cx-mono" id="s-image" placeholder="nginx:latest" autocomplete="off" bind:value={image} />
+        <div class="cx-form__row">
+            <div><label for="s-image">Image</label><p>Registry reference the container is created from.</p></div>
+            <div class="cx-form__fields">
+                <input class="cx-control cx-mono" id="s-image" placeholder="nginx:latest" autocomplete="off" bind:value={image} />
+            </div>
         </div>
-        <div class="cx-field">
-            <label class="cx-label" for="s-env">Environment variables</label>
-            <textarea class="rd-textarea" id="s-env" placeholder="KEY=value or KEY=vault://<vault-id>/<secret-name>" aria-describedby="s-env-hint" bind:value={envText}></textarea>
-            <p class="cx-hint" id="s-env-hint">One KEY=value per line. Reference a vault secret as KEY=vault://&lt;vault-id&gt;/&lt;secret-name&gt;; it is resolved at start. Plain values are shown masked as ********, keep them to leave a value unchanged.</p>
+        <div class="cx-form__row">
+            <div><label for="s-env">Environment variables</label><p>One KEY=value per line. Plain values are shown masked, keep them to leave a value unchanged.</p></div>
+            <div class="cx-form__fields">
+                <textarea class="cx-control" id="s-env" placeholder="KEY=value or KEY=vault://<vault-id>/<secret-name>" aria-describedby="s-env-hint" bind:value={envText}></textarea>
+                <p id="s-env-hint">Reference a vault secret as KEY=vault://&lt;vault-id&gt;/&lt;secret-name&gt;; it is resolved at start.</p>
+            </div>
         </div>
-        <div class="rd-row2">
-            <div class="cx-field">
-                <label class="cx-label" for="s-restart-policy">Restart policy</label>
-                <select class="cx-input" id="s-restart-policy" bind:value={restartPolicy}>
+        <div class="cx-form__row">
+            <div><label for="s-restart-policy">Restart</label><p>What happens when the container exits.</p></div>
+            <div class="cx-form__fields">
+                <select class="cx-control" id="s-restart-policy" aria-label="Restart policy" bind:value={restartPolicy}>
                     <option value="always">Always</option>
                     <option value="on-failure">On failure</option>
                     <option value="never">Never</option>
                 </select>
-            </div>
-            <div class="cx-field">
-                <label class="cx-label" for="s-max-restarts">Max restarts</label>
-                <input class="cx-input" id="s-max-restarts" type="number" min="0" placeholder="Unlimited" bind:value={maxRestarts} />
+                <input class="cx-control" id="s-max-restarts" type="number" min="0" placeholder="Max restarts, unlimited" aria-label="Max restarts" bind:value={maxRestarts} />
             </div>
         </div>
-        {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-        <div class="rd-form-foot">
-            <p>Redeploying recreates the container with this configuration and pulls the image again if it changed.</p>
+        {#if error}<p class="cx-hint cx-hint--error" style="padding: 0 16px">{error}</p>{/if}
+        <div class="cx-form__foot">
+            <p>Redeploying recreates the container and pulls the image again if it changed.</p>
             <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={saving} aria-busy={saving}>
                 <RefreshCw class="cx-i" aria-hidden="true" />
                 {saving ? "Redeploying" : "Redeploy"}

@@ -1,6 +1,6 @@
 import type { Bucket, Volume, Workload } from "$lib/api/resource-groups";
 import type { SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
-import { formatCapacity, formatPercent } from "$lib/utils/format";
+import { formatBytes, formatCapacity, formatPercent } from "$lib/utils/format";
 import { statusTone } from "$lib/utils/tone";
 
 const MILLICORES_PER_CORE = 1000;
@@ -46,14 +46,33 @@ export function attentionItem(statuses: string[]): SummaryItem {
     return { label: "Needs attention", value: failed + pending, detail: `· ${failed} failed, ${pending} pending` };
 }
 
+function computeItem(workloads: Workload[]): SummaryItem {
+    const usage = cpuUsageShare(workloads);
+    return { label: "Compute", value: sum(workloads, (workload) => workload.cpu_millicores) / MILLICORES_PER_CORE, detail: `vCPU${usage === null ? "" : ` · ${formatPercent(usage * PERCENT)} in use`}`, usage };
+}
+
+function memoryItem(workloads: Workload[]): SummaryItem {
+    const usage = memoryUsageShare(workloads);
+    const used = sum(workloads, (workload) => workload.memory_usage_bytes ?? 0);
+    return { label: "Memory", value: formatCapacity(sum(workloads, (workload) => workload.memory_bytes)), detail: usage === null ? "allocated" : `· ${formatCapacity(used)} in use`, usage };
+}
+
 export function inventoryUsageItems({ workloads, volumes, buckets }: ResourceInventory): SummaryItem[] {
-    const cpuUsage = cpuUsageShare(workloads);
-    const memoryUsage = memoryUsageShare(workloads);
-    const memoryUsed = sum(workloads, (workload) => workload.memory_usage_bytes ?? 0);
     return [
         attentionItem(inventoryStatuses({ workloads, volumes, buckets })),
-        { label: "Compute", value: sum(workloads, (workload) => workload.cpu_millicores) / MILLICORES_PER_CORE, detail: `vCPU${cpuUsage === null ? "" : ` · ${formatPercent(cpuUsage * PERCENT)} in use`}`, usage: cpuUsage },
-        { label: "Memory", value: formatCapacity(sum(workloads, (workload) => workload.memory_bytes)), detail: memoryUsage === null ? "allocated" : `· ${formatCapacity(memoryUsed)} in use`, usage: memoryUsage },
+        computeItem(workloads),
+        memoryItem(workloads),
         { label: "Storage", value: formatCapacity(sum(volumes, (volume) => volume.size_gb) * BYTES_PER_GB), detail: `· ${volumes.length} block, ${buckets.length} object`, usage: storageUsageShare(workloads) },
+    ];
+}
+
+export function workloadUsageItems(workload: Workload): SummaryItem[] {
+    const storageUsage = storageUsageShare([workload]);
+    return [
+        computeItem([workload]),
+        memoryItem([workload]),
+        { label: "Disk", value: formatCapacity(workload.disk_bytes), detail: storageUsage === null ? "allocated" : `· ${formatPercent(storageUsage * PERCENT)} in use`, usage: storageUsage },
+        { label: "Network", value: formatBytes(workload.network_rx_bytes), detail: `in · ${formatBytes(workload.network_tx_bytes)} out` },
+        { label: "Restarts", value: workload.restart_count, detail: workload.max_restarts == null ? `· ${workload.restart_policy}` : `· of ${workload.max_restarts} allowed` },
     ];
 }

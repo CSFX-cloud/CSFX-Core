@@ -3,7 +3,7 @@
     import type { Volume, Workload } from "$lib/api/resource-groups";
     import { formatBytes } from "$lib/utils/format";
     import { usageSegments, usedPercent, type StorageRow } from "$lib/utils/storage";
-    import { badgeClass, statusLabel } from "$lib/utils/tone";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import AttachVolumeDialog from "./attach-volume-dialog.svelte";
     import ResizeVolumeDialog from "./resize-volume-dialog.svelte";
 
@@ -36,9 +36,9 @@
     }
 </script>
 
-<section class="cx-panel" aria-labelledby="su-title">
-    <div class="cx-panel__head">
-        <div><h2 class="cx-panel__title" id="su-title">Storage</h2><p class="cx-panel__sub">Volumes used by {title}</p></div>
+<section class="cx-section" aria-labelledby="su-title">
+    <div class="cx-section__head">
+        <div><h2 id="su-title">Volumes</h2><p>Volumes used by {title}</p></div>
         <div class="su-actions">
             {#if rows.length}
                 <span class="cx-num">{measured.length ? `${formatBytes(used)} of ${formatBytes(total)} used` : `${formatBytes(total)} provisioned`}</span>
@@ -51,10 +51,10 @@
         </div>
     </div>
     {#if rows.length === 0}
-        <p class="cx-hint">No volumes attached.</p>
+        <p class="cx-hint cx-surface" style="text-align: center">No volumes attached.</p>
     {:else}
-        <div class="db-scroll">
-            <table class="cx-table">
+        <div class="cx-table-frame">
+            <table class="cx-table cx-data-table">
                 <thead><tr><th>Volume</th><th>Mount</th><th>Used</th><th>Status</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                 <tbody>
                     {#each rows as row (`${row.volume.id}:${row.mountPath}`)}
@@ -63,21 +63,23 @@
                         <tr>
                             <td><b>{row.volume.name}</b> <span class="cx-soft">&middot; {row.volume.pool}</span></td>
                             <td class="cx-num">{row.mountPath}</td>
-                            <td class="su-used">
+                            <td>
                                 {#if percent === null}
                                     <span class="cx-soft">&mdash; of {formatBytes(row.totalBytes)}</span>
                                 {:else}
-                                    <div class="su-bar" role="img" aria-label="{percent.toFixed(0)}% of {row.volume.name} used">
-                                        {#each parts as part (part.name)}
-                                            <span style="width: {width(part.bytes, row)}; background: {part.color}" title="{part.name} · {formatBytes(part.bytes)}"></span>
-                                        {/each}
+                                    <div class="su-used">
+                                        <div class="su-bar" role="img" aria-label="{percent.toFixed(0)}% of {row.volume.name} used">
+                                            {#each parts as part (part.name)}
+                                                <span data-tip="{part.name} · {formatBytes(part.bytes)}" style="width: {width(part.bytes, row)}; background: {part.color}"></span>
+                                            {/each}
+                                        </div>
+                                        <span class="cx-soft">{formatBytes(row.usedBytes)} of {formatBytes(row.totalBytes)} &middot; {formatBytes(row.totalBytes - (row.usedBytes ?? 0))} free</span>
                                     </div>
-                                    <span class="cx-soft">{formatBytes(row.usedBytes)} of {formatBytes(row.totalBytes)} &middot; {formatBytes(row.totalBytes - (row.usedBytes ?? 0))} free</span>
                                 {/if}
                             </td>
-                            <td><span class={badgeClass(row.volume.status)}>{statusLabel(row.volume.status)}</span></td>
+                            <td><StatusIndicator status={row.volume.status} /></td>
                             <td>
-                                <button class="cx-icon-btn cx-icon-btn--sm" type="button" aria-label="Grow {row.volume.name}" title="Grow volume" onclick={() => resizeDialog?.open(row.volume)}>
+                                <button class="cx-icon-btn cx-icon-btn--sm" type="button" aria-label="Grow {row.volume.name}" title="Grow volume" onclick={() => resizeDialog?.open(row)}>
                                     <Maximize2 class="cx-i" aria-hidden="true" />
                                 </button>
                             </td>
@@ -102,17 +104,39 @@
     }
     .su-used {
         display: grid;
-        gap: var(--space-2);
-        min-width: 220px;
+        gap: 6px;
+        min-width: 240px;
+        padding-block: 12px;
     }
     .su-bar {
         display: flex;
         height: 8px;
         border-radius: var(--radius-pill);
-        overflow: hidden;
         background: var(--bg-300);
     }
     .su-bar span {
+        position: relative;
         border-right: 1px solid var(--bg-100);
+    }
+    .su-bar span:first-child {
+        border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+    }
+    .su-bar span:hover {
+        filter: brightness(1.2);
+    }
+    .su-bar span:hover::after {
+        content: attr(data-tip);
+        position: absolute;
+        bottom: calc(100% + 8px);
+        left: 0;
+        z-index: 5;
+        padding: 4px 8px;
+        border: 1px solid var(--border-200);
+        border-radius: 6px;
+        background: var(--bg-100);
+        font: 400 12px/16px var(--font-sans);
+        color: var(--ink);
+        white-space: nowrap;
+        pointer-events: none;
     }
 </style>
