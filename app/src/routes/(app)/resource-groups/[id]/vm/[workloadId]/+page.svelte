@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
-    import { Globe, HardDrive, Layers, Monitor, Play, RefreshCw, Square, Trash2 } from "@lucide/svelte";
+    import { Play, RefreshCw, Square, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
     import { auth } from "$lib/auth/store.svelte";
@@ -8,13 +8,13 @@
     import { getNode } from "$lib/api/nodes";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
+    import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import VmConsolePanel from "$lib/components/vm/vm-console-panel.svelte";
-    import VmConsolePreview from "$lib/components/vm/vm-console-preview.svelte";
     import VmDetailsTab from "$lib/components/vm/vm-details-tab.svelte";
         import VmSettingsTab from "$lib/components/vm/vm-settings-tab.svelte";
     import VmSummaryTab from "$lib/components/vm/vm-summary-tab.svelte";
     import WorkloadHero, { type MetaItem } from "$lib/components/workload/workload-hero.svelte";
-    import WorkloadTabs from "$lib/components/workload/workload-tabs.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { formatCapacity } from "$lib/utils/format";
 
     type Tab = "summary" | "console" | "settings" | "details";
@@ -48,10 +48,10 @@
     const meta = $derived<MetaItem[]>(
         workload
             ? [
-                  { icon: Globe, text: nodeIp ?? "no node" },
-                  { icon: Monitor, text: `${workload.cpu_millicores / MILLICORES_PER_CORE} vCPU · ${formatCapacity(workload.memory_bytes)}` },
-                  { icon: HardDrive, text: formatCapacity(workload.disk_bytes) },
-                  { icon: Layers, text: rg.group?.name ?? "Resource group", href: `/resource-groups/${rg.rgId}` },
+                  { label: "Node IP", text: nodeIp ?? "no node" },
+                  { label: "Compute", text: `${workload.cpu_millicores / MILLICORES_PER_CORE} vCPU · ${formatCapacity(workload.memory_bytes)}` },
+                  { label: "Disk", text: formatCapacity(workload.disk_bytes) },
+                  { label: "Group", text: rg.group?.name ?? "Resource group", href: `/resource-groups/${rg.rgId}` },
               ]
             : [],
     );
@@ -101,9 +101,9 @@
     {:else if !workload}
         <p class="cx-hint cx-hint--error">VM not found.</p>
     {:else}
-        <WorkloadHero label="Virtual machine {name}" title={name} status={workload.status} {meta}>
+        <WorkloadHero kind="Virtual machine" title={name} id={workload.id} status={workload.status} {meta}>
             {#snippet lead()}
-                <VmConsolePreview {workload} onOpen={() => (tab = "console")} />
+                <ServiceIcon name="virtual-machines" plain />
             {/snippet}
             {#snippet actions()}
                 {#if stopped}
@@ -122,11 +122,10 @@
                     <Trash2 class="cx-i" aria-hidden="true" />
                 </button>
             {/snippet}
+            <PageTabs tabs={TABS} active={tab} label="VM sections" onselect={(id) => (tab = id)} />
         </WorkloadHero>
 
         {#if actionError}<p class="cx-hint cx-hint--error">{actionError}</p>{/if}
-
-        <WorkloadTabs tabs={TABS} active={tab} label="VM sections" onselect={(id) => (tab = id)} />
 
         {#if tab === "summary"}
             <VmSummaryTab {workload} {nodeIp} />

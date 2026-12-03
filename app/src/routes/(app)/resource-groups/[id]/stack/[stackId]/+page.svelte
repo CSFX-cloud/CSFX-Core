@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { Layers, Package, RefreshCw, Square, Trash2 } from "@lucide/svelte";
+    import { RefreshCw, Square, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
     import { auth } from "$lib/auth/store.svelte";
@@ -12,7 +12,7 @@
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import WorkloadHero, { type MetaItem } from "$lib/components/workload/workload-hero.svelte";
-    import WorkloadTabs from "$lib/components/workload/workload-tabs.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { knownWorkloadIcon } from "$lib/utils/image-icon";
     import { storageRows } from "$lib/utils/storage";
     import { stackStatus } from "$lib/utils/resource-items";
@@ -42,8 +42,8 @@
     const running = $derived(children.filter((child) => child.status === "running").length);
     const name = $derived(stack?.name ?? "Stack");
     const meta = $derived<MetaItem[]>([
-        { icon: Package, text: `${children.length} services` },
-        { icon: Layers, text: rg.group?.name ?? "Resource group", href: base },
+        { label: "Services", text: String(children.length) },
+        { label: "Group", text: rg.group?.name ?? "Resource group", href: base },
     ]);
 
     async function runAction(action: (id: string) => Promise<unknown>, failure: string) {
@@ -91,14 +91,14 @@
         <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
     {:else}
         <WorkloadHero
-            label="Compose stack {name}"
+            kind="Compose stack"
             title={name}
             status={children.length ? stackStatus(children) : "pending"}
             statusText={children.length ? `${running}/${children.length} running` : undefined}
             {meta}
         >
             {#snippet lead()}
-                <ServiceIcon name="docker-compose" size="xl" />
+                <ServiceIcon name="docker-compose" plain />
             {/snippet}
             {#snippet actions()}
                 <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionBusy} onclick={() => runAction(stopStack, "Failed to stop stack")}>
@@ -111,11 +111,10 @@
                     <Trash2 class="cx-i" aria-hidden="true" />
                 </button>
             {/snippet}
+            <PageTabs tabs={TABS} active={tab} label="Stack sections" onselect={(id) => (tab = id)} />
         </WorkloadHero>
 
         {#if actionError}<p class="cx-hint cx-hint--error">{actionError}</p>{/if}
-
-        <WorkloadTabs tabs={TABS} active={tab} label="Stack sections" onselect={(id) => (tab = id)} />
 
         {#if tab === "logs"}
             {#key children.length}

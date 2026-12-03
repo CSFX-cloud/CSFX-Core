@@ -1,47 +1,40 @@
 <script lang="ts">
-    import type { Component, Snippet } from "svelte";
-    import type { Server } from "@lucide/svelte";
-    import { badgeClass, statusLabel } from "$lib/utils/tone";
+    import type { Snippet } from "svelte";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import { statusLabel } from "$lib/utils/tone";
 
     export interface MetaItem {
-        icon: typeof Server | Component;
+        label: string;
         text: string;
         href?: string;
     }
 
     type Props = {
+        kind: string;
         title: string;
         status: string;
         statusText?: string;
+        id?: string;
         meta: MetaItem[];
-        label: string;
         lead: Snippet;
         actions: Snippet;
+        children?: Snippet;
     };
 
-    let { title, status, statusText, meta, label, lead, actions }: Props = $props();
+    let { kind, title, status: state, statusText, id, meta: items, lead, actions, children }: Props = $props();
 </script>
 
-<section class="cx-stage" aria-label={label}>
-    <div class="cx-stage__canvas"></div>
-    <div class="rd-head">
-        <div class="rd-id">
-            {@render lead()}
-            <div style="min-width: 0">
-                <div class="rd-title">
-                    <h1>{title}</h1>
-                    <span class={badgeClass(status)}>{statusText ?? statusLabel(status)}</span>
-                </div>
-                <div class="rd-meta">
-                    {#each meta as item (item.text)}
-                        <span>
-                            <item.icon class="cx-i" aria-hidden="true" />
-                            {#if item.href}<a href={item.href}>{item.text}</a>{:else}{item.text}{/if}
-                        </span>
-                    {/each}
-                </div>
-            </div>
-        </div>
-        <div class="db-actions">{@render actions()}</div>
-    </div>
-</section>
+<PageHeader {kind} {title} icon={lead} {actions}>
+    {#snippet status()}
+        <StatusIndicator status={state} label={statusText ?? statusLabel(state)} />
+    {/snippet}
+    {#snippet meta()}
+        {#if id}<CopyableId {id} />{/if}
+        {#each items as item (item.label)}
+            <span>{item.label} <b>{#if item.href}<a href={item.href}>{item.text}</a>{:else}{item.text}{/if}</b></span>
+        {/each}
+    {/snippet}
+    {@render children?.()}
+</PageHeader>

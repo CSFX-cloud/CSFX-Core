@@ -30,3 +30,9 @@
 		<PageTabs tabs={tabs.map(({ href, label }) => ({ href, label }))} pathname="{BASE}/activity" />
 	</div>
 </Story>
+
+<Story asChild name="Buttons">
+	<div class="cx-root" style="padding: 24px">
+		<PageTabs tabs={[{ id: "logs", label: "Logs" }, { id: "shell", label: "Shell" }, { id: "settings", label: "Settings" }]} active="shell" onselect={() => {}} />
+	</div>
+</Story>
