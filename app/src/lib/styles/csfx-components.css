@@ -5,8 +5,8 @@
 .cx-root .cx-page-header__kind{margin:0;font-size:12px;line-height:16px;color:var(--ink-muted)}
 .cx-root .cx-page-header__title-row{display:flex;align-items:center;gap:12px}
 .cx-root .cx-page-header__title h1{margin:0;font:600 24px/30px var(--font-sans);letter-spacing:-0.01em;color:var(--ink)}
-.cx-root .cx-page-header .cx-btn,.cx-root .cx-empty .cx-btn,.cx-root .cx-error .cx-btn,.cx-root .cx-section__head .cx-btn,.cx-root .cx-form__foot .cx-btn,.cx-root .md-drawer .cx-btn{height:32px;padding:0 12px;gap:6px;border-radius:6px;font-size:13px;font-weight:500}
-.cx-root .cx-page-header .cx-btn svg.cx-i,.cx-root .cx-empty .cx-btn svg.cx-i,.cx-root .cx-error .cx-btn svg.cx-i,.cx-root .cx-section__head .cx-btn svg.cx-i,.cx-root .cx-form__foot .cx-btn svg.cx-i,.cx-root .md-drawer .cx-btn svg.cx-i{width:14px;height:14px}
+.cx-root .cx-page-header .cx-btn,.cx-root .cx-empty .cx-btn,.cx-root .cx-error .cx-btn,.cx-root .cx-section__head .cx-btn,.cx-root .cx-form__foot .cx-btn,.cx-root .md-drawer .cx-btn,.cx-root .cx-surface .cx-btn{height:32px;padding:0 12px;gap:6px;border-radius:6px;font-size:13px;font-weight:500}
+.cx-root .cx-page-header .cx-btn svg.cx-i,.cx-root .cx-empty .cx-btn svg.cx-i,.cx-root .cx-error .cx-btn svg.cx-i,.cx-root .cx-section__head .cx-btn svg.cx-i,.cx-root .cx-form__foot .cx-btn svg.cx-i,.cx-root .md-drawer .cx-btn svg.cx-i,.cx-root .cx-surface .cx-btn svg.cx-i{width:14px;height:14px}
 .cx-root .cx-page-header .cx-icon-btn{width:32px;height:32px;border-radius:6px}
 .cx-root .cx-page-header .cx-icon-btn svg.cx-i{width:14px;height:14px}
 .cx-root .cx-page-header__meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;padding-left:42px;font-size:13px;line-height:18px;color:var(--ink-muted)}
@@ -146,3 +146,15 @@
 .cx-root .cx-error__text{flex:1;min-width:0}
 .cx-root .cx-error b{display:block;font:500 13px/18px var(--font-sans);color:var(--ink)}
 .cx-root .cx-error p{margin:0;font-size:13px;line-height:18px;color:var(--ink-soft)}
+.cx-root .cx-choice-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.cx-root .cx-choice{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid var(--border-100);border-radius:8px;background:var(--bg-100);color:inherit;text-decoration:none;transition:background-color .16s ease,border-color .16s ease}
+.cx-root .cx-choice:hover{border-color:var(--border-200);background:var(--bg-200)}
+.cx-root .cx-choice:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.cx-root .cx-choice h3{margin:0;font:500 14px/20px var(--font-sans);color:var(--ink)}
+.cx-root .cx-choice p{margin:2px 0 0;font-size:13px;line-height:18px;color:var(--ink-muted)}
+.cx-root .cx-surface .cx-input{height:32px;padding:0 10px;border:1px solid var(--border-200);border-radius:6px;background:var(--bg-100);font-size:13px}
+.cx-root .cx-surface .cx-input:hover{border-color:var(--ink-muted)}
+.cx-root .cx-surface .cx-input:focus{border-color:var(--ink)}
+.cx-root .cx-surface .rd-textarea{padding:10px;border:1px solid var(--border-200);border-radius:6px;background:var(--bg-100);font:400 12px/20px var(--font-mono)}
+.cx-root .cx-surface .rd-textarea:hover{border-color:var(--ink-muted)}
+.cx-root .cx-surface .rd-textarea:focus{border-color:var(--ink)}

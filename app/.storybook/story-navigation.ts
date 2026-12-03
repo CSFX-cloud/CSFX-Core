@@ -2,6 +2,8 @@ import { addons } from 'storybook/preview-api';
 import { SELECT_STORY } from 'storybook/internal/core-events';
 
 const ROUTES: [RegExp, string][] = [
+  [/^\/resource-groups\/[^/]+\/add\/?$/, 'pages-resources-add-resource--overview'],
+  [/^\/resource-groups\/[^/]+\/add\/container\/?$/, 'pages-resources-add-container--default'],
   [/^\/containers\/?$/, 'pages-resources-containers--overview'],
   [/^\/virtual-machines\/?$/, 'pages-resources-virtual-machines--overview'],
   [/^\/web-apps\/?$/, 'pages-resources-web-apps--overview'],
