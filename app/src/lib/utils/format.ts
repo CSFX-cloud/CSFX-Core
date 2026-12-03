@@ -1,4 +1,4 @@
-const BYTES_PER_GB = 1_073_741_824;
+export const BYTES_PER_GB = 1_073_741_824;
 const GB_PER_TB = 1024;
 
 export function formatCapacity(bytes: number | null | undefined): string {
