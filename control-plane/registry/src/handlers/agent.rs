@@ -11,6 +11,7 @@ use entity::agent_metrics;
 use sea_orm::{ActiveModelTrait, Set};
 use shared::internal_auth::SignedRequest;
 use shared::ttl_cache::TtlCache;
+use shared::worker_fleet;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -428,9 +429,9 @@ async fn report_release(client: &mut etcd_client::Client, agent_id: Uuid, releas
     let seen = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    let value = worker_rollout::fleet_value(seen, release_version);
+    let value = worker_fleet::fleet_value(seen, release_version);
     if let Err(error) = client
-        .put(worker_rollout::fleet_key(agent_id), value, None)
+        .put(worker_fleet::fleet_key(agent_id), value, None)
         .await
     {
         tracing::warn!(error = %error, agent_id = %agent_id, "failed to report worker release");
@@ -438,7 +439,7 @@ async fn report_release(client: &mut etcd_client::Client, agent_id: Uuid, releas
 }
 
 async fn rollout_admits(client: &mut etcd_client::Client, agent_id: Uuid) -> bool {
-    let response = match client.get(worker_rollout::HOSTS_KEY, None).await {
+    let response = match client.get(worker_fleet::ROLLOUT_HOSTS_KEY, None).await {
         Ok(response) => response,
         Err(error) => {
             tracing::warn!(error = %error, "failed to read rollout host list, withholding release");

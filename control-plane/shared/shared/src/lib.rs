@@ -22,6 +22,7 @@ pub mod ttl_cache;
 pub mod validate;
 pub mod vm;
 pub mod volumes;
+pub mod worker_fleet;
 pub mod workload_status;
 
 pub use db::establish_connection;
