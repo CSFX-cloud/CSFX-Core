@@ -1,4 +1,5 @@
 import { GROUP_ID, NODE_ID, sampleBuckets, sampleGroups, sampleVolumes, sampleWorkloads } from "./resource-group-fixtures";
+import { clusterRoutes, sampleNodes } from "./cluster-fixtures";
 import { workloadStreamRoutes } from "./workload-streams";
 
 const API_PREFIX = "/api";
@@ -18,10 +19,9 @@ export const storyApiRoutes: Record<string, unknown> = {
     "/workloads": sampleWorkloads,
     "/volumes": sampleVolumes,
     "/buckets": sampleBuckets,
-    "/events": [],
-    "/agents": [{ id: NODE_ID, name: "node-01" }],
-    [`/agents/${NODE_ID}`]: { id: NODE_ID, name: "node-01", ip_address: "203.0.113.10" },
+    [`/agents/${NODE_ID}`]: sampleNodes[0],
     [`/resource-groups/${GROUP_ID}`]: sampleGroups[0],
+    ...clusterRoutes,
     ...workloadStreamRoutes(sampleWorkloads),
 };
 

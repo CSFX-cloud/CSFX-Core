@@ -1,5 +1,6 @@
 <script lang="ts">
     import { untrack } from "svelte";
+    import { goto } from "$app/navigation";
     import { auth } from "$lib/auth/store.svelte";
     import {
         getClusterStats,
@@ -21,18 +22,23 @@
         type Workload,
     } from "$lib/api/resource-groups";
     import { clusterUptimePercent, toUsageSample } from "$lib/utils/cluster-metrics";
-    import { countServices } from "$lib/utils/dashboard";
-    import { Plus } from "@lucide/svelte";
+    import { alertTitle, countServices } from "$lib/utils/dashboard";
+    import { formatUtcTime } from "$lib/utils/format";
+    import { LayoutDashboard, Plus } from "@lucide/svelte";
     import AlertsPanel from "$lib/components/dashboard/alerts-panel.svelte";
     import ServersPanel from "$lib/components/dashboard/servers-panel.svelte";
     import ServicesPanel from "$lib/components/dashboard/services-panel.svelte";
-    import StatCard from "$lib/components/dashboard/stat-card.svelte";
     import UsagePanel from "$lib/components/dashboard/usage-panel.svelte";
+    import ErrorState from "$lib/components/design-system/error-state.svelte";
+    import HealthPill from "$lib/components/design-system/health-pill.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
+    import SummaryStrip, { type SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
 
     const LIVE_INTERVAL_MS = 5000;
     const SERVICES_INTERVAL_MS = 10000;
     const UPTIME_INTERVAL_MS = 60000;
     const USAGE_INTERVAL_MS = 30000;
+    const ICON_SIZE = 24;
 
     let stats = $state<ClusterStats | null>(null);
     let usageHistory = $state<UsageHistoryPoint[]>([]);
@@ -45,6 +51,7 @@
     let events = $state<AlertEvent[]>([]);
     let loading = $state(true);
     let failures = $state<Record<string, string>>({});
+    let updatedAt = $state(new Date());
 
     const error = $derived(Object.values(failures)[0] ?? null);
     const latestUsage = $derived(stats ? toUsageSample(stats) : null);
@@ -53,6 +60,14 @@
     const nodesOnline = $derived(stats?.online_count ?? nodes.filter((node) => node.status.toLowerCase() === "online").length);
     const openEvents = $derived(events.filter((event) => event.status === "open"));
     const hasCritical = $derived(openEvents.some((event) => event.severity === "critical"));
+    const attention = $derived(openEvents.map((event) => ({ name: alertTitle(event), tone: event.severity === "critical" ? ("danger" as const) : ("warning" as const) })));
+    const pending = (value: string) => (loading ? "—" : value);
+    const summary = $derived<SummaryItem[]>([
+        { label: "Servers", value: pending(String(nodesOnline)), detail: `of ${nodeTotal} online`, usage: nodeTotal > 0 ? nodesOnline / nodeTotal : null },
+        { label: "Uptime", value: uptimePercent !== null ? `${uptimePercent.toFixed(1)}%` : "—", detail: "last 7 days" },
+        { label: "Services", value: pending(String(serviceCounts.total)), detail: "VMs, containers, volumes, buckets" },
+        { label: "Open alerts", value: pending(String(openEvents.length)), detail: hasCritical ? "· critical" : openEvents.length > 0 ? "· warning" : "· all clear" },
+    ]);
 
     async function guarded(source: string, task: () => Promise<unknown>) {
         try {
@@ -63,7 +78,11 @@
         }
     }
 
-    const refreshLive = () => guarded("stats", async () => (stats = await getClusterStats()));
+    const refreshLive = () =>
+        guarded("stats", async () => {
+            stats = await getClusterStats();
+            updatedAt = new Date();
+        });
     const refreshNodes = () => guarded("nodes", async () => (nodes = await listNodes()));
     const refreshEvents = () => guarded("events", async () => (events = await listEvents()));
 
@@ -114,49 +133,25 @@
 </script>
 
 <div class="db-content">
-    <section class="cx-stage db-hero" aria-label="Welcome">
-        <div class="cx-stage__canvas"></div>
-        <div class="db-hero__in">
-            <h1>Welcome back{#if auth.user}, {auth.user.username}{/if}.<br /><span style="color: var(--ink-muted)">Your cluster at a glance.</span></h1>
-            <div class="db-hero__actions">
-                <a class="cx-btn cx-btn--primary" href="/resource-groups">
-                    <Plus class="cx-i" aria-hidden="true" />
-                    Create
-                </a>
-            </div>
-        </div>
-    </section>
+    <PageHeader kind="Home" title="Overview" description={`Welcome back${auth.user ? `, ${auth.user.username}` : ""}. Your cluster at a glance.`}>
+        {#snippet icon()}<LayoutDashboard size={ICON_SIZE} strokeWidth={1.5} />{/snippet}
+        {#snippet actions()}
+            <a class="cx-btn cx-btn--primary cx-btn--sm" href="/resource-groups">
+                <Plus class="cx-i" aria-hidden="true" />
+                Create
+            </a>
+        {/snippet}
+        {#snippet meta()}
+            {#if !loading}
+                <HealthPill items={attention} onclick={() => goto("/notifications")} />
+                <span>Updated <b>{formatUtcTime(updatedAt)}</b> UTC</span>
+            {/if}
+        {/snippet}
+    </PageHeader>
 
-    {#if error}
-        <p class="cx-hint cx-hint--error">{error}</p>
-    {/if}
+    {#if error}<ErrorState message={error} onretry={refreshLive} />{/if}
 
-    <section class="db-stats" aria-label="Key figures">
-        <StatCard label="Servers online" value={loading ? "-" : String(nodesOnline)} total={loading ? undefined : String(nodeTotal)}>
-            {#snippet foot()}
-                {#if nodeTotal - nodesOnline > 0}
-                    <span class="cx-badge cx-badge--danger">{nodeTotal - nodesOnline} offline</span>
-                {/if}
-            {/snippet}
-        </StatCard>
-        <StatCard label="Uptime · 7d" value={uptimePercent !== null ? `${uptimePercent.toFixed(1)}%` : "-"}>
-            {#snippet foot()}Across all servers{/snippet}
-        </StatCard>
-        <StatCard label="Services" value={loading ? "-" : String(serviceCounts.total)}>
-            {#snippet foot()}VMs, containers, volumes, buckets{/snippet}
-        </StatCard>
-        <StatCard label="Open alerts" value={loading ? "-" : String(openEvents.length)}>
-            {#snippet foot()}
-                {#if hasCritical}
-                    <span class="cx-badge cx-badge--danger">Critical</span>
-                {:else if openEvents.length > 0}
-                    <span class="cx-badge cx-badge--warning">Warning</span>
-                {:else}
-                    <span class="cx-badge cx-badge--success">All clear</span>
-                {/if}
-            {/snippet}
-        </StatCard>
-    </section>
+    <SummaryStrip items={summary} label="Key figures" />
 
     <div class="db-grid">
         <div class="db-col">
