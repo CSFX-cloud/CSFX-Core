@@ -3,6 +3,7 @@
 	import { mockApi } from "$lib/story-mocks/api-mock";
 	import { signedInPage } from "$lib/story-mocks/app-state";
 	import AppLayout from "../../../+layout.svelte";
+	import SettingsLayout from "../+layout.svelte";
 	import GeneralPage from "./+page.svelte";
 
 	const { Story } = defineMeta({
@@ -13,5 +14,5 @@
 </script>
 
 <Story name="Default">
-	<AppLayout><GeneralPage /></AppLayout>
+	<AppLayout><SettingsLayout><GeneralPage /></SettingsLayout></AppLayout>
 </Story>

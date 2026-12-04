@@ -207,9 +207,9 @@ export const usageHistory = (): UsageHistoryPoint[] =>
         bucket: new Date(NOW - (HISTORY_POINTS - index) * HISTORY_STEP_SECONDS * 1000).toISOString(),
         cpu: 35 + 22 * Math.sin(index / 4) + (index % 5) * 2,
         memory: 44 + 8 * Math.sin(index / 9) + index * 0.2,
-        disk: 0,
-        rx_bps: 0,
-        tx_bps: 0,
+        disk: 37 + index * 0.05,
+        rx_bps: 2_400_000 + 1_600_000 * Math.sin(index / 3) + (index % 7) * 180_000,
+        tx_bps: 900_000 + 600_000 * Math.cos(index / 5) + (index % 4) * 90_000,
     }));
 
 let pollCount = 0;

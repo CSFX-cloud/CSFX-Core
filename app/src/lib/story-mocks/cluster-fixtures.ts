@@ -79,6 +79,8 @@ const event = (overrides: Partial<AlertEvent>): AlertEvent => ({
 export const sampleEvents: AlertEvent[] = [
     event({}),
     event({ agent_id: sampleNodes[0].id, event_type: "high_memory", severity: "warning", created_at: isoAgo(2 * HOUR_MS), message: "Memory above 85 percent on node-01" }),
+    event({ agent_id: sampleNodes[0].id, event_type: "high_disk", severity: "critical", created_at: isoAgo(40 * 60_000), message: "SMART reports /dev/sda failing with 48 reallocated sectors" }),
+    event({ agent_id: sampleNodes[0].id, event_type: "high_cpu", severity: "warning", status: "resolved", resolved_at: isoAgo(20 * HOUR_MS), created_at: isoAgo(22 * HOUR_MS), message: "CPU above 90 percent for 10 minutes" }),
     event({ agent_id: sampleNodes[1].id, event_type: "node_online", severity: "info", status: "resolved", resolved_at: isoAgo(HOUR_MS), created_at: isoAgo(5 * HOUR_MS), message: "node-02 is back online" }),
 ];
 
@@ -87,5 +89,5 @@ export const clusterRoutes: Record<string, unknown> = {
     "/system/stats": sampleClusterStats,
     "/system/stats/history": sampleHealthHistory,
     "/system/stats/usage": usageHistory(),
-    "/events": sampleEvents,
+    "/events": (url: URL) => sampleEvents.filter((entry) => !url.searchParams.has("agent_id") || entry.agent_id === url.searchParams.get("agent_id")),
 };

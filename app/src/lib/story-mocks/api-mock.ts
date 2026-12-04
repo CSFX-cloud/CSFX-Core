@@ -1,27 +1,20 @@
-import { GROUP_ID, NODE_ID, sampleBuckets, sampleGroups, sampleVolumes, sampleWorkloads } from "./resource-group-fixtures";
-import { clusterRoutes, sampleNodes } from "./cluster-fixtures";
+import { GROUP_ID, sampleBuckets, sampleGroups, sampleVolumes, sampleWorkloads } from "./resource-group-fixtures";
+import { clusterRoutes } from "./cluster-fixtures";
+import { nodeDetailRoutes } from "./node-detail-fixtures";
+import { settingsRoutes } from "./settings-fixtures";
 import { workloadStreamRoutes } from "./workload-streams";
 
 const API_PREFIX = "/api";
-const CURRENT_VERSION = "0.42.0";
-const LATEST_VERSION = "0.43.0";
-
 export const storyApiRoutes: Record<string, unknown> = {
     "/resource-groups": sampleGroups,
     "/organization": { id: "org-1", name: "Acme" },
-    "/system/update/status": { current_version: CURRENT_VERSION, desired_version: null, build_status: null, last_result: null, paused: false },
-    "/system/releases": {
-        current_version: CURRENT_VERSION,
-        update_available: true,
-        latest_update: LATEST_VERSION,
-        releases: [{ version: LATEST_VERSION, tag: `v${LATEST_VERSION}`, prerelease: false, html_url: "", name: null, is_current: false, is_newer: true }],
-    },
     "/workloads": sampleWorkloads,
     "/volumes": sampleVolumes,
     "/buckets": sampleBuckets,
-    [`/agents/${NODE_ID}`]: sampleNodes[0],
     [`/resource-groups/${GROUP_ID}`]: sampleGroups[0],
     ...clusterRoutes,
+    ...nodeDetailRoutes(),
+    ...settingsRoutes,
     ...workloadStreamRoutes(sampleWorkloads),
 };
 

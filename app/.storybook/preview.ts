@@ -22,7 +22,7 @@ const preview: Preview = {
     },
     options: {
       storySort: {
-        order: ['Design System', ['Foundations', '*'], 'Pages', ['Auth', ['Login', 'Setup', 'Two-factor code', 'Password change'], 'Home', 'Resources', ['All resources', 'Resource groups', 'Resource group', 'Container', 'Virtual machine', 'Add resource', 'Add container', 'Containers', 'Virtual machines', 'Web apps', 'Buckets', 'Volumes', 'DNS', 'API gateways'], 'Monitoring', 'Hardware', 'Ops', 'Settings', ['General', 'Account', 'Users', 'Roles']], '*'],
+        order: ['Design System', ['Foundations', '*'], 'Pages', ['Auth', ['Login', 'Setup', 'Two-factor code', 'Password change'], 'Home', 'Resources', ['All resources', 'Resource groups', 'Resource group', 'Container', 'Virtual machine', 'Add resource', 'Add container', 'Containers', 'Virtual machines', 'Web apps', 'Buckets', 'Volumes', 'DNS', 'API gateways'], 'Monitoring', 'Hardware', 'Ops', 'Settings', ['Account', 'General', 'Cluster', 'Patch notes', 'Logs', 'Notifications', 'Backups', 'Users', 'Identity providers', 'Roles']], '*'],
       },
     },
     controls: {

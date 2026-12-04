@@ -1,5 +1,8 @@
 <script lang="ts">
-    import { FileText, FlaskConical } from "@lucide/svelte";
+    import { FileText } from "@lucide/svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import ReleaseTable from "$lib/components/settings/release-table.svelte";
+    import SettingsSection from "$lib/components/settings/settings-section.svelte";
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
     import ReleaseNotesDrawer from "$lib/components/shell/release-notes-drawer.svelte";
@@ -42,15 +45,9 @@
     onMount(loadReleases);
 </script>
 
-{#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-
-<SettingsPage title="Patch notes" description="What changed in each release.">
-    <section class="cx-panel st-panel" aria-labelledby="pn-releases">
-        <div class="st-split">
-            <div>
-                <h3 id="pn-releases">Releases</h3>
-                <p>Open a release to read its patch notes.</p>
-            </div>
+<SettingsPage title="Patch notes" description="What changed in each release." {error}>
+    <SettingsSection id="pn-releases" title="Releases" description="Open a release to read its patch notes." flush>
+        {#snippet actions()}
             <label class="cx-check" for="include-pre">
                 <Switch
                     checked={includePre}
@@ -62,26 +59,22 @@
                 />
                 Pre-releases
             </label>
-        </div>
+        {/snippet}
         {#if releasesLoading}
             <div class="db-skeleton-list" aria-hidden="true">
                 {#each { length: 3 } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
             </div>
         {:else}
-            <div>
-                {#each releases?.releases ?? [] as release (release.tag)}
-                    <div class="st-release">
-                        <div class="st-release__name">
-                            {release.version}
-                            {#if release.is_current}<span class="cx-badge cx-badge--success">Installed</span>{/if}
-                            {#if release.prerelease}<span class="cx-badge cx-badge--icon"><FlaskConical size={12} aria-hidden="true" />Pre-release</span>{/if}
-                        </div>
-                        <button class="cx-icon-btn" type="button" aria-label="Patch notes for {release.version}" title="Patch notes" onclick={() => openNotes(release)}><FileText size={14} aria-hidden="true" /></button>
-                    </div>
-                {/each}
-            </div>
+            <ReleaseTable releases={releases?.releases ?? []}>
+                {#snippet state(release)}
+                    {#if release.is_current}<StatusIndicator tone="success" label="Installed" />{:else}<span class="cx-soft">&mdash;</span>{/if}
+                {/snippet}
+                {#snippet primary(release)}
+                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => openNotes(release)}><FileText class="cx-i" aria-hidden="true" />Patch notes</button>
+                {/snippet}
+            </ReleaseTable>
         {/if}
-    </section>
+    </SettingsSection>
 </SettingsPage>
 
 {#if selected}

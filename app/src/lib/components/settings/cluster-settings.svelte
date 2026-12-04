@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
+    import SettingsSection from "$lib/components/settings/settings-section.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { getClusterVip, updateClusterVip } from "$lib/api/cluster";
 
     const DEFAULT_PREFIX_LENGTH = 24;
@@ -73,17 +75,12 @@
     onMount(load);
 </script>
 
-{#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-
-<SettingsPage title="Cluster" description="High availability for the control plane.">
-    <section class="cx-panel st-panel" aria-labelledby="st-vip">
-        <div>
-            <h3 id="st-vip">Floating address</h3>
-            <p>
-                One address that always points to a healthy master. Pick an unused address in the same subnet as all masters. Masters apply a change within about a minute and restart their gateway
-                briefly. Object storage replication is fixed when the cluster is created and is not changed by this setting. Failover needs three masters.
-            </p>
-        </div>
+<SettingsPage title="Cluster" description="High availability for the control plane." {error}>
+    <SettingsSection
+        id="st-vip"
+        title="Floating address"
+        description="One address that always points to a healthy master. Pick an unused address in the same subnet as all masters. Masters apply a change within about a minute and restart their gateway briefly. Object storage replication is fixed when the cluster is created and is not changed by this setting. Failover needs three masters."
+    >
         {#if loading}
             <div class="db-skeleton db-skeleton--row" style="width: 200px" aria-hidden="true"></div>
         {:else}
@@ -106,8 +103,8 @@
                         {saving ? "Saving" : "Save"}
                     </button>
                 </div>
-                {#if saved && !saving}<p class="cx-hint" style="color: var(--success)">Saved</p>{/if}
+                {#if saved && !saving}<StatusIndicator tone="success" label="Saved" />{/if}
             </form>
         {/if}
-    </section>
+    </SettingsSection>
 </SettingsPage>

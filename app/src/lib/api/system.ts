@@ -1,11 +1,30 @@
 import { api, ApiError } from './http';
 
+export type RolloutStatus = "running" | "halted" | "complete";
+
+export interface RolloutHost {
+    id: string;
+    wave: number;
+    reported_version: string | null;
+    last_seen: number | null;
+}
+
+export interface RolloutView {
+    version: string;
+    status: RolloutStatus;
+    wave: number;
+    wave_sizes: number[];
+    wave_started: number;
+    hosts: RolloutHost[];
+}
+
 export interface UpdateStatus {
     current_version: string;
     desired_version: string | null;
     build_status: string | null;
     last_result: string | null;
     paused: boolean;
+    rollout: RolloutView | null;
 }
 
 export const getUpdateStatus = () =>

@@ -7,7 +7,9 @@
 
     const VISIBLE_ALERTS = 3;
 
-    let { events, now, loading }: { events: AlertEvent[]; now: number; loading: boolean } = $props();
+    type Props = { events: AlertEvent[]; now: number; loading: boolean; title?: string; subtitle?: string; onviewall?: () => void };
+
+    let { events, now, loading, title = "Recent events", subtitle, onviewall }: Props = $props();
 
     const recent = $derived(
         [...events].sort((a, b) => parseTimestamp(b.created_at) - parseTimestamp(a.created_at)).slice(0, VISIBLE_ALERTS),
@@ -17,10 +19,14 @@
 <section class="cx-section" aria-labelledby="db-alerts-title" aria-busy={loading}>
     <div class="cx-section__head">
         <div>
-            <h2 id="db-alerts-title">Recent events</h2>
-            <p>{loading ? "Loading events" : recent.length ? "Latest cluster events" : "No events yet"}</p>
+            <h2 id="db-alerts-title">{title}</h2>
+            <p>{loading ? "Loading events" : (subtitle ?? (recent.length ? "Latest cluster events" : "No events yet"))}</p>
         </div>
-        <a class="cx-btn cx-btn--ghost cx-btn--sm" href="/notifications">View all<ChevronRight class="cx-i cx-chev" aria-hidden="true" /></a>
+        {#if onviewall}
+            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={onviewall}>View all<ChevronRight class="cx-i cx-chev" aria-hidden="true" /></button>
+        {:else}
+            <a class="cx-btn cx-btn--ghost cx-btn--sm" href="/notifications">View all<ChevronRight class="cx-i cx-chev" aria-hidden="true" /></a>
+        {/if}
     </div>
     {#if loading}
         <div class="db-skeleton-list cx-surface" aria-hidden="true">

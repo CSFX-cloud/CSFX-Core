@@ -10,19 +10,22 @@
 
     $effect(() => {
         if (!element) return;
-        if (open && !element.open) element.showModal();
+        if (open && !element.open) {
+            element.showModal();
+            element.focus();
+        }
         if (!open && element.open) element.close();
     });
 </script>
 
-<dialog bind:this={element} class="md-dialog md-drawer" class:md-drawer--wide={wide} class:md-drawer--split={footer !== undefined} {onclose} onclick={(event) => event.target === element && onclose()}>
+<dialog bind:this={element} tabindex="-1" class="md-dialog md-drawer" class:md-drawer--wide={wide} class:md-drawer--split={footer !== undefined} {onclose} onclick={(event) => event.target === element && onclose()}>
     <div class="md__body">
         <div class="md__head">
             <div class="st-split" style="justify-content: flex-start; gap: 12px; min-width: 0">
                 {@render header?.()}
                 <div style="min-width: 0">
                     <h2 style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{title}</h2>
-                    {#if subtitle}<p class="cx-mono" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{subtitle}</p>{/if}
+                    {#if subtitle}<p style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{subtitle}</p>{/if}
                 </div>
             </div>
             <button class="cx-icon-btn cx-icon-btn--sm" type="button" tabindex="-1" aria-label="Close" onclick={onclose}>

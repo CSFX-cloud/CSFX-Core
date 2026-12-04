@@ -6,12 +6,13 @@
 .cx-root .cx-page-header__kind{margin:0;font-size:12px;line-height:16px;color:var(--ink-muted)}
 .cx-root .cx-page-header__title-row{display:flex;align-items:center;gap:12px}
 .cx-root .cx-page-header__title h1{margin:0;font:600 24px/30px var(--font-sans);letter-spacing:-0.01em;color:var(--ink)}
-.cx-root .cx-page-header .cx-btn,.cx-root .cx-empty .cx-btn,.cx-root .cx-error .cx-btn,.cx-root .cx-section__head .cx-btn,.cx-root .cx-form__foot .cx-btn,.cx-root .cx-form__fields .cx-btn,.cx-root .md-drawer .cx-btn,.cx-root .cx-surface .cx-btn,.cx-root .db-rail .cx-btn,.cx-root .tp-side .cx-btn{height:32px;padding:0 12px;gap:6px;border-radius:6px;font-size:13px;font-weight:500}
-.cx-root .cx-page-header .cx-btn svg.cx-i,.cx-root .cx-empty .cx-btn svg.cx-i,.cx-root .cx-error .cx-btn svg.cx-i,.cx-root .cx-section__head .cx-btn svg.cx-i,.cx-root .cx-form__foot .cx-btn svg.cx-i,.cx-root .cx-form__fields .cx-btn svg.cx-i,.cx-root .md-drawer .cx-btn svg.cx-i,.cx-root .cx-surface .cx-btn svg.cx-i,.cx-root .db-rail .cx-btn svg.cx-i,.cx-root .tp-side .cx-btn svg.cx-i{width:14px;height:14px}
-.cx-root .cx-page-header .cx-icon-btn{width:32px;height:32px;border:0;border-radius:6px;color:var(--ink-muted)}
-.cx-root .cx-page-header .cx-icon-btn:hover:not(:disabled){color:var(--ink)}
+.cx-root .cx-page-header .cx-btn,.cx-root .st-head .cx-btn,.cx-root .cx-empty .cx-btn,.cx-root .cx-error .cx-btn,.cx-root .cx-section__head .cx-btn,.cx-root .cx-data-table .cx-btn,.cx-root .cx-form__foot .cx-btn,.cx-root .cx-form__fields .cx-btn,.cx-root .md-drawer .cx-btn,.cx-root .cx-surface .cx-btn,.cx-root .db-rail .cx-btn,.cx-root .tp-side .cx-btn{height:32px;padding:0 12px;gap:6px;border-radius:6px;font-size:13px;font-weight:500}
+.cx-root .cx-page-header .cx-btn svg.cx-i,.cx-root .st-head .cx-btn svg.cx-i,.cx-root .cx-empty .cx-btn svg.cx-i,.cx-root .cx-error .cx-btn svg.cx-i,.cx-root .cx-section__head .cx-btn svg.cx-i,.cx-root .cx-data-table .cx-btn svg.cx-i,.cx-root .cx-form__foot .cx-btn svg.cx-i,.cx-root .cx-form__fields .cx-btn svg.cx-i,.cx-root .md-drawer .cx-btn svg.cx-i,.cx-root .cx-surface .cx-btn svg.cx-i,.cx-root .db-rail .cx-btn svg.cx-i,.cx-root .tp-side .cx-btn svg.cx-i{width:14px;height:14px}
+.cx-root .cx-page-header .cx-icon-btn,.cx-root .st-head .cx-icon-btn{width:32px;height:32px;border:0;border-radius:6px;color:var(--ink-muted)}
+.cx-root .cx-page-header .cx-icon-btn:hover:not(:disabled),.cx-root .st-head .cx-icon-btn:hover:not(:disabled){color:var(--ink)}
 .cx-root .cx-page-header .cx-icon-btn.nd-danger{color:var(--danger)}
-.cx-root .cx-page-header .cx-icon-btn svg.cx-i{width:14px;height:14px}
+.cx-root .cx-page-header .cx-icon-btn.nd-warn{color:var(--warning)}
+.cx-root .cx-page-header .cx-icon-btn svg.cx-i,.cx-root .st-head .cx-icon-btn svg.cx-i{width:14px;height:14px}
 .cx-root .cx-page-header__meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;padding-left:42px;font-size:13px;line-height:18px;color:var(--ink-muted)}
 .cx-root .cx-page-header:not(:has(.cx-page-header__icon)) .cx-page-header__meta{padding-left:0}
 .cx-root .cx-page-header__row:last-child{padding-bottom:14px}
@@ -170,9 +171,9 @@
 .cx-root .cx-choice:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 .cx-root .cx-choice h3{margin:0;font:500 14px/20px var(--font-sans);color:var(--ink)}
 .cx-root .cx-choice p{margin:2px 0 0;font-size:13px;line-height:18px;color:var(--ink-muted)}
-.cx-root .cx-surface .cx-input{height:32px;padding:0 10px;border:1px solid var(--border-200);border-radius:6px;background:var(--bg-100);font-size:13px}
-.cx-root .cx-surface .cx-input:hover{border-color:var(--ink-muted)}
-.cx-root .cx-surface .cx-input:focus{border-color:var(--ink)}
+.cx-root .cx-surface .cx-input,.cx-root .md-drawer .cx-input{height:32px;padding:0 10px;border:1px solid var(--border-200);border-radius:6px;background:var(--bg-100);font-size:13px}
+.cx-root .cx-surface .cx-input:hover,.cx-root .md-drawer .cx-input:hover{border-color:var(--ink-muted)}
+.cx-root .cx-surface .cx-input:focus,.cx-root .md-drawer .cx-input:focus{border-color:var(--ink)}
 .cx-root .cx-surface .rd-textarea{padding:10px;border:1px solid var(--border-200);border-radius:6px;background:var(--bg-100);font:400 12px/20px var(--font-mono)}
 .cx-root .cx-surface .rd-textarea:hover{border-color:var(--ink-muted)}
 .cx-root .cx-surface .rd-textarea:focus{border-color:var(--ink)}
@@ -185,3 +186,24 @@
 .cx-root .cx-pager button[aria-current="page"]{border-color:var(--ink);color:var(--ink)}
 .cx-root .cx-pager button:disabled{opacity:.4;cursor:default}
 .cx-root .cx-pager__gap{padding:0 2px}
+.cx-root .md-drawer .cx-input--action{padding-right:36px}
+.cx-root .md-drawer .cx-input-wrap>.cx-icon-btn{right:2px;width:28px;height:28px;border:0;color:var(--ink-muted)}
+.cx-root .md-drawer .cx-label{font-size:12px;line-height:16px}
+.cx-root .md-drawer .md__fields{gap:16px}
+.cx-root .md-drawer .st-note{font-size:13px}
+.cx-root .cx-check{font-size:13px}
+.cx-root .cx-check input[type="checkbox"]{appearance:none;display:grid;place-items:center;flex:none;width:16px;height:16px;border:1px solid var(--border-control);border-radius:4px;background:transparent;cursor:pointer}
+.cx-root .cx-check input[type="checkbox"]::after{content:"";width:4px;height:8px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg);opacity:0}
+.cx-root .cx-check input[type="checkbox"]:checked{border-color:var(--ink);background:var(--ink)}
+.cx-root .cx-check input[type="checkbox"]:checked::after{opacity:1}
+.cx-root .cx-check input[type="checkbox"]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.cx-root .cx-check input[type="checkbox"]:disabled{opacity:.5;cursor:default}
+.cx-root .rl-groups{display:grid;gap:8px;padding:12px;border:1px solid var(--border-100);border-radius:8px;background:var(--bg-100)}
+.cx-root .rl-matrix{width:100%}
+.cx-root .rl-matrix th,.cx-root .rl-matrix td{padding:0 12px}
+.cx-root .rl-matrix td{height:36px}
+.cx-root .rl-matrix th:not(:first-child),.cx-root .rl-matrix td:not(:first-child){width:72px;text-align:center}
+.cx-root .rl-matrix td:first-child{color:var(--ink)}
+.cx-root .rl-matrix .cx-check{vertical-align:middle}
+.cx-root .md-drawer:focus{outline:none}
+.cx-root .rl-matrix th:first-child{text-align:left}
