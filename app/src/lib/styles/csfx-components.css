@@ -89,6 +89,8 @@
 .cx-root .cx-owner i{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--bg-300);font:normal 500 9px/1 var(--font-mono);color:var(--ink)}
 .cx-root .cx-status[data-status="available"] svg{color:var(--chart-cpu)}
 .cx-root .cx-filter-select{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px 0 10px;border:1px dashed var(--border-200);border-radius:6px;background:transparent;font:400 13px/1 var(--font-sans);color:var(--ink-muted);cursor:pointer}
+.cx-root .cx-filter-select--block{display:flex;width:100%}
+.cx-root .cx-filter-select--block svg.cx-i{margin-left:auto}
 .cx-root .cx-filter-select:hover{background:var(--bg-200);color:var(--ink)}
 .cx-root .cx-filter-select[data-active="true"]{border-style:solid;color:var(--ink)}
 .cx-root .cx-toolbar__icon{width:32px;height:32px;border:1px solid var(--border-200);border-radius:6px}
@@ -99,6 +101,12 @@
 .cx-root .cx-filter-select svg.cx-i{width:14px;height:14px}
 .cx-root .cx-filter-select__menu{min-width:180px;max-height:60vh;overflow-y:auto}
 .cx-root .cx-filter-select__menu .am-item[aria-checked="true"]{background:var(--bg-300);color:var(--ink)}
+.cx-root .cx-filter-select__search{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:0 10px;border-bottom:1px solid var(--border-100)}
+.cx-root .cx-filter-select__search input{flex:1;min-width:0;height:34px;padding:0;border:0;outline:0;background:transparent;font:400 13px/1 var(--font-sans);color:var(--ink)}
+.cx-root .cx-filter-select__box{display:inline-grid;place-items:center;width:16px;height:16px;flex:none;border:1px solid var(--border-control);border-radius:4px}
+.cx-root .cx-filter-select__box[data-checked="true"]{border-color:var(--ink);background:var(--ink);color:var(--bg-000)}
+.cx-root .cx-filter-select__menu .cx-filter-select__box svg.cx-i{width:12px;height:12px;color:inherit}
+.cx-root .cx-filter-select__empty{margin:0;padding:8px 10px;font-size:13px;color:var(--ink-muted)}
 .cx-root .cx-filter-select__tick{display:inline-grid;width:14px;flex:none}
 .cx-root .cx-filter-select__tick svg.cx-i{width:14px;height:14px}
 .cx-root .cx-filter-select__menu svg.cx-i{color:var(--ink-muted)}

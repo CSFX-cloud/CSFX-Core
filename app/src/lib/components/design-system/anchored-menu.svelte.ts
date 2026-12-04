@@ -3,6 +3,8 @@ const MENU_GAP_PX = 4;
 export class AnchoredMenu {
     open = $state(false);
     trigger = $state<HTMLButtonElement>();
+    panel = $state<HTMLElement>();
+    keepOpenInside = false;
     position = $state({ top: 0, left: 0, right: 0 });
 
     toggle = () => {
@@ -20,7 +22,10 @@ export class AnchoredMenu {
     };
 
     closeOnOutside = (event: MouseEvent) => {
-        if (this.open && !this.trigger?.contains(event.target as Node)) this.open = false;
+        const target = event.target as Node;
+        if (!this.open || this.trigger?.contains(target)) return;
+        if (this.keepOpenInside && this.panel?.contains(target)) return;
+        this.open = false;
     };
 
     closeOnKey = (event: KeyboardEvent) => {
