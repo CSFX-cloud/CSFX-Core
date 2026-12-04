@@ -1,9 +1,10 @@
 <script lang="ts">
     import type { Snippet } from "svelte";
+    import ErrorState from "$lib/components/design-system/error-state.svelte";
 
-    type Props = { title: string; description: string; actions?: Snippet; children: Snippet };
+    type Props = { title: string; description: string; error?: string | null; actions?: Snippet; children: Snippet };
 
-    let { title, description, actions, children }: Props = $props();
+    let { title, description, error = null, actions, children }: Props = $props();
 </script>
 
 <div class="st-wrap">
@@ -14,5 +15,6 @@
         </div>
         {#if actions}<div class="db-actions">{@render actions()}</div>{/if}
     </div>
+    {#if error}<ErrorState title="Something went wrong" message={error} />{/if}
     {@render children()}
 </div>

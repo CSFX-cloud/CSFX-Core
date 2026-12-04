@@ -3,21 +3,28 @@
     import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
     import type { MenuAction } from "$lib/components/resource-group/menu-action";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
+    import OwnerCell from "$lib/components/design-system/owner-cell.svelte";
+    import { formatUtc } from "$lib/utils/format";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { stackStatus, type WorkloadStack } from "$lib/utils/resource-items";
-    import { badgeClass, statusLabel } from "$lib/utils/tone";
 
     type Props = {
         stack: WorkloadStack;
         expanded: boolean;
         href: string;
         nodeName: string;
+        owner?: string;
+        selected?: boolean;
+        onSelect?: () => void;
         onToggle: () => void;
         onRestart: () => void;
         onStop: () => void;
         onDelete: () => void;
     };
 
-    let { stack, expanded, href, nodeName, onToggle, onRestart, onStop, onDelete }: Props = $props();
+    let { stack, expanded, href, nodeName, owner, selected = false, onSelect, onToggle, onRestart, onStop, onDelete }: Props = $props();
 
     const current = $derived(stack.children.filter((child) => !child.replaces_workload_id && !child.retire_after));
     const updating = $derived(stack.children.some((child) => child.replaces_workload_id));
@@ -31,23 +38,26 @@
     ]);
 </script>
 
-<tr>
+<tr aria-selected={selected}>
+    <SelectionCell checked={selected} label="Select {stack.stack_name}" ontoggle={onSelect} />
     <td>
         <div class="rs-name">
             <button class="rs-expand" type="button" aria-label={expanded ? "Collapse stack" : "Expand stack"} aria-expanded={expanded} onclick={onToggle}>
                 {#if expanded}<ChevronUp class="cx-i" aria-hidden="true" />{:else}<ChevronDown class="cx-i" aria-hidden="true" />{/if}
             </button>
-            <ServiceIcon name="docker-compose" />
+            <ServiceIcon plain name="docker-compose" />
             <a class="rs-link" {href}>{stack.stack_name}</a>
         </div>
     </td>
     <td>
-        <span class={badgeClass(status)} title="{running}/{current.length} running">{statusLabel(status)}</span>
+        <StatusIndicator status={status} title="{running}/{current.length} running" />
         {#if updating}<span class="cx-badge cx-badge--warning" title="A new version is starting next to the running one.">Updating</span>{/if}
         {#if failure}<span class="cx-badge cx-badge--danger" title={failure}>Update failed</span>{/if}
     </td>
+    <td><CopyableId id={stack.stack_id} short /></td>
     <td class="cx-soft">{current.length} services &middot; {running} running</td>
     <td class="cx-soft">{nodeName}</td>
-    <td class="cx-num">{stack.children[0]?.created_at.slice(0, 10) ?? "—"}</td>
+    <OwnerCell name={owner} />
+    <td class="cx-num">{stack.children[0] ? formatUtc(stack.children[0].created_at) : "—"}</td>
     <td><ActionMenu label="Actions for {stack.stack_name}" {actions} /></td>
 </tr>

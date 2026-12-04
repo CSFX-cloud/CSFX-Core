@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
+    import SettingsSection from "$lib/components/settings/settings-section.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { getLogsRetention, updateLogsRetention } from "$lib/api/logs";
 
     const MIN_RETENTION_DAYS = 1;
@@ -50,14 +52,8 @@
     onMount(load);
 </script>
 
-{#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-
-<SettingsPage title="Logs" description="How long events are kept on this cluster.">
-    <section class="cx-panel st-panel" aria-labelledby="st-retention">
-        <div>
-            <h3 id="st-retention">Log retention</h3>
-            <p>Logs older than this many days are deleted automatically every hour.</p>
-        </div>
+<SettingsPage title="Logs" description="How long events are kept on this cluster." {error}>
+    <SettingsSection id="st-retention" title="Log retention" description="Logs older than this many days are deleted automatically every hour.">
         {#if loading}
             <div class="db-skeleton db-skeleton--row" style="width: 200px" aria-hidden="true"></div>
         {:else}
@@ -76,8 +72,8 @@
                         {saving ? "Saving" : "Save"}
                     </button>
                 </div>
-                {#if saved && !saving}<p class="cx-hint" style="color: var(--success)">Saved</p>{/if}
+                {#if saved && !saving}<StatusIndicator tone="success" label="Saved" />{/if}
             </form>
         {/if}
-    </section>
+    </SettingsSection>
 </SettingsPage>

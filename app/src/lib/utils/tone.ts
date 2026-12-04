@@ -11,6 +11,8 @@ export function statusTone(status: string): Tone | "" {
     return ["stopped", "unknown", "inactive"].includes(normalized) ? "" : "warning";
 }
 
+export const isAttentionTone = (tone: Tone | "") => tone === "danger" || tone === "warning";
+
 export function toneBadgeClass(tone: Tone | ""): string {
     return tone ? `cx-badge cx-badge--${tone}` : "cx-badge";
 }

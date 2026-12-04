@@ -3,6 +3,8 @@
     import CodeInput from "$lib/components/auth/code-input.svelte";
     import PasswordInput from "$lib/components/auth/password-input.svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
+    import SettingsSection from "$lib/components/settings/settings-section.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import Switch from "$lib/components/shell/switch.svelte";
     import Spinner from "$lib/components/ui/spinner/spinner.svelte";
     import { auth } from "$lib/auth/store.svelte";
@@ -182,8 +184,7 @@
 {/snippet}
 
 <SettingsPage title="Account" description="Your profile and how you sign in.">
-    <section class="cx-panel st-panel" aria-labelledby="st-profile">
-        <div><h3 id="st-profile">Profile</h3><p>Shown to other administrators of this cluster.</p></div>
+    <SettingsSection id="st-profile" title="Profile" description="Shown to other administrators of this cluster.">
         <div class="st-profile">
             <span class="st-avatar" aria-hidden="true">
                 {#if avatarPreview}<img src={avatarPreview} alt="" />{:else}{(auth.user?.username ?? "??").slice(0, 2).toUpperCase()}{/if}
@@ -223,10 +224,9 @@
                 {/if}
             </div>
         </div>
-    </section>
+    </SettingsSection>
 
-    <section class="cx-panel st-panel" aria-labelledby="st-pw">
-        <div><h3 id="st-pw">Password</h3><p>Use one you don't use anywhere else.</p></div>
+    <SettingsSection id="st-pw" title="Password" description="Use one you don't use anywhere else.">
         <form
             style="display: grid; gap: 16px"
             onsubmit={(event) => {
@@ -254,14 +254,11 @@
                 </button>
             </div>
         </form>
-    </section>
+    </SettingsSection>
 
-    <section class="cx-panel st-panel" aria-labelledby="st-2fa">
-        <div class="st-toggle">
-            <div>
-                <h3 id="st-2fa">Two-factor authentication</h3>
-                <p>Ask for a code from an authenticator app at every sign-in.</p>
-            </div>
+    <SettingsSection id="st-2fa" title="Two-factor authentication" description="Ask for a code from an authenticator app at every sign-in.">
+        <div class="st-split">
+            <StatusIndicator tone={auth.user?.two_factor_enabled ? "success" : "warning"} label={auth.user?.two_factor_enabled ? "Enabled" : "Not enabled"} />
             <Switch
                 checked={auth.user?.two_factor_enabled ?? false}
                 label="Two-factor authentication"
@@ -293,5 +290,5 @@
         {:else if twoFactorStep === "disabling"}
             {@render otpPanel("Enter your current code to disable two-factor authentication.", "Disable", true, confirmDisable)}
         {/if}
-    </section>
+    </SettingsSection>
 </SettingsPage>

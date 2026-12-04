@@ -17,9 +17,9 @@
     });
 </script>
 
-<div class="flex flex-col h-full">
+<div class="vm-console__view">
     {#if error}
-        <p class="px-4 py-2 text-xs text-destructive shrink-0">{error}</p>
+        <p class="cx-hint cx-hint--error vm-console__error">{error}</p>
     {/if}
-    <div class="flex-1 min-h-0 p-2" bind:this={terminalElement}></div>
+    <div class="vm-console__canvas vm-console__canvas--terminal" bind:this={terminalElement}></div>
 </div>

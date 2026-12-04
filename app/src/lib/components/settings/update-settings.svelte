@@ -1,7 +1,15 @@
 <script lang="ts">
-    import { Undo2, ArrowUpFromLine, FileText, FlaskConical, Pause, Play } from "@lucide/svelte";
+    import { Undo2, ArrowUpFromLine, FileText, PackageSearch, Pause, Play } from "@lucide/svelte";
     import { onMount, onDestroy } from "svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import SummaryStrip, { type SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
+    import type { MenuAction } from "$lib/components/resource-group/menu-action";
+    import ReleaseTable from "$lib/components/settings/release-table.svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
+    import SettingsSection from "$lib/components/settings/settings-section.svelte";
+    import UpdateRollout from "$lib/components/settings/update-rollout.svelte";
+    import { listNodes } from "$lib/api/nodes";
     import ReleaseNotesDrawer from "$lib/components/shell/release-notes-drawer.svelte";
     import Switch from "$lib/components/shell/switch.svelte";
     import {
@@ -16,6 +24,8 @@
         type ReleaseEntry,
         type ReleaseNotes,
     } from "$lib/api/system";
+    import type { Tone } from "$lib/utils/dashboard";
+    import { statusLabel } from "$lib/utils/tone";
 
     let status = $state<UpdateStatus | null>(null);
     let releases = $state<ReleasesResponse | null>(null);
@@ -28,6 +38,21 @@
     let notes = $state<ReleaseNotes | null>(null);
     let notesLoading = $state(false);
     let pollInterval: ReturnType<typeof setInterval> | null = null;
+    let nodeNames = $state(new Map<string, string>());
+    let namesRequested = false;
+
+    async function loadNodeNames() {
+        namesRequested = true;
+        try {
+            nodeNames = new Map((await listNodes()).map((node) => [node.id, node.name]));
+        } catch (e) {
+            error = e instanceof Error ? e.message : "failed to load node names";
+        }
+    }
+
+    $effect(() => {
+        if (status?.rollout && !namesRequested) loadNodeNames();
+    });
 
     async function fetchStatus() {
         try {
@@ -110,81 +135,70 @@
         }
     }
 
-    function buildStatusLabel(s: string | null): string {
-        if (!s) return "idle";
-        return s.replace(/_/g, " ").toLowerCase();
+    function buildStatusLabel(value: string | null): string {
+        return value ? statusLabel(value) : "Idle";
     }
 
-    function buildStatusColor(s: string | null): string {
-        if (!s) return "text-muted-foreground";
-        const lower = s.toLowerCase();
-        if (lower.includes("success") || lower.includes("done")) return "text-green-500";
-        if (lower.includes("fail") || lower.includes("error")) return "text-red-500";
-        if (lower.includes("running") || lower.includes("pending")) return "text-yellow-500";
-        return "text-muted-foreground";
+    function releaseState(release: ReleaseEntry): { tone: Tone | ""; label: string } {
+        if (release.is_current) return { tone: "success", label: "Installed" };
+        return release.is_newer ? { tone: "warning", label: "Update available" } : { tone: "", label: "Older" };
     }
 
-    function isActive(s: string | null): boolean {
-        if (!s) return false;
-        const lower = s.toLowerCase();
-        return lower.includes("running") || lower.includes("pending") || lower.includes("building");
+    function releaseActions(release: ReleaseEntry): MenuAction[] {
+        const notesAction: MenuAction = { label: "Patch notes", icon: FileText, onselect: () => openNotes(release) };
+        if (release.is_current) return [notesAction];
+        const move: MenuAction = release.is_newer
+            ? { label: `Update to ${release.version}`, icon: ArrowUpFromLine, onselect: () => handleTrigger(release.version), disabled: actionLoading }
+            : { label: `Downgrade to ${release.version}`, icon: Undo2, onselect: () => handleTrigger(release.version), disabled: actionLoading, danger: true };
+        return [notesAction, move];
     }
+
+    const summary = $derived<SummaryItem[]>(
+        status
+            ? [
+                  { label: "Installed", value: status.current_version, detail: "", mono: true },
+                  status.desired_version && status.desired_version !== status.current_version
+                      ? { label: "Target", value: status.desired_version, detail: "scheduled", mono: true }
+                      : { label: "Target", value: "Up to date", detail: "" },
+                  { label: "Build", value: buildStatusLabel(status.build_status), detail: "" },
+                  { label: "Last result", value: buildStatusLabel(status.last_result), detail: "" },
+                  { label: "Updates", value: status.paused ? "Paused" : "Active", detail: status.paused ? "no automatic upgrades" : "checked automatically" },
+              ]
+            : [],
+    );
 </script>
 
-{#snippet kv(label: string, value: string, tone: string)}
-    <div class="cx-stat">
-        <p class="cx-stat__label">{label}</p>
-        <p class="db-stat-value cx-mono" style="font-size: 14px; color: {tone}">{value}</p>
-    </div>
-{/snippet}
-
-{#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-
-<SettingsPage title="Update" description="The installed version and the releases you can move to.">
-    <section class="cx-panel st-panel" aria-labelledby="st-version">
-        <div class="st-split">
-            <div>
-                <h3 id="st-version">System version</h3>
-                <p>Current installation and update state.</p>
-            </div>
-            {#if status}<span class="cx-badge {status.paused ? 'cx-badge--warning' : 'cx-badge--success'}">{status.paused ? "Paused" : "Active"}</span>{/if}
-        </div>
+<SettingsPage title="Update" description="The installed version and the releases you can move to." {error}>
+    <SettingsSection id="st-version" title="System version" description="Current installation and update state." flush>
+        {#snippet actions()}
+            {#if status?.paused}
+                <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={actionLoading} onclick={handleResume}><Play class="cx-i" aria-hidden="true" />Resume updates</button>
+            {:else if status}
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionLoading} onclick={handlePause}><Pause class="cx-i" aria-hidden="true" />Pause updates</button>
+            {/if}
+        {/snippet}
         {#if statusLoading}
             <div class="db-skeleton db-skeleton--row" aria-hidden="true"></div>
         {:else if status}
-            <div class="db-stats">
-                {@render kv("Installed", status.current_version, "var(--ink)")}
-                {#if status.desired_version && status.desired_version !== status.current_version}
-                    {@render kv("Scheduled", status.desired_version, "var(--warning)")}
-                {:else}
-                    {@render kv("Target", "up to date", "var(--ink-muted)")}
-                {/if}
-                {#if status.build_status}
-                    {@render kv("Build status", buildStatusLabel(status.build_status), isActive(status.build_status) ? "var(--warning)" : "var(--ink)")}
-                {/if}
-                {#if status.last_result}
-                    {@render kv("Last result", buildStatusLabel(status.last_result), "var(--ink)")}
-                {/if}
-            </div>
-            <div class="st-split">
-                <p class="cx-hint" style="flex: 1">
-                    {status.paused ? "Updates are paused. No automatic upgrades will run." : "Updates are enabled. The system checks for new releases automatically."}
-                </p>
-                {#if !status.paused}
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionLoading} onclick={handlePause}><Pause size={14} aria-hidden="true" />Pause updates</button>
-                {:else}
-                    <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={actionLoading} onclick={handleResume}><Play size={14} aria-hidden="true" />Resume updates</button>
-                {/if}
-            </div>
+            <SummaryStrip items={summary} label="System version" />
         {/if}
-    </section>
+    </SettingsSection>
 
-    <section class="cx-panel st-panel" aria-labelledby="st-releases">
-        <div class="st-split">
-            <div>
-                <h3 id="st-releases">Available releases</h3>
-                <p>Select a version to update or downgrade.</p>
-            </div>
+    {#if status?.rollout}
+        <UpdateRollout
+            rollout={status.rollout}
+            {nodeNames}
+            paused={status.paused}
+            busy={actionLoading}
+            fallbackVersion={status.current_version === status.rollout.version ? null : status.current_version}
+            onpause={handlePause}
+            onresume={handleResume}
+            onrollback={handleTrigger}
+        />
+    {/if}
+
+    <SettingsSection id="st-releases" title="Available releases" description="Select a version to update or downgrade." flush>
+        {#snippet actions()}
             <label class="cx-check" for="include-pre">
                 <Switch
                     checked={includePre}
@@ -196,47 +210,29 @@
                 />
                 Pre-releases
             </label>
-        </div>
+        {/snippet}
         {#if releasesLoading}
             <div class="db-skeleton-list" aria-hidden="true">
                 {#each { length: 3 } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
             </div>
         {:else if releases && releases.releases.length > 0}
-            <div>
-                {#each releases.releases as release (release.tag)}
-                    <div class="st-release">
-                        <div style="min-width: 0">
-                            <div class="st-release__name">
-                                {release.version}
-                                {#if release.is_current}<span class="cx-badge cx-badge--success">Installed</span>
-                                {:else if release.is_newer}<span class="cx-badge cx-badge--warning">Newer</span>{/if}
-                                {#if release.prerelease}<span class="cx-badge cx-badge--icon"><FlaskConical size={12} aria-hidden="true" />Pre-release</span>{/if}
-                            </div>
-                            {#if release.name}<p class="cx-hint" style="margin-top: 2px">{release.name}</p>{/if}
-                        </div>
-                        <div class="db-actions">
-                        <button class="cx-icon-btn" type="button" aria-label="Patch notes for {release.version}" title="Patch notes" onclick={() => openNotes(release)}><FileText size={14} aria-hidden="true" /></button>
-                        {#if release.is_current}
-                            <span class="cx-hint">Current</span>
-                        {:else}
-                            {#if release.is_newer}
-                                <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={actionLoading} onclick={() => handleTrigger(release.version)}>
-                                    <ArrowUpFromLine size={14} aria-hidden="true" />Update
-                                </button>
-                            {:else}
-                                <button class="cx-icon-btn" type="button" aria-label="Downgrade to {release.version}" title="Downgrade" disabled={actionLoading} onclick={() => handleTrigger(release.version)}>
-                                    <Undo2 size={14} aria-hidden="true" />
-                                </button>
-                            {/if}
-                        {/if}
-                        </div>
-                    </div>
-                {/each}
-            </div>
+            <ReleaseTable releases={releases.releases} actions={releaseActions}>
+                {#snippet state(release)}
+                    {@const current = releaseState(release)}
+                    <StatusIndicator tone={current.tone} label={current.label} />
+                {/snippet}
+                {#snippet primary(release)}
+                    {#if release.is_newer}
+                        <button class="cx-btn cx-btn--ghost cx-btn--sm ur-update" type="button" disabled={actionLoading} onclick={() => handleTrigger(release.version)}>
+                            <ArrowUpFromLine class="cx-i" aria-hidden="true" />Update
+                        </button>
+                    {/if}
+                {/snippet}
+            </ReleaseTable>
         {:else}
-            <p class="cx-hint">No releases found</p>
+            <EmptyState icon={PackageSearch} title="No releases found" description="No releases are published for this channel yet." />
         {/if}
-    </section>
+    </SettingsSection>
 </SettingsPage>
 
 {#if notesRelease}

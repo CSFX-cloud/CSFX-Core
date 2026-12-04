@@ -1,14 +1,6 @@
 <script lang="ts">
-    import { Box } from "@lucide/svelte";
-    import WorkloadOverview from "$lib/components/dashboard/workload-overview.svelte";
+    import AllResourcesPage from "$lib/components/all-resources/all-resources-page.svelte";
+    import { RESOURCE_SCOPES } from "$lib/components/all-resources/resource-scopes";
 </script>
 
-<WorkloadOverview
-    runtime="container"
-    title="Containers"
-    description="Containers across all resource groups."
-    emptyTitle="No containers yet."
-    emptyText="Containers live inside a resource group and join its private network."
-    service="docker-containers"
-    icon={Box}
-/>
+<AllResourcesPage scope={RESOURCE_SCOPES.containers} />

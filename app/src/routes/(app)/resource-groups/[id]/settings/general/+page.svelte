@@ -1,12 +1,11 @@
 <script lang="ts">
     import { goto } from "$app/navigation";
-    import { deleteResourceGroup } from "$lib/api/resource-groups";
     import AppearanceDialog from "$lib/components/resource-group/appearance-dialog.svelte";
     import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
     import GroupSettingsGeneral from "$lib/components/resource-group/group-settings-general.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
-    import { groupDeletePreview, loadGroupInventory, stopAndWait } from "$lib/utils/delete-preview";
+    import { groupDeleteTarget } from "$lib/utils/delete-preview";
 
     const rg = useResourceGroupState();
 
@@ -16,17 +15,7 @@
     function deleteGroup() {
         const group = rg.group;
         if (!group) return;
-        deleteDialog?.open({
-            title: `Delete ${group.name}`,
-            name: group.name,
-            requireStop: true,
-            load: async () => groupDeletePreview(await loadGroupInventory(group.id), group.internal_cidr),
-            run: async (preview, stopRunning) => {
-                if (stopRunning) await stopAndWait(group.id, preview.running);
-                await deleteResourceGroup(group.id);
-                await goto("/resource-groups");
-            },
-        });
+        deleteDialog?.open(groupDeleteTarget(group, () => goto("/resource-groups")));
     }
 </script>
 

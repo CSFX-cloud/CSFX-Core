@@ -24,6 +24,8 @@
         type Node,
     } from "$lib/api/nodes";
     import { listWorkloads, type Workload } from "$lib/api/resource-groups";
+    import ErrorState from "$lib/components/design-system/error-state.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import NodeAlertsTab from "$lib/components/nodes/detail/node-alerts-tab.svelte";
     import NodeDetailHeader from "$lib/components/nodes/detail/node-detail-header.svelte";
@@ -73,9 +75,7 @@
     const openAlerts = $derived(alerts.filter((alert) => alert.status === "open"));
     const inMaintenance = $derived(node?.maintenance_until != null && new Date(node.maintenance_until).getTime() > now);
     const maintenanceRemaining = $derived(inMaintenance && node?.maintenance_until ? maintenanceLabel(node.maintenance_until) || null : null);
-    const tabs = $derived(
-        NODE_TABS.map((tab) => ({ ...tab, label: tab.id === "alerts" && openAlerts.length ? `Alerts ${openAlerts.length}` : tab.label })),
-    );
+    const tabs = $derived(NODE_TABS.map((tab) => (tab.id === "alerts" && openAlerts.length ? { ...tab, count: openAlerts.length } : tab)));
 
     async function load<T>(task: () => Promise<T>, apply: (value: T) => void, fail: (message: string) => void, fallback: string) {
         try {
@@ -204,11 +204,19 @@
     });
 </script>
 
+{#snippet metricsPending()}
+    {#if live.error}
+        <ErrorState title="No live metrics" message="{node?.name} has not reported metrics yet. {live.error}." />
+    {:else}
+        <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
+    {/if}
+{/snippet}
+
 <div class="db-content">
     {#if loading}
         <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
     {:else if error || !node}
-        <p class="cx-hint cx-hint--error">{error ?? "Node not found"}</p>
+        <ErrorState title="Could not load node" message={error ?? "Node not found"} />
     {:else}
         <NodeDetailHeader
             {node}
@@ -217,27 +225,19 @@
             {inMaintenance}
             busy={actionBusy}
             {actions}
-        />
+        >
+            <PageTabs {tabs} active={activeTab} label="Node sections" onselect={(id) => (activeTab = id)} />
+        </NodeDetailHeader>
 
         {#if actionError}<p class="cx-hint cx-hint--error">{actionError}</p>{/if}
 
-        <div class="nd-tabs">
-            <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Node sections">
-                {#each tabs as tab (tab.id)}
-                    <button class="cx-tab" role="tab" type="button" aria-selected={activeTab === tab.id} onclick={() => (activeTab = tab.id)}>
-                        {tab.label}
-                    </button>
-                {/each}
-            </div>
-        </div>
-
         {#if activeTab === "summary"}
-            <NodeSummaryTab {node} metrics={live.metrics} history={live.history} {openAlerts} {alertsLoading} onviewalerts={() => (activeTab = "alerts")} />
+            <NodeSummaryTab {node} metrics={live.metrics} history={live.history} {openAlerts} {alertsLoading} workloadCount={workloads.length} onviewalerts={() => (activeTab = "alerts")} />
         {:else if activeTab === "hardware"}
             {#if live.metrics}
                 <NodeHardwareTab {node} metrics={live.metrics} />
             {:else}
-                <p class="cx-hint">{live.error ?? "Loading"}</p>
+                {@render metricsPending()}
             {/if}
         {:else if activeTab === "storage"}
             <NodeStorageTab hostname={node.name} {disks} loading={disksLoading} error={disksError} />
@@ -247,7 +247,7 @@
             {#if live.metrics}
                 <NodeNetworkTab {node} metrics={live.metrics} history={live.history} />
             {:else}
-                <p class="cx-hint">{live.error ?? "Loading"}</p>
+                {@render metricsPending()}
             {/if}
         {:else}
             <NodeAlertsTab {alerts} loading={alertsLoading} error={alertsError} onresolve={resolveAlert} />

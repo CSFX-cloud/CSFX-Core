@@ -10,7 +10,8 @@
         type IdentityProvider,
     } from "$lib/api/identity-providers";
     import { listRoles, type Role } from "$lib/api/roles";
-    import EmptyState from "$lib/components/dashboard/empty-state.svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import IdentityProviderDialog from "$lib/components/settings/identity-provider-dialog.svelte";
     import { presetFor } from "$lib/components/settings/identity-provider-presets";
     import ProviderDrawer from "$lib/components/settings/provider-drawer.svelte";
@@ -96,9 +97,9 @@
     onDelete={removeSelected}
 />
 
-<SettingsPage title="Identity providers" description="Single sign-on with Authentik, Keycloak, Entra ID and other OpenID Connect providers.">
+<SettingsPage title="Identity providers" description="Single sign-on with Authentik, Keycloak, Entra ID and other OpenID Connect providers." {error}>
     {#snippet actions()}
-        <button class="cx-icon-btn" type="button" style="width: 36px; height: 36px" aria-label="Refresh" disabled={refreshing} onclick={load}>
+        <button class="cx-icon-btn" type="button" aria-label="Refresh" disabled={refreshing} onclick={load}>
             <RefreshCw class="cx-i {refreshing ? 'db-spin' : ''}" aria-hidden="true" />
         </button>
         <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => dialog?.open(null)}>
@@ -107,23 +108,23 @@
         </button>
     {/snippet}
 
-    {#if error}
-        <p class="cx-hint cx-hint--error">{error}</p>
-    {:else if loading}
+    {#if loading}
         <div class="db-skeleton-list" aria-hidden="true">
             {#each { length: 3 } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
         </div>
     {:else if providers.length === 0}
-        <EmptyState icon={KeyRound} label="No identity providers yet. Add one to enable single sign-on on the login page." />
+        <EmptyState icon={KeyRound} title="No identity providers yet" description="Add one to enable single sign-on on the login page.">
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => dialog?.open(null)}><Plus class="cx-i" aria-hidden="true" />Add provider</button>
+        </EmptyState>
     {:else}
-        <section class="cx-panel" aria-label="Identity providers">
-            <div class="db-scroll">
-                <table class="cx-table">
+        <section aria-label="Identity providers">
+            <div class="cx-table-frame">
+                <table class="cx-table cx-data-table">
                     <thead><tr><th>Provider</th><th>Issuer</th><th>Status</th><th>Default role</th><th>Sign-up</th><th>Users</th></tr></thead>
                     <tbody>
                         {#each providers as provider (provider.id)}
                             {@const preset = presetFor(provider.slug, provider.display_name)}
-                            <tr class="nl-row">
+                            <tr>
                                 <td>
                                     <div class="rs-name">
                                         <span class="svc-tile" style="background: var(--bg-200)">
@@ -136,7 +137,7 @@
                                     </div>
                                 </td>
                                 <td class="cx-num">{provider.issuer_url}</td>
-                                <td><span class="cx-badge {provider.enabled ? 'cx-badge--success' : ''}">{provider.enabled ? "Enabled" : "Disabled"}</span></td>
+                                <td><StatusIndicator tone={provider.enabled ? "success" : ""} label={provider.enabled ? "Enabled" : "Disabled"} /></td>
                                 <td class="cx-soft">{roleName(provider.default_role_id)}</td>
                                 <td class="cx-soft">{provider.auto_provision ? "Automatic" : "Manual"}</td>
                                 <td class="cx-num">{provider.user_count}</td>

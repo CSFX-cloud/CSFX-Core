@@ -38,13 +38,14 @@
             group={rg.group}
             {base}
             health={rg.health}
+            resourceCount={rg.workloads.length + rg.volumes.length + rg.buckets.length}
             onupdated={(updated) => (rg.group = updated)}
             onerror={(message) => (rg.error = message)}
         />
 
         {#if rg.error}<p class="cx-hint cx-hint--error">{rg.error}</p>{/if}
 
-        <GroupStats workloads={rg.workloads} volumes={rg.volumes} buckets={rg.buckets} cidr={rg.group.internal_cidr} />
+        <GroupStats workloads={rg.workloads} volumes={rg.volumes} buckets={rg.buckets} />
         <ResourceTable
             groupId={rg.group.id}
             groupName={rg.group.name}
@@ -57,6 +58,7 @@
             registries={rg.registries}
             gateways={rg.gateways}
             {nodeNames}
+            owners={rg.creators}
             onChanged={rg.load}
             onError={(message) => (rg.error = message)}
         />

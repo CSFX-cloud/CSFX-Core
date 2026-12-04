@@ -4,6 +4,7 @@
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { RESOURCE_TYPES, type ResourceTypeKey } from "$lib/components/resource-group/resource-types";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
 
     let { type, title, children }: { type: ResourceTypeKey; title: string; children: Snippet } = $props();
@@ -18,26 +19,17 @@
 </script>
 
 <div class="db-content">
-    <section class="cx-stage" aria-label={title}>
-        <div class="cx-stage__canvas"></div>
-        <div class="cp-head">
-            <div style="display: grid; gap: 14px">
-                <a class="ga-back" href="/resource-groups/{rg.rgId}/add">
-                    <ChevronLeft class="cx-i" aria-hidden="true" />
-                    Back to add resource
-                </a>
-                <div class="cp-title">
-                    {#if resource}<ServiceIcon name={resource.service} size="xl" />{/if}
-                    <div>
-                        <h1>{title}</h1>
-                        <p>into {rg.group?.name ?? "resource group"}{rg.group ? ` · ${rg.group.internal_cidr}` : ""}</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
+    <PageHeader kind="Add resource" {title} description="into {rg.group?.name ?? 'resource group'}{rg.group ? ` · ${rg.group.internal_cidr}` : ''}">
+        {#snippet icon()}{#if resource}<ServiceIcon name={resource.service} plain />{/if}{/snippet}
+        {#snippet actions()}
+            <a class="cx-btn cx-btn--secondary cx-btn--sm" href="/resource-groups/{rg.rgId}/add">
+                <ChevronLeft class="cx-i" aria-hidden="true" />
+                Back to add resource
+            </a>
+        {/snippet}
+    </PageHeader>
 
-    <section class="cx-panel" aria-label={title}>
+    <section class="cx-surface" aria-label={title}>
         {@render children()}
     </section>
 </div>

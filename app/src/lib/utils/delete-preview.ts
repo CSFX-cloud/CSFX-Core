@@ -1,26 +1,27 @@
 import { listGateways, type Gateway } from "$lib/api/ingress";
 import { listRegistries, type Registry } from "$lib/api/registries";
 import {
+    deleteResourceGroup,
     listResourceGroupBuckets,
     listResourceGroupVolumes,
     listResourceGroupWorkloads,
     stopWorkload,
-    type Bucket,
+    type ResourceGroup,
     type Volume,
     type Workload,
 } from "$lib/api/resource-groups";
 import { listSites, type SiteSummary } from "$lib/api/sites";
 import { listVaults, type Vault } from "$lib/api/vaults";
+import type { DeleteTarget } from "$lib/components/resource-group/delete-dialog.svelte";
+import { favorites } from "$lib/components/shell/favorites.svelte";
+import type { ResourceInventory } from "$lib/utils/inventory-summary";
 
 const ACTIVE_STATUSES = new Set(["pending", "scheduled", "pulling", "creating", "starting", "running"]);
 const STOP_POLL_INTERVAL_MS = 1000;
 const STOP_POLL_ATTEMPTS = 60;
 const ID_PREVIEW_LENGTH = 8;
 
-export interface GroupInventory {
-    workloads: Workload[];
-    volumes: Volume[];
-    buckets: Bucket[];
+export interface GroupInventory extends ResourceInventory {
     vaults: Vault[];
     sites: SiteSummary[];
     registries: Registry[];
@@ -157,4 +158,19 @@ export async function stopAndWait(groupId: string, workloads: Workload[]): Promi
         await pause();
     }
     throw new Error("Timed out waiting for workloads to stop");
+}
+
+export function groupDeleteTarget(group: ResourceGroup, ondeleted: () => Promise<void>): DeleteTarget {
+    return {
+        title: `Delete ${group.name}`,
+        name: group.name,
+        requireStop: true,
+        load: async () => groupDeletePreview(await loadGroupInventory(group.id), group.internal_cidr),
+        run: async (preview, stopRunning) => {
+            if (stopRunning) await stopAndWait(group.id, preview.running);
+            await deleteResourceGroup(group.id);
+            favorites.sync({ ...group, pinned: false });
+            await ondeleted();
+        },
+    };
 }
