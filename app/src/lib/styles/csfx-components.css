@@ -92,10 +92,12 @@
 .cx-root .cx-filter-select--block{display:flex;width:100%}
 .cx-root .cx-filter-select--block svg.cx-i:last-child{margin-left:auto}
 .cx-root .cx-filter-select svg.cx-filter-select__icon{color:var(--ink-muted)}
+.cx-root .db-rail-detail .cx-icon-btn{width:32px;height:32px;border:0;border-radius:6px;color:var(--ink-muted)}
+.cx-root .db-rail-detail .cx-icon-btn:hover:not(:disabled){color:var(--ink)}
 .cx-root .db-rail-detail .cx-icon-btn svg.cx-i{width:14px;height:14px}
 .cx-root .cx-filter-select:hover{background:var(--bg-200);color:var(--ink)}
 .cx-root .cx-filter-select[data-active="true"]{border-style:solid;color:var(--ink)}
-.cx-root .cx-toolbar__icon,.cx-root .db-rail-detail .cx-icon-btn{width:32px;height:32px;border:1px solid var(--border-200);border-radius:6px}
+.cx-root .cx-toolbar__icon{width:32px;height:32px;border:1px solid var(--border-200);border-radius:6px}
 .cx-root .cx-checkbox,.cx-root .cx-copy-id__btn{position:relative;z-index:1}
 .cx-root .cx-ring--accent circle{stroke:var(--border-200);stroke-opacity:1}
 .cx-root .cx-ring--accent circle.cx-ring__fill{stroke:var(--chart-cpu)}
