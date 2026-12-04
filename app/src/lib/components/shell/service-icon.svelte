@@ -2,9 +2,9 @@
     import Icon from "@iconify/svelte";
     import { serviceIcon } from "$lib/components/shell/service-icons";
 
-    const BRAND_SIZES = { md: 18, lg: 22, xl: 28 };
+    const BRAND_SIZES = { sm: 14, md: 18, lg: 22, xl: 28 };
 
-    type Props = { name: string; size?: "md" | "lg" | "xl"; brand?: string | null; plain?: boolean };
+    type Props = { name: string; size?: "sm" | "md" | "lg" | "xl"; brand?: string | null; plain?: boolean };
 
     let { name, size = "md", brand = null, plain = false }: Props = $props();
 
