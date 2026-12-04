@@ -16,6 +16,7 @@
     import WorkloadHero, { type MetaItem } from "$lib/components/workload/workload-hero.svelte";
     import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { formatCapacity, formatUtc } from "$lib/utils/format";
+    import { knownWorkloadIcon } from "$lib/utils/image-icon";
     import { MILLICORES_PER_VCPU } from "$lib/utils/vm-options";
 
     type Tab = "console" | "insights" | "details" | "settings";
@@ -104,7 +105,7 @@
     {:else}
         <WorkloadHero kind="Virtual machine" title={name} id={workload.id} status={workload.status} {meta}>
             {#snippet lead()}
-                <ServiceIcon name="virtual-machines" plain />
+                <ServiceIcon name="virtual-machines" plain brand={knownWorkloadIcon(workload.image, workload.runtime_class)} />
             {/snippet}
             {#snippet actions()}
                 {#if stopped}
