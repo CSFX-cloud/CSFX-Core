@@ -11,7 +11,7 @@
     const SAMPLE_CAPACITY = 60;
     const PERCENT = 100;
 
-    let { workload, history = [] }: { workload: Workload; history?: UsageHistoryPoint[] } = $props();
+    let { workload, kind = "container", history = [] }: { workload: Workload; kind?: string; history?: UsageHistoryPoint[] } = $props();
 
     let samples = $state<UsageHistoryPoint[]>(untrack(() => history));
 
@@ -37,7 +37,7 @@
 </script>
 
 <div class="cx-sections">
-    <SummaryStrip items={workloadUsageItems(workload)} label="Container usage" />
+    <SummaryStrip items={workloadUsageItems(workload)} label="{kind} usage" />
     <section class="cx-section" aria-labelledby="ct-hist">
         <div class="cx-section__head">
             <div>
@@ -54,9 +54,9 @@
         </div>
         <div class="cx-surface">
             {#if stopped || samples.length < 2}
-                <p class="cx-hint" style="padding: 32px 0; text-align: center">{stopped ? "No stats while the container is stopped." : "Collecting samples."}</p>
+                <p class="cx-hint" style="padding: 32px 0; text-align: center">{stopped ? `No stats while the ${kind} is stopped.` : "Collecting samples."}</p>
             {:else}
-                <UsageChart history={samples} range="1h" yMax={ceiling} label="CPU and memory of this container" />
+                <UsageChart history={samples} range="1h" yMax={ceiling} label="CPU and memory of this {kind}" />
             {/if}
         </div>
     </section>

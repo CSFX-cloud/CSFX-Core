@@ -9,6 +9,7 @@
         label: string;
         text: string;
         href?: string;
+        newline?: boolean;
     }
 
     type Props = {
@@ -33,6 +34,7 @@
     {#snippet meta()}
         {#if id}<CopyableId {id} />{/if}
         {#each items as item (item.label)}
+            {#if item.newline}<span class="cx-page-header__break"></span>{/if}
             <span>{item.label} <b>{#if item.href}<a href={item.href}>{item.text}</a>{:else}{item.text}{/if}</b></span>
         {/each}
     {/snippet}

@@ -42,6 +42,8 @@ export function workloadStreamRoutes(workloads: Workload[]): Record<string, unkn
         workloads.flatMap((workload) => [
             [`/workloads/${workload.id}/logs`, `${LOG_LINES.join("\n")}\n`],
             [`/workloads/${workload.id}/exec/ticket`, { ticket: "story" }],
+            [`/workloads/${workload.id}/serial/ticket`, { ticket: "story" }],
+            [`/workloads/${workload.id}/vnc/ticket`, { ticket: "story" }],
         ]),
     );
 }
@@ -49,7 +51,7 @@ export function workloadStreamRoutes(workloads: Workload[]): Record<string, unkn
 export function mockWorkloadSocket(): () => void {
     const original = globalThis.WebSocket;
     globalThis.WebSocket = new Proxy(original, {
-        construct: (target, args) => (String(args[0]).includes("/exec") ? (new StorySocket() as unknown as WebSocket) : new target(args[0], args[1])),
+        construct: (target, args) => (/\/(exec|serial)\b/.test(String(args[0])) ? (new StorySocket() as unknown as WebSocket) : new target(args[0], args[1])),
     });
     return () => {
         globalThis.WebSocket = original;

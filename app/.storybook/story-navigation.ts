@@ -30,6 +30,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/resource-groups\/[^/]+\/?$/, 'pages-resources-resource-group--overview'],
   [/^\/resource-groups\/[^/]+\/settings(\/.*)?$/, 'pages-resources-resource-group--settings'],
   [/^\/resource-groups\/[^/]+\/container\/[^/]+\/?$/, 'pages-resources-container--running'],
+  [/^\/resource-groups\/[^/]+\/vm\/[^/]+\/?$/, 'pages-resources-virtual-machine--performance'],
 ];
 
 function storyIdFor(pathname: string): string | null {

@@ -11,19 +11,19 @@
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import VmConsolePanel from "$lib/components/vm/vm-console-panel.svelte";
     import VmDetailsTab from "$lib/components/vm/vm-details-tab.svelte";
-        import VmSettingsTab from "$lib/components/vm/vm-settings-tab.svelte";
-    import VmSummaryTab from "$lib/components/vm/vm-summary-tab.svelte";
+    import VmSettingsTab from "$lib/components/vm/vm-settings-tab.svelte";
+    import WorkloadInsightsTab from "$lib/components/workload/workload-insights-tab.svelte";
     import WorkloadHero, { type MetaItem } from "$lib/components/workload/workload-hero.svelte";
     import PageTabs from "$lib/components/design-system/page-tabs.svelte";
-    import { formatCapacity } from "$lib/utils/format";
+    import { formatCapacity, formatUtc } from "$lib/utils/format";
+    import { MILLICORES_PER_VCPU } from "$lib/utils/vm-options";
 
-    type Tab = "summary" | "console" | "settings" | "details";
+    type Tab = "console" | "insights" | "details" | "settings";
 
     const POLL_INTERVAL_MS = 5000;
-    const MILLICORES_PER_CORE = 1000;
     const TABS: { id: Tab; label: string }[] = [
-        { id: "summary", label: "Summary" },
         { id: "console", label: "Console" },
+        { id: "insights", label: "Performance" },
         { id: "details", label: "Details" },
         { id: "settings", label: "Settings" },
     ];
@@ -31,7 +31,7 @@
     const rg = useResourceGroupState();
     const workloadId: string = page.params.workloadId ?? "";
 
-    let tab = $state<Tab>("summary");
+    let tab = $state<Tab>("console");
     let actionError = $state<string | null>(null);
     let actionBusy = $state(false);
     let nodeIp = $state<string | null>(null);
@@ -48,10 +48,11 @@
     const meta = $derived<MetaItem[]>(
         workload
             ? [
-                  { label: "Node IP", text: nodeIp ?? "no node" },
-                  { label: "Compute", text: `${workload.cpu_millicores / MILLICORES_PER_CORE} vCPU · ${formatCapacity(workload.memory_bytes)}` },
-                  { label: "Disk", text: formatCapacity(workload.disk_bytes) },
+                  { label: "Image", text: workload.image },
+                  { label: "Compute", text: `${workload.cpu_millicores / MILLICORES_PER_VCPU} vCPU · ${formatCapacity(workload.memory_bytes)}` },
                   { label: "Group", text: rg.group?.name ?? "Resource group", href: `/resource-groups/${rg.rgId}` },
+                  ...(nodeIp ? [{ label: "Node", text: nodeIp, newline: true }] : []),
+                  { label: "Created", text: `${formatUtc(workload.created_at)} UTC`, newline: !nodeIp },
               ]
             : [],
     );
@@ -107,12 +108,12 @@
             {/snippet}
             {#snippet actions()}
                 {#if stopped}
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionBusy} onclick={() => runAction(restartWorkload, "Failed to start VM")}>
-                        <Play class="cx-i" aria-hidden="true" />Start VM
+                    <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Start" title="Start" onclick={() => runAction(restartWorkload, "Failed to start VM")}>
+                        <Play class="cx-i" aria-hidden="true" />
                     </button>
                 {:else}
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionBusy} onclick={() => runAction(stopWorkload, "Failed to stop VM")}>
-                        <Square class="cx-i" aria-hidden="true" />Stop
+                    <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Stop" title="Stop" onclick={() => runAction(stopWorkload, "Failed to stop VM")}>
+                        <Square class="cx-i" aria-hidden="true" />
                     </button>
                 {/if}
                 <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Restart" title="Restart" onclick={() => runAction(restartWorkload, "Failed to restart VM")}>
@@ -127,12 +128,12 @@
 
         {#if actionError}<p class="cx-hint cx-hint--error">{actionError}</p>{/if}
 
-        {#if tab === "summary"}
-            <VmSummaryTab {workload} {nodeIp} />
-        {:else if tab === "console"}
+        {#if tab === "console"}
             {#key workload.id}
                 <VmConsolePanel {workload} onchange={rg.load} />
             {/key}
+        {:else if tab === "insights"}
+            <WorkloadInsightsTab {workload} kind="VM" />
         {:else if tab === "settings"}
             <VmSettingsTab {workload} rgId={rg.rgId} volumes={rg.volumes} cidr={rg.group?.internal_cidr ?? ""} {usedIps} onSaved={rg.load} />
         {:else}

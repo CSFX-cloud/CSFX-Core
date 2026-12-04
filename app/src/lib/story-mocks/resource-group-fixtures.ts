@@ -84,6 +84,24 @@ const rollingNext = workload({ name: "api-backend", status: "running", image: "t
 
 export const rollout = { previous, next: rollingNext };
 
+const vm = (overrides: Partial<Workload>): Workload =>
+    workload({
+        runtime_class: "vm",
+        image: "ubuntu-24.04-cloudimg",
+        cpu_millicores: 2000,
+        memory_bytes: 4_294_967_296,
+        disk_bytes: 21_474_836_480,
+        memory_usage_bytes: 1_610_612_736,
+        volume_usage: null,
+        vm_config: { architecture: "x86_64", nic_model: "virtio", extra_nics: [{ ip: "10.42.0.21" }] },
+        ...overrides,
+    });
+
+export const sampleVms = {
+    running: vm({ name: "build-runner", guest_ip: "10.42.0.20", network_rx_bytes: 1_288_490_188, network_tx_bytes: 402_653_184, volume_mounts: [{ volume_id: WEB_ASSETS_ID, mount_path: "/dev/vdb" }] }),
+    stopped: vm({ name: "windows-test", image: "windows-server-2025", status: "stopped", desired_state: "stopped", guest_ip: "10.42.0.30", vm_config: { architecture: "x86_64", nic_model: "e1000e" } }),
+};
+
 export const sampleWorkloads: Workload[] = [
     workload({
         name: "nginx-frontend",
@@ -117,6 +135,8 @@ export const sampleWorkloads: Workload[] = [
     workload({ name: "cache-warmer", status: "restarting", restart_count: 3, max_restarts: 5 }),
     previous,
     rollingNext,
+    sampleVms.running,
+    sampleVms.stopped,
 ];
 export const sampleVolumes: Volume[] = [volume({ id: WEB_ASSETS_ID, name: "web-assets" }), volume({ id: DB_DATA_ID, name: "db-data", status: "attached", size_gb: 20 })];
 export const sampleBuckets: Bucket[] = [bucket({})];

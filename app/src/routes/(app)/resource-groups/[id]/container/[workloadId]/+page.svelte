@@ -6,7 +6,7 @@
     import { auth } from "$lib/auth/store.svelte";
     import { getNode } from "$lib/api/nodes";
     import { deleteWorkload, restartWorkload, stopWorkload } from "$lib/api/resource-groups";
-    import ContainerInsightsTab from "$lib/components/resource-group/container-insights-tab.svelte";
+    import WorkloadInsightsTab from "$lib/components/workload/workload-insights-tab.svelte";
     import ContainerLogsTab from "$lib/components/resource-group/container-logs-tab.svelte";
     import ContainerNetworkTab from "$lib/components/resource-group/container-network-tab.svelte";
     import ContainerSettingsTab from "$lib/components/resource-group/container-settings-tab.svelte";
@@ -59,8 +59,8 @@
     const meta = $derived<MetaItem[]>([
         { label: "Image", text: container?.image ?? "" },
         { label: "Group", text: rg.group?.name ?? "Resource group", href: `/resource-groups/${rg.rgId}` },
-        ...(nodeName ? [{ label: "Node", text: nodeName }] : []),
-        ...(container ? [{ label: "Created", text: `${formatUtc(container.created_at)} UTC` }] : []),
+        ...(nodeName ? [{ label: "Node", text: nodeName, newline: true }] : []),
+        ...(container ? [{ label: "Created", text: `${formatUtc(container.created_at)} UTC`, newline: !nodeName }] : []),
     ]);
 
     async function runAction(action: (id: string) => Promise<unknown>, failure: string) {
@@ -114,12 +114,12 @@
             {/snippet}
             {#snippet actions()}
                 {#if stopped}
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionBusy} onclick={() => runAction(restartWorkload, "Failed to start container")}>
-                        <Play class="cx-i" aria-hidden="true" />Start
+                    <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Start" title="Start" onclick={() => runAction(restartWorkload, "Failed to start container")}>
+                        <Play class="cx-i" aria-hidden="true" />
                     </button>
                 {:else}
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionBusy} onclick={() => runAction(stopWorkload, "Failed to stop container")}>
-                        <Square class="cx-i" aria-hidden="true" />Stop
+                    <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Stop" title="Stop" onclick={() => runAction(stopWorkload, "Failed to stop container")}>
+                        <Square class="cx-i" aria-hidden="true" />
                     </button>
                 {/if}
                 <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Restart" title="Restart" onclick={() => runAction(restartWorkload, "Failed to restart container")}>
@@ -140,7 +140,7 @@
         {:else if tab === "shell"}
             <ContainerShellTab workload={container} onstart={() => runAction(restartWorkload, "Failed to start container")} />
         {:else if tab === "insights"}
-            <ContainerInsightsTab workload={container} />
+            <WorkloadInsightsTab workload={container} />
         {:else if tab === "network"}
             <ContainerNetworkTab workload={container} rgId={rg.rgId} groupName={rg.group?.name ?? "the group"} cidr={rg.group?.internal_cidr ?? "—"} />
         {:else if tab === "storage"}

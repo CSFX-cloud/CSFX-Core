@@ -101,8 +101,8 @@
                 <ServiceIcon name="docker-compose" plain />
             {/snippet}
             {#snippet actions()}
-                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={actionBusy} onclick={() => runAction(stopStack, "Failed to stop stack")}>
-                    <Square class="cx-i" aria-hidden="true" />Stop
+                <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Stop" title="Stop" onclick={() => runAction(stopStack, "Failed to stop stack")}>
+                    <Square class="cx-i" aria-hidden="true" />
                 </button>
                 <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Restart stack" title="Restart stack" onclick={() => runAction(restartStack, "Failed to restart stack")}>
                     <RefreshCw class="cx-i" aria-hidden="true" />

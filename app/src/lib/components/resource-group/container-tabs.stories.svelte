@@ -4,7 +4,7 @@
 	import { signedInPage } from "$lib/story-mocks/app-state";
 	import { GROUP_ID, sampleGroup, sampleVolumes, sampleWorkloads, usageHistory } from "$lib/story-mocks/resource-group-fixtures";
 	import { storageRows } from "$lib/utils/storage";
-	import ContainerInsightsTab from "./container-insights-tab.svelte";
+	import WorkloadInsightsTab from "$lib/components/workload/workload-insights-tab.svelte";
 	import ContainerNetworkTab from "./container-network-tab.svelte";
 	import ContainerSettingsTab from "./container-settings-tab.svelte";
 	import StorageUsageTab from "./storage-usage-tab.svelte";
@@ -21,7 +21,7 @@
 </script>
 
 <Story asChild name="Performance">
-	<div class="cx-root"><ContainerInsightsTab workload={container} history={usageHistory()} /></div>
+	<div class="cx-root"><WorkloadInsightsTab workload={container} history={usageHistory()} /></div>
 </Story>
 
 <Story asChild name="Network">
