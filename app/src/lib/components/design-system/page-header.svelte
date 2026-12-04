@@ -3,7 +3,7 @@
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
 
     type Props = {
-        kind: string;
+        kind?: string;
         title: string;
         label?: string;
         description?: string | null;
@@ -14,7 +14,7 @@
         children?: Snippet;
     };
 
-    let { kind, title, label = `${kind} ${title}`, description, icon, status, actions, meta, children }: Props = $props();
+    let { kind, title, label = kind ? `${kind} ${title}` : title, description, icon, status, actions, meta, children }: Props = $props();
 
     $effect(() => {
         breadcrumb.hide(true);
@@ -27,7 +27,7 @@
         <div class="cx-page-header__title">
             {#if icon}<span class="cx-page-header__icon" aria-hidden="true">{@render icon()}</span>{/if}
             <div>
-                <p class="cx-page-header__kind">{kind}</p>
+                {#if kind}<p class="cx-page-header__kind">{kind}</p>{/if}
                 <div class="cx-page-header__title-row">
                     <h1>{title}</h1>
                     {@render status?.()}

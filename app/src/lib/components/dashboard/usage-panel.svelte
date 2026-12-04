@@ -28,9 +28,9 @@
             <h2 id="db-usage-title">Live usage</h2>
             <p>Cluster-wide, all online servers</p>
         </div>
-        <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Time range">
+        <div class="cx-segmented" role="group" aria-label="Time range">
             {#each RANGES as entry (entry.value)}
-                <button class="cx-tab" role="tab" type="button" aria-selected={entry.value === range} onclick={() => onrange(entry.value)}>
+                <button type="button" aria-pressed={entry.value === range} onclick={() => onrange(entry.value)}>
                     {entry.label}
                 </button>
             {/each}

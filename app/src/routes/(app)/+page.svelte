@@ -23,8 +23,7 @@
     } from "$lib/api/resource-groups";
     import { clusterUptimePercent, toUsageSample } from "$lib/utils/cluster-metrics";
     import { alertTitle, countServices } from "$lib/utils/dashboard";
-    import { formatUtcTime } from "$lib/utils/format";
-    import { LayoutDashboard, Plus } from "@lucide/svelte";
+    import { Plus } from "@lucide/svelte";
     import AlertsPanel from "$lib/components/dashboard/alerts-panel.svelte";
     import ServersPanel from "$lib/components/dashboard/servers-panel.svelte";
     import ServicesPanel from "$lib/components/dashboard/services-panel.svelte";
@@ -38,7 +37,6 @@
     const SERVICES_INTERVAL_MS = 10000;
     const UPTIME_INTERVAL_MS = 60000;
     const USAGE_INTERVAL_MS = 30000;
-    const ICON_SIZE = 24;
 
     let stats = $state<ClusterStats | null>(null);
     let usageHistory = $state<UsageHistoryPoint[]>([]);
@@ -51,7 +49,6 @@
     let events = $state<AlertEvent[]>([]);
     let loading = $state(true);
     let failures = $state<Record<string, string>>({});
-    let updatedAt = $state(new Date());
 
     const error = $derived(Object.values(failures)[0] ?? null);
     const latestUsage = $derived(stats ? toUsageSample(stats) : null);
@@ -81,7 +78,6 @@
     const refreshLive = () =>
         guarded("stats", async () => {
             stats = await getClusterStats();
-            updatedAt = new Date();
         });
     const refreshNodes = () => guarded("nodes", async () => (nodes = await listNodes()));
     const refreshEvents = () => guarded("events", async () => (events = await listEvents()));
@@ -133,19 +129,13 @@
 </script>
 
 <div class="db-content">
-    <PageHeader kind="Home" title="Overview" description={`Welcome back${auth.user ? `, ${auth.user.username}` : ""}. Your cluster at a glance.`}>
-        {#snippet icon()}<LayoutDashboard size={ICON_SIZE} strokeWidth={1.5} />{/snippet}
+    <PageHeader title={`Welcome back${auth.user ? `, ${auth.user.username}` : ""}`} description="Your cluster at a glance.">
         {#snippet actions()}
+            {#if !loading}<HealthPill items={attention} onclick={() => goto("/notifications")} />{/if}
             <a class="cx-btn cx-btn--primary cx-btn--sm" href="/resource-groups">
                 <Plus class="cx-i" aria-hidden="true" />
                 Create
             </a>
-        {/snippet}
-        {#snippet meta()}
-            {#if !loading}
-                <HealthPill items={attention} onclick={() => goto("/notifications")} />
-                <span>Updated <b>{formatUtcTime(updatedAt)}</b> UTC</span>
-            {/if}
         {/snippet}
     </PageHeader>
 

@@ -1,8 +1,8 @@
 <script lang="ts">
     import { BellOff, ChevronRight } from "@lucide/svelte";
     import type { AlertEvent } from "$lib/api/events";
-    import AlertIcon from "$lib/components/dashboard/alert-icon.svelte";
     import EmptyState from "$lib/components/dashboard/empty-state.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { alertHref, alertTitle, alertTone, parseTimestamp, relativeTime } from "$lib/utils/dashboard";
 
     const VISIBLE_ALERTS = 3;
@@ -22,29 +22,27 @@
         </div>
         <a class="cx-btn cx-btn--ghost cx-btn--sm" href="/notifications">View all<ChevronRight class="cx-i cx-chev" aria-hidden="true" /></a>
     </div>
-    <div class="cx-surface db-alerts">
-        {#if loading}
-            <div class="db-alerts__list">
-                {#each { length: VISIBLE_ALERTS } as _, index (index)}
-                    <span class="db-skeleton db-skeleton--alert" aria-hidden="true"></span>
-                {/each}
-            </div>
-        {:else if recent.length === 0}
-            <EmptyState icon={BellOff} label="No events" />
-        {:else}
-            <div class="db-alerts__list">
-                {#each recent as event (event.id)}
-                    <a class="cx-alert cx-alert--{alertTone(event)}" href={alertHref(event)}>
-                        <AlertIcon {event} />
-                        <span class="cx-alert__title">
-                            {alertTitle(event)}
-                            {#if event.status === "open"}<span class="cx-alert__new">NEW</span>{/if}
-                        </span>
-                        <span class="cx-alert__time">{relativeTime(event.created_at, now)}</span>
-                        <span class="cx-alert__body">{event.message ?? event.event_type}</span>
-                    </a>
-                {/each}
-            </div>
-        {/if}
-    </div>
+    {#if loading}
+        <div class="db-skeleton-list cx-surface" aria-hidden="true">
+            {#each { length: VISIBLE_ALERTS } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
+        </div>
+    {:else if recent.length === 0}
+        <div class="cx-surface"><EmptyState icon={BellOff} label="No events" /></div>
+    {:else}
+        <div class="cx-table-frame">
+            <table class="cx-table cx-data-table">
+                <thead><tr><th>Event</th><th>Message</th><th>When</th></tr></thead>
+                <tbody>
+                    {#each recent as event (event.id)}
+                        {@const tone = alertTone(event)}
+                        <tr>
+                            <td class="db-cell-fit"><a class="cx-link" href={alertHref(event)}><StatusIndicator tone={tone === "muted" ? "" : tone} label={alertTitle(event)} /></a></td>
+                            <td class="cx-soft db-cell-fill" title={event.message ?? event.event_type}>{event.message ?? event.event_type}</td>
+                            <td class="cx-soft db-cell-fit">{relativeTime(event.created_at, now)}</td>
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+        </div>
+    {/if}
 </section>

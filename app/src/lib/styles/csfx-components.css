@@ -2,6 +2,7 @@
 .cx-root .cx-page-header__row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-4)}
 .cx-root .cx-page-header__title{display:flex;align-items:center;gap:12px;min-width:0}
 .cx-root .cx-page-header__icon{display:grid;place-items:center;width:30px;height:44px;flex:none;color:var(--ink)}
+.cx-root .cx-page-header__icon .svc-glyph,.cx-root .cx-page-header__icon .svc-glyph svg{width:30px;height:30px}
 .cx-root .cx-page-header__kind{margin:0;font-size:12px;line-height:16px;color:var(--ink-muted)}
 .cx-root .cx-page-header__title-row{display:flex;align-items:center;gap:12px}
 .cx-root .cx-page-header__title h1{margin:0;font:600 24px/30px var(--font-sans);letter-spacing:-0.01em;color:var(--ink)}
@@ -12,6 +13,8 @@
 .cx-root .cx-page-header .cx-icon-btn.nd-danger{color:var(--danger)}
 .cx-root .cx-page-header .cx-icon-btn svg.cx-i{width:14px;height:14px}
 .cx-root .cx-page-header__meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;padding-left:42px;font-size:13px;line-height:18px;color:var(--ink-muted)}
+.cx-root .cx-page-header:not(:has(.cx-page-header__icon)) .cx-page-header__meta{padding-left:0}
+.cx-root .cx-page-header__row:last-child{padding-bottom:14px}
 .cx-root .cx-page-header__meta:last-child{padding-bottom:14px}
 .cx-root .cx-page-header__break{flex-basis:100%;height:0;margin-top:-6px}
 .cx-root .cx-page-header__meta b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
