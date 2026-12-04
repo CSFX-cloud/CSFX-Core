@@ -36,7 +36,8 @@ export function mockApi(routes: Record<string, unknown> = storyApiRoutes): () =>
         if (url.origin !== location.origin || !url.pathname.startsWith(`${API_PREFIX}/`)) return original(input, init);
         const path = url.pathname.slice(API_PREFIX.length);
         if (!(path in routes)) return Response.json({ error: `No story mock for ${path}` }, { status: 404 });
-        const body = routes[path];
+        const entry = routes[path];
+        const body = typeof entry === "function" ? entry(url) : entry;
         return typeof body === "string" ? new Response(body) : Response.json(body);
     };
     return () => {

@@ -15,3 +15,10 @@ export const breadcrumb = {
         hidden = value;
     },
 };
+
+export function hideBreadcrumb() {
+    $effect(() => {
+        breadcrumb.hide(true);
+        return () => breadcrumb.hide(false);
+    });
+}

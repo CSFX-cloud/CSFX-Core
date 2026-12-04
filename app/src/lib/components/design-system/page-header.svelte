@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Snippet } from "svelte";
-    import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
+    import { hideBreadcrumb } from "$lib/components/shell/breadcrumb.svelte";
 
     type Props = {
         kind?: string;
@@ -16,10 +16,7 @@
 
     let { kind, title, label = kind ? `${kind} ${title}` : title, description, icon, status, actions, meta, children }: Props = $props();
 
-    $effect(() => {
-        breadcrumb.hide(true);
-        return () => breadcrumb.hide(false);
-    });
+    hideBreadcrumb();
 </script>
 
 <section class="cx-page-header" aria-label={label}>

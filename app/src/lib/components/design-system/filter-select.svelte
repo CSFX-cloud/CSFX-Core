@@ -19,24 +19,25 @@
         options: Option[];
         value?: string;
         values?: string[];
-        allLabel?: string;
+        allLabel?: string | null;
         block?: boolean;
+        icon?: Component;
         optionIcon?: Snippet<[string]>;
     };
 
-    let { label, options, value = $bindable(""), values = $bindable(), allLabel = "All", block = false, optionIcon }: Props = $props();
+    let { label, options, value = $bindable(""), values = $bindable(), allLabel = "All", block = false, icon: LabelIcon, optionIcon }: Props = $props();
 
     const menu = new AnchoredMenu();
     let search = $state("");
 
     const multiple = $derived(values !== undefined);
-    const baseEntries = $derived(multiple ? options : [{ value: "", label: allLabel }, ...options]);
+    const baseEntries = $derived(multiple || allLabel === null ? options : [{ value: "", label: allLabel }, ...options]);
     const entries = $derived(baseEntries.filter((entry) => entry.label.toLowerCase().includes(search.trim().toLowerCase())));
     const active = $derived(multiple ? (values?.length ?? 0) > 0 : value !== "");
     const selectedLabel = $derived.by(() => {
-        if (!multiple) return baseEntries.find((entry) => entry.value === value)?.label ?? allLabel;
-        if (values?.length === 1) return options.find((option) => option.value === values?.[0])?.label ?? allLabel;
-        return values?.length ? `${values.length} selected` : allLabel;
+        if (!multiple) return baseEntries.find((entry) => entry.value === value)?.label ?? allLabel ?? "";
+        if (values?.length === 1) return options.find((option) => option.value === values?.[0])?.label ?? allLabel ?? "";
+        return values?.length ? `${values.length} selected` : (allLabel ?? "");
     });
     const isChecked = (entry: string) => (multiple ? (values?.includes(entry) ?? false) : entry === value);
 
@@ -63,6 +64,7 @@
 <svelte:window onclick={menu.closeOnOutside} onkeydown={menu.closeOnKey} onscroll={menu.close} onresize={menu.close} />
 
 <button class="cx-filter-select" class:cx-filter-select--block={block} type="button" data-active={active} aria-haspopup="menu" aria-expanded={menu.open} bind:this={menu.trigger} onclick={menu.toggle}>
+    {#if LabelIcon}<LabelIcon class="cx-i cx-filter-select__icon" aria-hidden="true" />{/if}
     {label}<b>{selectedLabel}</b>
     <ChevronDown class="cx-i" aria-hidden="true" />
 </button>

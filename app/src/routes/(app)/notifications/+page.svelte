@@ -107,7 +107,7 @@
     onMount(load);
 </script>
 
-<div class="db-content nt-page">
+<div class="db-content db-rail-page">
     <PageHeader title="Notifications" description={openCount ? `${openCount} open, ${criticalCount} critical` : "You are all caught up."}>
         {#snippet actions()}
             <a class="cx-btn cx-btn--ghost cx-btn--sm" href="/admin/settings/notifications">
@@ -131,8 +131,8 @@
     {:else if events.length > 0}
         <SummaryStrip items={summary} label="Notification counts" />
 
-        <div class="nt-main">
-            <aside class="nt-rail" aria-label="Filters">
+        <div class="db-rail-layout">
+            <aside class="db-rail" aria-label="Filters">
                 <div>
                     <h2>Inbox</h2>
                     <div class="cx-segmented" role="group" aria-label="Inbox">
@@ -147,7 +147,7 @@
                 <FilterSelect block label="When" options={WHEN_OPTIONS} allLabel="Any time" bind:value={when} />
             </aside>
 
-            <div class="nt-body">
+            <div class="db-rail-body">
                 <div class="cx-toolbar">
                     <label class="cx-search-field">
                         <Search class="cx-i" aria-hidden="true" />
@@ -155,7 +155,7 @@
                     </label>
                 </div>
 
-                <div class="nt-split">
+                <div class="db-rail-split">
                     <div class="cx-table-frame">
                         <table class="cx-table cx-data-table">
                             <thead><tr><th>Severity</th><th>Event</th><th>Message</th><th>Status</th><th>When</th></tr></thead>
@@ -176,7 +176,7 @@
                     </div>
 
                     {#if selected}
-                        <aside class="cx-surface nt-detail" aria-label="Notification details">
+                        <aside class="cx-surface db-rail-detail" aria-label="Notification details">
                             <div class="cx-section">
                                 <div class="cx-section__head">
                                     <div>
