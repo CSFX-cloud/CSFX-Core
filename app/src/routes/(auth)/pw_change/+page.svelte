@@ -1,8 +1,6 @@
 <script lang="ts">
-    import { Button } from "$lib/components/ui/button/index.js";
-    import { Input } from "$lib/components/ui/input/index.js";
-    import { Label } from "$lib/components/ui/label/index.js";
-    import { Lock, CircleCheck } from "@lucide/svelte";
+    import { ChevronRight, CircleCheck } from "@lucide/svelte";
+    import PasswordInput from "$lib/components/auth/password-input.svelte";
     import { goto } from "$app/navigation";
     import { changePassword } from "$lib/auth/api";
     import { auth } from "$lib/auth/store.svelte";
@@ -11,12 +9,15 @@
 
     type Status = "idle" | "loading" | "success";
 
+    const MIN_PASSWORD_LENGTH = 8;
+
     let newPassword = $state("");
     let confirmPassword = $state("");
     let status = $state<Status>("idle");
 
+    const tooShort = $derived(newPassword.length > 0 && newPassword.length < MIN_PASSWORD_LENGTH);
     const mismatch = $derived(confirmPassword.length > 0 && newPassword !== confirmPassword);
-    const canSubmit = $derived(newPassword.length >= 8 && newPassword === confirmPassword && status === "idle");
+    const canSubmit = $derived(newPassword.length >= MIN_PASSWORD_LENGTH && newPassword === confirmPassword && status === "idle");
 
     async function handleSubmit() {
         if (!canSubmit || !auth.user) return;
@@ -34,55 +35,42 @@
     }
 </script>
 
-<img
-    src="/logo/logo-csfx.svg"
-    alt="CSFX Logo"
-    class="size-20 mb-6 rounded-md p-2 invert dark:invert-0"
-/>
-<h1 class="text-2xl font-light mb-2">Change Password</h1>
-<p class="text-sm text-muted-foreground mb-10">A new password is required before continuing</p>
+<form
+    class="su-pane"
+    onsubmit={(event) => {
+        event.preventDefault();
+        handleSubmit();
+    }}
+>
+    <div style="display: grid; gap: 12px">
+        <h1 class="cx-headline cx-auth__title">Change your password.</h1>
+        <p class="su-lead">A new password is required before you continue.</p>
+    </div>
 
-<form onsubmit={(e) => { e.preventDefault(); handleSubmit(); }} class="flex flex-col">
-    <div class="flex flex-col gap-1 mb-4">
-        <Label for="new-password" class="text-xs font-bold mb-1">New Password</Label>
-        <div class="relative">
-            <Lock class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-            <Input
-                id="new-password"
-                type="password"
-                placeholder="••••••••"
-                class="pl-9"
-                bind:value={newPassword}
-                autocomplete="new-password"
-            />
+    <div style="display: grid; gap: 16px">
+        <div class="cx-field">
+            <label class="cx-label" for="new-password">New password</label>
+            <PasswordInput id="new-password" autocomplete="new-password" placeholder="At least {MIN_PASSWORD_LENGTH} characters" bind:value={newPassword} />
+            {#if tooShort}
+                <p class="cx-hint cx-hint--error">
+                    At least {MIN_PASSWORD_LENGTH} characters ({newPassword.length} / {MIN_PASSWORD_LENGTH})
+                </p>
+            {/if}
+        </div>
+        <div class="cx-field">
+            <label class="cx-label" for="confirm-password">Confirm password</label>
+            <PasswordInput id="confirm-password" autocomplete="new-password" invalid={mismatch} bind:value={confirmPassword} />
+            {#if mismatch}<p class="cx-hint cx-hint--error">Passwords do not match</p>{/if}
         </div>
     </div>
 
-    <div class="flex flex-col gap-1 mb-6">
-        <Label for="confirm-password" class="text-xs font-bold mb-1">Confirm Password</Label>
-        <div class="relative">
-            <Lock class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-            <Input
-                id="confirm-password"
-                type="password"
-                placeholder="••••••••"
-                class="pl-9 {mismatch ? 'border-destructive' : ''}"
-                bind:value={confirmPassword}
-                autocomplete="new-password"
-            />
-        </div>
-        {#if mismatch}
-            <p class="text-xs text-destructive mt-1">Passwords do not match</p>
-        {/if}
-    </div>
-
-    <Button class="w-full" type="submit" disabled={!canSubmit}>
+    <button class="cx-btn cx-btn--primary cx-btn--block" type="submit" disabled={!canSubmit} aria-busy={status === "loading"}>
         {#if status === "loading"}
             <Spinner />
         {:else if status === "success"}
-            <CircleCheck class="size-4 animate-in zoom-in-50 duration-300" />
+            <CircleCheck class="cx-i" aria-hidden="true" />
         {:else}
-            Change Password
+            Change password <ChevronRight class="cx-i cx-chev" aria-hidden="true" />
         {/if}
-    </Button>
+    </button>
 </form>
