@@ -6,6 +6,10 @@
 	import AuthPage from "./+page.svelte";
 
 	const routes = { "/setup/status": { state: "ready", version: "0.42.0", ca_fingerprint: null }, "/auth/providers": [] };
+	const ssoProviders = [
+		{ slug: "keycloak", display_name: "Keycloak" },
+		{ slug: "entra", display_name: "Microsoft Entra ID" },
+	];
 
 	const { Story } = defineMeta({
 		title: "Pages/Auth/Login",
@@ -15,5 +19,9 @@
 </script>
 
 <Story name="Default">
+	<AuthLayout><AuthPage /></AuthLayout>
+</Story>
+
+<Story name="With SSO providers" beforeEach={() => mockApi({ ...routes, "/auth/providers": ssoProviders })}>
 	<AuthLayout><AuthPage /></AuthLayout>
 </Story>
