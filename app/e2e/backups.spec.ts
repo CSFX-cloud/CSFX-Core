@@ -8,15 +8,16 @@ test.beforeEach(async ({ context }) => {
 
 async function openBackups(page: Page) {
 	await page.goto('/admin/settings/backups');
-	await expect(page.getByRole('heading', { name: /^offsite/ })).toBeVisible();
+	await expect(page.getByRole('cell', { name: /^offsite/ })).toBeVisible();
 }
 
 test('lists export targets and recent exports', async ({ page }) => {
 	await openBackups(page);
 	await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: /^local/ })).toBeVisible();
+	await expect(page.getByRole('cell', { name: /^local/ })).toBeVisible();
 	await expect(page.getByText('upstream service failed: ceph is not configured')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Restore' }).first()).toBeVisible();
+	await page.getByRole('button', { name: 'Actions for export 3f7a0c52' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Restore' })).toBeVisible();
 });
 
 test('starts an export and shows it running', async ({ page }) => {
@@ -24,8 +25,8 @@ test('starts an export and shows it running', async ({ page }) => {
 	await page.getByRole('button', { name: 'New export' }).click();
 	await page.getByLabel('Scope').selectOption('config');
 	await page.getByRole('button', { name: 'Start export' }).click();
-	await expect(page.locator('.cx-badge', { hasText: 'running' })).toBeVisible();
-	await expect(page.locator('.cx-badge', { hasText: 'running' })).toHaveCount(0, { timeout: 15_000 });
+	await expect(page.locator('.cx-status', { hasText: /running/i })).toBeVisible();
+	await expect(page.locator('.cx-status', { hasText: /running/i })).toHaveCount(0, { timeout: 15_000 });
 });
 
 test('adds an encrypted local target only with a matching passphrase', async ({ page }) => {
@@ -40,12 +41,13 @@ test('adds an encrypted local target only with a matching passphrase', async ({ 
 	await expect(page.getByRole('button', { name: 'Save target' })).toBeDisabled();
 	await page.getByLabel('Repeat passphrase').fill('a-long-enough-passphrase');
 	await page.getByRole('button', { name: 'Save target' }).click();
-	await expect(page.getByRole('heading', { name: /^nas/ })).toBeVisible();
+	await expect(page.getByRole('cell', { name: /^nas/ })).toBeVisible();
 });
 
 test('restores a completed export after choosing a target', async ({ page }) => {
 	await openBackups(page);
-	await page.getByRole('button', { name: 'Restore' }).first().click();
+	await page.getByRole('button', { name: 'Actions for export 3f7a0c52' }).click();
+	await page.getByRole('menuitem', { name: 'Restore' }).click();
 	await expect(page.getByText('Matching configuration rows are overwritten')).toBeVisible();
 	await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click();
 	await expect(page.getByText('Restore completed')).toBeVisible();
