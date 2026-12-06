@@ -1,4 +1,5 @@
 <script lang="ts">
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import SideDrawer from "$lib/components/shell/side-drawer.svelte";
     import type { NoteCategory, ReleaseNotes } from "$lib/api/system";
 
@@ -14,11 +15,11 @@
 
     let { open, version, prerelease, htmlUrl, notes, loading = false, onclose }: Props = $props();
 
-    const CATEGORIES: { key: NoteCategory; label: string; badge: string }[] = [
-        { key: "new", label: "New", badge: "cx-badge--success" },
-        { key: "improved", label: "Improved", badge: "" },
-        { key: "fixed", label: "Fixed", badge: "cx-badge--warning" },
-        { key: "security", label: "Security", badge: "cx-badge--info" },
+    const CATEGORIES: { key: NoteCategory; label: string }[] = [
+        { key: "new", label: "New" },
+        { key: "improved", label: "Improved" },
+        { key: "fixed", label: "Fixed" },
+        { key: "security", label: "Security" },
     ];
 
     const sections = $derived(
@@ -28,7 +29,7 @@
 
 <SideDrawer {open} wide title={`v${version}`} subtitle={notes?.date} {onclose}>
     <div class="rn-meta">
-        {#if prerelease}<span class="cx-badge cx-badge--warning">Pre-release</span>{:else}<span class="cx-badge">Stable</span>{/if}
+        <StatusIndicator tone={prerelease ? "warning" : "success"} label={prerelease ? "Pre-release" : "Stable"} />
     </div>
 
     {#if loading}
@@ -38,9 +39,7 @@
     {:else if notes}
         {#if notes.breaking.length > 0}
             <section class="rn-section rn-breaking" role="alert">
-                <h3 class="rn-section__head">
-                    <span class="cx-badge cx-badge--danger">Breaking changes</span>
-                </h3>
+                <h3 class="rn-section__head"><StatusIndicator tone="danger" label="Breaking changes" /></h3>
                 <ul class="rn-list">
                     {#each notes.breaking as entry, entryIndex (entryIndex)}<li>{entry}</li>{/each}
                 </ul>
@@ -49,9 +48,7 @@
         <div class="rn-sections">
             {#each sections as section (section.key)}
                 <section class="rn-section">
-                    <h3 class="rn-section__head">
-                        <span class="cx-badge {section.badge}">{section.label}</span>
-                    </h3>
+                    <h3 class="rn-section__head">{section.label}</h3>
                     <div class="rn-blocks">
                         {#each section.blocks as block, index (index)}
                             {#if block.type === "heading"}

@@ -1,8 +1,9 @@
 <script lang="ts">
-    import { Box, HardDrive, Monitor, Server } from "@lucide/svelte";
-    import type { Node } from "@xyflow/svelte";
+        import type { Node } from "@xyflow/svelte";
     import type { LogsFilter } from "$lib/api/logs";
     import TopologyLogs from "$lib/components/monitoring/topology-logs.svelte";
+    import ServiceIcon from "$lib/components/shell/service-icon.svelte";
+    import { topologyBrand, topologyService } from "$lib/utils/topology-service";
     import SideDrawer from "$lib/components/shell/side-drawer.svelte";
     import { nodeTone, usageTone } from "$lib/utils/dashboard";
     import { formatBytes } from "$lib/utils/format";
@@ -22,8 +23,6 @@
     const groupName = $derived(groupNames.get(groupId) ?? groupId);
     const status = $derived(typeof data.status === "string" ? data.status : "");
     const isVm = $derived(data.runtime_class === "vm");
-
-    const Icon = $derived(kind === "agent" ? Server : kind === "volume" ? HardDrive : isVm ? Monitor : Box);
 
     const subtitle = $derived(
         kind === "agent" ? `${data.role} node` : kind === "volume" ? "Block storage volume" : kind === "workload" ? (isVm ? "Virtual machine" : "Container") : "",
@@ -97,7 +96,7 @@
 
 <SideDrawer open={node !== null} title={String(data.label ?? "")} {subtitle} {onclose}>
     {#snippet header()}
-        <span class="cx-tile-plain nl-tile" aria-hidden="true"><Icon class="cx-i" /></span>
+        <ServiceIcon name={topologyService(kind, data)} brand={topologyBrand(kind, data)} size="lg" />
     {/snippet}
     {#if node}
         {#if kind === "unassigned"}

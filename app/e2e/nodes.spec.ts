@@ -8,9 +8,9 @@ test.beforeEach(async ({ context }) => {
 
 test('lists the nodes reported by the api', async ({ page }) => {
 	await page.goto('/nodes');
-	await expect(page.getByRole('heading', { name: /Nodes\./ })).toBeVisible();
-	await expect(page.getByText('fra-node-01')).toBeVisible();
-	await expect(page.getByText('fra-node-02')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Nodes', exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'fra-node-01' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'fra-node-02' })).toBeVisible();
 });
 
 test('returns to the login form when the session is no longer valid', async ({ page, context }) => {

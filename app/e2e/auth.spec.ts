@@ -75,6 +75,7 @@ test.describe('sign in', () => {
 		await page.locator('#password').fill('secret');
 		await page.getByRole('button', { name: /Sign in/ }).click();
 		await expect(page).toHaveURL(/\/$/);
+		await page.getByRole('complementary', { name: 'Main navigation' }).getByRole('link', { name: 'Settings' }).click();
 		await page.getByRole('button', { name: 'Log out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await page.goto('/nodes');

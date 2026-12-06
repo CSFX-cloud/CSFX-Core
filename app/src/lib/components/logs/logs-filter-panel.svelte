@@ -1,15 +1,15 @@
 <script lang="ts">
-    import { CalendarDays } from "@lucide/svelte";
+    import { Box, Clock, Download, RefreshCw, Search, Server, Tag, TriangleAlert, Workflow, Zap } from "@lucide/svelte";
     import type { LogsFacets } from "$lib/api/logs";
     import type { Node } from "$lib/api/nodes";
-    import { LEVELS, levelMeta, RANGES, toggleValue, type RangeKey } from "$lib/utils/logs";
-    import FacetList from "./facet-list.svelte";
+    import FilterSelect from "$lib/components/design-system/filter-select.svelte";
+    import { CUSTOM_RANGE, LEVELS, levelMeta, RANGE_OPTIONS } from "$lib/utils/logs";
 
     type LogKind = "user" | "system";
 
     type Props = {
         kind: LogKind;
-        range: RangeKey;
+        range: string;
         levels: string[];
         classifications: string[];
         services: string[];
@@ -18,9 +18,13 @@
         agentId: string;
         fromTime: string;
         toTime: string;
+        searchText: string;
+        refreshing: boolean;
         facets: LogsFacets | null;
         nodes: Node[];
         onclear: () => void;
+        onrefresh: () => void;
+        onexport: () => void;
     };
 
     let {
@@ -34,88 +38,68 @@
         agentId = $bindable(),
         fromTime = $bindable(),
         toTime = $bindable(),
+        searchText = $bindable(),
+        refreshing,
         facets,
         nodes,
         onclear,
+        onrefresh,
+        onexport,
     }: Props = $props();
 
-    const kindCounts = $derived(new Map((facets?.kinds ?? []).map((facet) => [facet.value, facet.count])));
-    const streams: { value: LogKind; label: string }[] = [
+    const STREAMS: { value: LogKind; label: string }[] = [
         { value: "system", label: "General" },
         { value: "user", label: "Audit" },
     ];
+
+    const kindCounts = $derived(new Map((facets?.kinds ?? []).map((facet) => [facet.value, facet.count])));
+    const levelOptions = $derived(LEVELS.map((level) => ({ value: level, label: levelMeta(level).label, tone: levelMeta(level).tone })));
+    const nodeOptions = $derived(nodes.map((node) => ({ value: node.id, label: node.name })));
+    const toOptions = (facet: { value: string }[] | undefined) => (facet ?? []).map(({ value }) => ({ value, label: value }));
 </script>
 
-<aside class="lg-side" aria-label="Filters">
-    <div>
-        <h2>Time range</h2>
-        <div style="display: flex; gap: 6px; align-items: center">
-            <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Time range" style="flex: 1">
-                {#each RANGES as entry (entry.key)}
-                    <button class="cx-tab" role="tab" type="button" aria-selected={range === entry.key} style="flex: 1; padding: 0 8px" onclick={() => (range = entry.key)}>
-                        {entry.label}
-                    </button>
-                {/each}
-            </div>
-            <button
-                class="cx-icon-btn cx-icon-btn--sm lg-calendar"
-                type="button"
-                aria-label="Custom range"
-                aria-pressed={range === "custom"}
-                onclick={() => (range = "custom")}
-            >
-                <CalendarDays class="cx-i" aria-hidden="true" />
-            </button>
-        </div>
-        {#if range === "custom"}
-            <div style="display: grid; gap: 8px; margin-top: 10px">
-                <input type="datetime-local" class="cx-input lg-input" aria-label="From" bind:value={fromTime} />
-                <input type="datetime-local" class="cx-input lg-input" aria-label="To" bind:value={toTime} />
-            </div>
-        {/if}
-    </div>
-
-    <div>
-        <h2>Severity</h2>
-        <div class="lg-sev" role="group" aria-label="Severity">
-            {#each LEVELS as level (level)}
-                {@const meta = levelMeta(level)}
-                <button type="button" aria-pressed={levels.includes(level)} onclick={() => (levels = toggleValue(levels, level))}>
-                    <i style="background: {meta.dot}"></i>{meta.label}
-                </button>
-            {/each}
-        </div>
-    </div>
-
+<aside class="db-rail" aria-label="Filters">
     <div>
         <h2>Stream</h2>
-        <div class="cx-tabs cx-tabs--contained cx-tabs--sm cx-tabs--block" role="tablist" aria-label="Stream">
-            {#each streams as stream (stream.value)}
-                <button class="cx-tab" role="tab" type="button" aria-selected={kind === stream.value} style="padding: 0 8px" onclick={() => (kind = stream.value)}>
+        <div class="cx-segmented" role="group" aria-label="Stream">
+            {#each STREAMS as stream (stream.value)}
+                <button type="button" aria-pressed={kind === stream.value} onclick={() => (kind = stream.value)}>
                     {stream.label} {(kindCounts.get(stream.value) ?? 0).toLocaleString()}
                 </button>
             {/each}
         </div>
     </div>
 
-    {#if kind === "system"}
-        <FacetList title="Category" facets={facets?.classifications ?? []} bind:selected={classifications} />
-        <FacetList title="Service" facets={facets?.services ?? []} bind:selected={services} />
-        <div>
-            <h2><label for="lg-node">Node</label></h2>
-            <select class="cx-input lg-select" id="lg-node" bind:value={agentId}>
-                <option value="">All nodes</option>
-                {#each nodes as node (node.id)}
-                    <option value={node.id}>{node.name}</option>
-                {/each}
-            </select>
-        </div>
-    {:else}
-        <FacetList title="Resource" facets={facets?.target_types ?? []} bind:selected={targetTypes} />
-        <FacetList title="Action" facets={facets?.actions ?? []} bind:selected={actions} />
+    <label class="cx-search-field">
+        <Search class="cx-i" aria-hidden="true" />
+        <input type="search" placeholder="Search messages" aria-label="Search messages" bind:value={searchText} />
+    </label>
+
+    <div class="db-actions">
+        <button class="cx-icon-btn cx-toolbar__icon" type="button" aria-label="Refresh" disabled={refreshing} aria-busy={refreshing} onclick={onrefresh}>
+            <RefreshCw class="cx-i {refreshing ? 'db-spin' : ''}" aria-hidden="true" />
+        </button>
+        <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={onexport}>
+            <Download class="cx-i" aria-hidden="true" />
+            Export as CEF
+        </button>
+    </div>
+
+    <FilterSelect block icon={Clock} label="Time range" options={RANGE_OPTIONS} allLabel={null} bind:value={range} />
+    {#if range === CUSTOM_RANGE}
+        <input type="datetime-local" class="cx-input lg-input" aria-label="From" bind:value={fromTime} />
+        <input type="datetime-local" class="cx-input lg-input" aria-label="To" bind:value={toTime} />
     {/if}
 
-    <div class="lg-links">
-        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" style="justify-content: flex-start; padding: 0" onclick={onclear}>Clear filters</button>
-    </div>
+    <FilterSelect block icon={TriangleAlert} label="Severity" options={levelOptions} bind:values={levels} />
+    {#if kind === "system"}
+        <FilterSelect block icon={Tag} label="Category" options={toOptions(facets?.classifications)} bind:values={classifications} />
+        <FilterSelect block icon={Workflow} label="Service" options={toOptions(facets?.services)} bind:values={services} />
+        <FilterSelect block icon={Server} label="Node" options={nodeOptions} allLabel="All nodes" bind:value={agentId} />
+    {:else}
+        <FilterSelect block icon={Box} label="Resource" options={toOptions(facets?.target_types)} bind:values={targetTypes} />
+        <FilterSelect block icon={Zap} label="Action" options={toOptions(facets?.actions)} bind:values={actions} />
+    {/if}
+
+    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={onclear}>Clear filters</button>
 </aside>

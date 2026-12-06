@@ -1,8 +1,10 @@
 <script lang="ts">
     import { Check, Copy, X } from "@lucide/svelte";
     import type { LogEntry } from "$lib/api/logs";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import { createClipboard } from "$lib/utils/clipboard.svelte";
     import { describeAction, levelMeta } from "$lib/utils/logs";
+    import { statusLabel } from "$lib/utils/tone";
 
     type Props = {
         entry: LogEntry;
@@ -35,38 +37,36 @@
     const copied = $derived(clipboard.copiedKey === entry.cef);
 </script>
 
-<aside class="lg-detail" aria-label="Log entry">
-    <div class="lg-detail__head">
-        <span class="cx-num" style="color: var(--ink)">{new Date(entry.created_at).toLocaleString()}</span>
-        <button class="cx-icon-btn cx-icon-btn--sm" type="button" aria-label="Close" onclick={onclose}>
-            <X class="cx-i" aria-hidden="true" />
-        </button>
-    </div>
-
-    <section class="cx-panel lg-detail__panel">
+<aside class="cx-surface db-rail-detail db-rail-detail--sticky" aria-label="Log entry">
+    <div class="cx-section">
+        <div class="cx-section__head">
+            <div>
+                <h2>Log entry</h2>
+                <p>{new Date(entry.created_at).toLocaleString()}</p>
+            </div>
+            <button class="cx-icon-btn" type="button" aria-label="Close" onclick={onclose}>
+                <X class="cx-i" aria-hidden="true" />
+            </button>
+        </div>
+        <p class="lg-detail__text">{description}</p>
         <dl class="nd-kv">
-            <div><dt>Severity</dt><dd><span class="cx-badge {meta.tone ? `cx-badge--${meta.tone}` : ''}">{meta.label}</span></dd></div>
+            <div><dt>Severity</dt><dd><StatusIndicator tone={meta.tone} label={meta.label} /></dd></div>
             {#each rows as [label, value] (label)}
-                <div><dt>{label}</dt><dd style="word-break: break-all">{value}</dd></div>
+                <div><dt>{label}</dt><dd>{value}</dd></div>
             {/each}
             {#each fieldRows as [key, value] (key)}
-                <div><dt>{key}</dt><dd class="mono" style="word-break: break-all">{String(value)}</dd></div>
+                <div><dt>{statusLabel(key)}</dt><dd class="mono">{String(value)}</dd></div>
             {/each}
         </dl>
-    </section>
+    </div>
 
-    <section class="cx-panel lg-detail__panel">
-        <h3 class="cx-panel__title" style="margin-bottom: 8px">Description</h3>
-        <p class="lg-detail__text">{description}</p>
-    </section>
-
-    <section class="cx-panel lg-detail__panel">
-        <div class="cx-panel__head" style="margin-bottom: 8px; align-items: center">
-            <h3 class="cx-panel__title">CEF log</h3>
-            <button class="cx-icon-btn cx-icon-btn--sm" type="button" aria-label={copied ? "Copied" : "Copy CEF log"} onclick={() => clipboard.copy(entry.cef, entry.cef)}>
+    <div class="cx-section">
+        <div class="cx-section__head">
+            <div><h2>CEF log</h2></div>
+            <button class="cx-icon-btn" type="button" aria-label={copied ? "Copied" : "Copy CEF log"} onclick={() => clipboard.copy(entry.cef, entry.cef)}>
                 {#if copied}<Check class="cx-i" aria-hidden="true" />{:else}<Copy class="cx-i" aria-hidden="true" />{/if}
             </button>
         </div>
         <pre class="lg-detail__raw">{entry.cef}</pre>
-    </section>
+    </div>
 </aside>

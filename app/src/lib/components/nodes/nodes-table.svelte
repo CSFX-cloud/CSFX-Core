@@ -1,65 +1,50 @@
 <script lang="ts">
     import { saveBlob } from "$lib/utils/download";
-    import { ArrowUpDown, ChevronRight, Download, Search, Server, ServerOff } from "@lucide/svelte";
+    import { ArrowUpDown, Download, RefreshCw, Search, Server } from "@lucide/svelte";
     import type { Node, NodeMetrics } from "$lib/api/nodes";
-    import EmptyState from "$lib/components/dashboard/empty-state.svelte";
-    import { nodeTone, usageTone } from "$lib/utils/dashboard";
+    import FilterSelect, { statusOptions } from "$lib/components/design-system/filter-select.svelte";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import { usageTone } from "$lib/utils/dashboard";
     import {
         diskPercent,
         formatHeartbeat,
         isInMaintenance,
         maintenanceLabel,
         matchesQuery,
-        matchesTab,
+        matchesStatus,
         memoryPercent,
         nodesCsv,
         sortValue,
         type SortColumn,
-        type StatusTab,
     } from "$lib/utils/nodes";
+    import { statusLabel } from "$lib/utils/tone";
 
-    type Props = { nodes: Node[]; metrics: NodeMetrics[]; loading: boolean; error: string | null };
+    type Props = { nodes: Node[]; metrics: NodeMetrics[]; refreshing: boolean; onRefresh: () => void };
 
-    const TABS: { value: StatusTab; label: string }[] = [
-        { value: "all", label: "All" },
-        { value: "online", label: "Online" },
-        { value: "offline", label: "Offline" },
-    ];
-    const COLUMNS: { column: SortColumn; label: string }[] = [
-        { column: "hostname", label: "Name" },
-        { column: "status", label: "Status" },
-    ];
     const USAGE_COLUMNS: { column: SortColumn; label: string }[] = [
         { column: "cpu", label: "CPU" },
         { column: "memory", label: "Memory" },
         { column: "disk", label: "Disk" },
     ];
-    const SKELETON_ROWS = 3;
 
-    let { nodes, metrics, loading, error }: Props = $props();
+    let { nodes, metrics, refreshing, onRefresh }: Props = $props();
 
     let query = $state("");
-    let tab = $state<StatusTab>("all");
+    let status = $state("");
+    let dense = $state(false);
     let sortColumn = $state<SortColumn>("hostname");
     let sortAscending = $state(true);
 
     const metricsById = $derived(new Map(metrics.map((entry) => [entry.agent_id, entry])));
-    const visible = $derived(
-        nodes
-            .filter((node) => matchesTab(node, tab) && matchesQuery(node, query))
-            .sort((a, b) => compare(a, b)),
-    );
-
-    function count(value: StatusTab): number {
-        return nodes.filter((node) => matchesTab(node, value)).length;
-    }
+    const statuses = $derived(statusOptions(nodes.map((node) => node.status.toLowerCase())));
+    const visible = $derived(nodes.filter((node) => matchesStatus(node, status) && matchesQuery(node, query)).sort(compare));
 
     function compare(a: Node, b: Node): number {
         const left = sortValue(a, metricsById.get(a.id), sortColumn);
         const right = sortValue(b, metricsById.get(b.id), sortColumn);
-        const direction = sortAscending ? 1 : -1;
         if (left === right) return 0;
-        return (left < right ? -1 : 1) * direction;
+        return (left < right ? -1 : 1) * (sortAscending ? 1 : -1);
     }
 
     function toggleSort(column: SortColumn) {
@@ -69,10 +54,6 @@
 
     function exportCsv() {
         saveBlob(new Blob([nodesCsv(visible, metricsById)], { type: "text/csv;charset=utf-8;" }), `nodes-${new Date().toISOString().slice(0, 10)}.csv`);
-    }
-
-    function label(value: string): string {
-        return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
     }
 </script>
 
@@ -87,7 +68,7 @@
 
 {#snippet usage(percent: number | null)}
     {#if percent === null}
-        <span class="cx-num">&mdash;</span>
+        <span class="cx-soft">&mdash;</span>
     {:else}
         <div class="cx-usage {usageTone(percent) ? `cx-usage--${usageTone(percent)}` : ''}">
             <div class="cx-usage__track"><div class="cx-usage__fill" style="width: {percent}%"></div></div>
@@ -96,86 +77,69 @@
     {/if}
 {/snippet}
 
-<section class="cx-panel" aria-labelledby="nl-title">
-    <h2 class="cx-panel__title db-sr-only" id="nl-title">All nodes</h2>
-    <div class="nl-toolbar">
-        <div class="nl-toolbar__left">
-            <div class="cx-input-wrap nl-search">
-                <Search class="cx-i" aria-hidden="true" />
-                <input class="cx-input cx-input--icon" type="search" placeholder="Filter by name or IP" aria-label="Filter nodes" bind:value={query} />
-            </div>
-            <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Status">
-                {#each TABS as entry (entry.value)}
-                    <button class="cx-tab" role="tab" type="button" aria-selected={tab === entry.value} onclick={() => (tab = entry.value)}>
-                        {entry.label} {count(entry.value)}
-                    </button>
-                {/each}
-            </div>
+<section class="rg-list" aria-label="All nodes">
+    <div class="cx-toolbar">
+        <label class="cx-search-field">
+            <Search class="cx-i" aria-hidden="true" />
+            <input type="search" placeholder="Filter by name or IP" aria-label="Filter nodes" bind:value={query} />
+        </label>
+        <FilterSelect label="Status" bind:value={status} options={statuses} />
+        <div class="cx-segmented" role="group" aria-label="Row density">
+            <button type="button" aria-pressed={!dense} onclick={() => (dense = false)}>Comfortable</button>
+            <button type="button" aria-pressed={dense} onclick={() => (dense = true)}>Compact</button>
         </div>
-        <button class="cx-icon-btn cx-icon-btn--sm" type="button" aria-label="Export as CSV" disabled={visible.length === 0} onclick={exportCsv}>
+        <button class="cx-icon-btn cx-toolbar__icon" type="button" aria-label="Export as CSV" title="Export as CSV" disabled={visible.length === 0} onclick={exportCsv}>
             <Download class="cx-i" aria-hidden="true" />
         </button>
+        <button class="cx-icon-btn cx-toolbar__icon" type="button" aria-label="Refresh" disabled={refreshing} aria-busy={refreshing} onclick={onRefresh}>
+            <RefreshCw class="cx-i {refreshing ? 'db-spin' : ''}" aria-hidden="true" />
+        </button>
     </div>
-
-    {#if error}
-        <p class="cx-hint cx-hint--error">{error}</p>
-    {:else if loading}
-        <div class="db-skeleton-list" aria-hidden="true">
-            {#each { length: SKELETON_ROWS } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
-        </div>
-    {:else if nodes.length === 0}
-        <EmptyState icon={ServerOff} label="No nodes registered" />
-    {:else if visible.length === 0}
-        <EmptyState icon={Search} label="No nodes match the current filters" />
-    {:else}
-        <div class="db-scroll">
-            <table class="cx-table">
-                <thead>
+    <div class="cx-table-frame">
+        <table class="cx-table cx-data-table" class:cx-data-table--dense={dense}>
+            <thead>
+                <tr>
+                    {@render sortHeader("hostname", "Name")}
+                    {@render sortHeader("status", "Status")}
+                    <th>ID</th>
+                    <th>IP address</th>
+                    {#each USAGE_COLUMNS as entry (entry.column)}{@render sortHeader(entry.column, entry.label)}{/each}
+                    <th>Last heartbeat (UTC)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {#each visible as node (node.id)}
+                    {@const entry = metricsById.get(node.id)}
                     <tr>
-                        {#each COLUMNS as entry (entry.column)}{@render sortHeader(entry.column, entry.label)}{/each}
-                        <th>IP address</th>
-                        <th>Architecture</th>
-                        {#each USAGE_COLUMNS as entry (entry.column)}{@render sortHeader(entry.column, entry.label)}{/each}
-                        <th>Last heartbeat</th>
-                        <th><span class="db-sr-only">Open</span></th>
+                        <td>
+                            <div class="rs-name">
+                                <Server class="cx-i" aria-hidden="true" />
+                                <span class="rs-text">
+                                    <a class="rs-link" href="/nodes/{node.id}">{node.name}</a>
+                                    <span>{statusLabel(node.role)} &middot; {node.architecture}</span>
+                                </span>
+                            </div>
+                        </td>
+                        <td>
+                            {#if isInMaintenance(node)}
+                                <StatusIndicator tone="warning" label="Maintenance" title={maintenanceLabel(node.maintenance_until ?? "")} />
+                            {:else if node.cordoned}
+                                <StatusIndicator tone="warning" label="Cordoned" />
+                            {:else}
+                                <StatusIndicator status={node.status} />
+                            {/if}
+                        </td>
+                        <td><CopyableId id={node.id} short /></td>
+                        <td class="cx-num">{node.ip_address ?? "—"}</td>
+                        <td>{@render usage(entry?.cpu_usage_percent ?? null)}</td>
+                        <td>{@render usage(memoryPercent(entry))}</td>
+                        <td>{@render usage(diskPercent(entry))}</td>
+                        <td class="cx-num">{formatHeartbeat(node.last_heartbeat)}</td>
                     </tr>
-                </thead>
-                <tbody>
-                    {#each visible as node (node.id)}
-                        {@const entry = metricsById.get(node.id)}
-                        {@const online = node.status.toLowerCase() === "online"}
-                        <tr class="nl-row">
-                            <td>
-                                <div class="nl-cell">
-                                    <span class="{online ? 'cx-tile-glow' : 'cx-tile-plain'} nl-tile" aria-hidden="true"><Server class="cx-i" /></span>
-                                    <div class="nl-host">
-                                        <a href="/nodes/{node.id}">{node.name}</a>
-                                        <span>{node.id.slice(0, 8)} &middot; {node.role}</span>
-                                    </div>
-                                </div>
-                            </td>
-                            <td>
-                                {#if isInMaintenance(node)}
-                                    <span class="cx-badge cx-badge--warning" title={maintenanceLabel(node.maintenance_until ?? "")}>Maintenance</span>
-                                {:else}
-                                    <span class="cx-badge cx-badge--{nodeTone(node.status)}">{label(node.status)}</span>
-                                {/if}
-                            </td>
-                            <td class="cx-num">{node.ip_address ?? "—"}</td>
-                            <td class="cx-soft">{node.architecture}</td>
-                            <td>{@render usage(entry?.cpu_usage_percent ?? null)}</td>
-                            <td>{@render usage(memoryPercent(entry))}</td>
-                            <td>{@render usage(diskPercent(entry))}</td>
-                            <td class="cx-num" style={online || !node.last_heartbeat ? "" : "color: var(--danger)"}>{formatHeartbeat(node.last_heartbeat)}</td>
-                            <td>
-                                <a class="nl-go" href="/nodes/{node.id}" aria-label="Open {node.name} ({node.ip_address ?? node.id.slice(0, 8)})">
-                                    <ChevronRight class="cx-i" aria-hidden="true" />
-                                </a>
-                            </td>
-                        </tr>
-                    {/each}
-                </tbody>
-            </table>
-        </div>
-    {/if}
+                {:else}
+                    <tr><td class="cx-soft" colspan="8">No nodes match the current filters.</td></tr>
+                {/each}
+            </tbody>
+        </table>
+    </div>
 </section>

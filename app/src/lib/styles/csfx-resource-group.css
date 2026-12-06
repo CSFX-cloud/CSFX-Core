@@ -1,0 +1,40 @@
+.cx-root .rg-list{display:grid;gap:12px}
+.cx-root .cx-data-table .rs-name{gap:10px}
+.cx-root .cx-data-table .rs-more{width:26px;height:26px}
+.cx-root .cx-data-table .rs-more svg.cx-i{width:15px;height:15px}
+.cx-root .svc-glyph{display:grid;place-items:center;flex:none;width:18px;height:18px;color:var(--ink-soft)}
+.cx-root .svc-glyph svg.cx-i{width:18px;height:18px}
+.cx-root .rg-roll-row>td{padding:0;height:auto;border-left:2px solid var(--chart-cpu);background:var(--bg-100)}
+.cx-root .rg-roll{display:grid;gap:18px;padding:18px 20px}
+.cx-root .rg-roll h3{margin:0;font:500 14px/20px var(--font-sans);color:var(--ink)}
+.cx-root .rg-roll p{margin:2px 0 0;font-size:12px;color:var(--ink-muted)}
+.cx-root .rg-roll__steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
+.cx-root .rg-roll__steps li{display:grid;gap:4px;font-size:13px;color:var(--ink-muted)}
+.cx-root .rg-roll__bar{height:2px;border-radius:2px;background:var(--border-200)}
+.cx-root .rg-roll__steps .done .rg-roll__bar,.cx-root .rg-roll__steps .active .rg-roll__bar{background:var(--chart-cpu)}
+.cx-root .rg-roll__steps .done b,.cx-root .rg-roll__steps .active b{color:var(--ink)}
+.cx-root .rg-roll__steps b{font-weight:400}
+.cx-root .rg-roll__steps small{font:400 11px/1 var(--font-mono)}
+.cx-root .rg-roll__body{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:32px}
+.cx-root .rg-roll__table{width:100%;border-collapse:collapse;font-size:13px}
+.cx-root .rg-roll__table th{padding:6px 12px 6px 0;font-size:12px;font-weight:400;text-align:left;color:var(--ink-muted)}
+.cx-root .rg-roll__table td{padding:8px 12px 8px 0;border-top:1px solid var(--border-100)}
+.cx-root .rg-roll .num{text-align:right}
+.cx-root .rg-roll .mono{font-family:var(--font-mono);font-size:12px}
+.cx-root .rg-roll__dot{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:2px;background:var(--ink-muted)}
+.cx-root .rg-roll__dot.current{background:var(--chart-cpu)}
+.cx-root .rg-roll__meter{height:6px;margin:10px 0 12px;border-radius:3px;background:var(--ink-muted);overflow:hidden}
+.cx-root .rg-roll__meter span{display:block;height:100%;background:var(--chart-cpu)}
+.cx-root .rg-roll__split ul{display:grid;gap:6px;margin:0;padding:0;list-style:none;font-size:13px}
+.cx-root .rg-roll__split li{display:flex;align-items:center}
+.cx-root .rg-roll__split li b{margin-left:auto;font-weight:400}
+.cx-root .rg-roll__note{display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--border-100)}
+.cx-root .rg-roll__note svg.cx-i{width:14px;height:14px;flex:none}
+.cx-root .rg-roll-btn{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:transparent;color:var(--ink);cursor:pointer;font:inherit;font-size:13px}
+.cx-root .rg-roll-btn small{font:400 12px/1 var(--font-mono);color:var(--ink-muted)}
+.cx-root .rg-roll-btn svg.cx-i{width:14px;height:14px;color:var(--ink-muted)}
+.cx-root .st-in{flex:1;min-height:0}
+.cx-root .st-in .st-main{gap:var(--space-6);grid-template-columns:200px minmax(0,1fr)}
+.cx-root .st-in .st-nav{padding:var(--space-4) 0;border-right:0}
+.cx-root .st-in .st-nav>*{margin-left:0;margin-right:0}
+.cx-root .st-in .st-body{padding:var(--space-4) 0 var(--space-6)}

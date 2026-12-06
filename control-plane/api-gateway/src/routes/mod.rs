@@ -55,6 +55,7 @@ pub mod sso;
 pub mod system;
 pub mod topology;
 pub mod update;
+pub mod update_rollout;
 pub mod users;
 pub mod vaults;
 pub mod volumes;

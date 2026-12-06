@@ -1,7 +1,8 @@
 <script lang="ts">
     import { ChevronLeft, Search } from "@lucide/svelte";
-    import { goto } from "$app/navigation";
-    import EmptyState from "$lib/components/dashboard/empty-state.svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
@@ -29,10 +30,11 @@
         ),
     );
     const tabs = $derived([
-        { value: "all" as Filter, label: `All ${matching.length}` },
+        { id: "all" as Filter, label: "All", count: matching.length },
         ...RESOURCE_CATEGORIES.map((category) => ({
-            value: category.id as Filter,
-            label: `${category.label} ${matching.filter((type) => type.category === category.id).length}`,
+            id: category.id as Filter,
+            label: category.label,
+            count: matching.filter((type) => type.category === category.id).length,
         })),
     ]);
 
@@ -52,57 +54,42 @@
         "web-app": "/add/web-app",
         "container-registry": "/add/registry",
     };
-
-    function pick(key: ResourceTypeKey) {
-        goto(`${base}${ROUTES[key]}`);
-    }
 </script>
 
 <div class="db-content">
-    <section class="cx-stage" aria-label="Add resource">
-        <div class="cx-stage__canvas"></div>
-        <div class="ga-head">
-            <div style="display: grid; gap: 10px">
-                <a class="ga-back" href={base}>
-                    <ChevronLeft class="cx-i" aria-hidden="true" />
-                    Back to {rg.group?.name ?? "resource group"}
-                </a>
-                <h1 class="db-title">
-                    Add a resource.<br />
-                    <span style="color: var(--ink-muted)">It joins {rg.group?.name ?? "the group"}'s network{rg.group ? ` on ${rg.group.internal_cidr}` : ""}.</span>
-                </h1>
-            </div>
-            <div class="cx-input-wrap db-search">
-                <Search class="cx-i" aria-hidden="true" />
-                <input class="cx-input cx-input--icon" type="search" placeholder="Search services" aria-label="Search services" bind:value={searchText} />
-            </div>
-        </div>
-    </section>
+    <PageHeader kind="Add resource" title="Add a resource" description="It joins {rg.group?.name ?? 'the group'}'s network{rg.group ? ` on ${rg.group.internal_cidr}` : ''}.">
+        {#snippet actions()}
+            <a class="cx-btn cx-btn--secondary cx-btn--sm" href={base}>
+                <ChevronLeft class="cx-i" aria-hidden="true" />
+                Back to {rg.group?.name ?? "resource group"}
+            </a>
+        {/snippet}
+        <PageTabs {tabs} active={filter} label="Resource categories" onselect={(id) => (filter = id)} />
+    </PageHeader>
 
-    <div class="ga-tabs">
-        <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Category">
-            {#each tabs as tab (tab.value)}
-                <button class="cx-tab" role="tab" type="button" aria-selected={filter === tab.value} onclick={() => (filter = tab.value)}>{tab.label}</button>
-            {/each}
-        </div>
+    <div class="cx-toolbar">
+        <label class="cx-search-field">
+            <Search class="cx-i" aria-hidden="true" />
+            <input type="search" placeholder="Search services" aria-label="Search services" bind:value={searchText} />
+        </label>
     </div>
 
     {#if sections.length === 0}
-        <EmptyState icon={Search} label="No resource types match the search" />
+        <EmptyState icon={Search} title="No resource types match." description="Try a different search term or category." />
     {:else}
-        <div style="display: grid; gap: 24px">
+        <div class="cx-sections">
             {#each sections as section (section.id)}
-                <section class="ga-sec" aria-labelledby="ga-{section.id}">
-                    <div class="ga-sec__head"><h2 id="ga-{section.id}">/{section.label}</h2><span>{section.types.length}</span></div>
-                    <div class="ga-grid">
+                <section class="cx-section" aria-labelledby="ga-{section.id}">
+                    <div class="cx-section__head"><div><h2 id="ga-{section.id}">{section.label}</h2></div></div>
+                    <div class="cx-choice-grid">
                         {#each section.types as type (type.key)}
-                            <button class="cx-card ga-card" type="button" onclick={() => pick(type.key)}>
+                            <a class="cx-choice" href="{base}{ROUTES[type.key]}">
                                 <ServiceIcon name={type.service} size="lg" />
                                 <span>
                                     <h3>{type.label}</h3>
                                     <p>{type.description}</p>
                                 </span>
-                            </button>
+                            </a>
                         {/each}
                     </div>
                 </section>

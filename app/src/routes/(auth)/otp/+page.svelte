@@ -1,12 +1,11 @@
 <script lang="ts">
-    import { Button } from "$lib/components/ui/button/index.js";
-    import { Label } from "$lib/components/ui/label/index.js";
-    import { CircleCheck } from "@lucide/svelte";
+    import { ChevronRight, CircleCheck } from "@lucide/svelte";
+    import { REGEXP_ONLY_DIGITS } from "bits-ui";
     import { goto } from "$app/navigation";
     import { page } from "$app/state";
     import { safeNextPath } from "$lib/auth/next-path";
     import { onDestroy, onMount } from "svelte";
-    import * as InputOTP from "$lib/components/ui/input-otp/index.js";
+    import CodeInput from "$lib/components/auth/code-input.svelte";
     import { login } from "$lib/auth/api";
     import { pendingLogin } from "$lib/auth/pending-login";
     import Spinner from "$lib/components/ui/spinner/spinner.svelte";
@@ -47,41 +46,35 @@
     });
 </script>
 
-<img
-    src="/logo/logo-csfx.svg"
-    alt="CSFX Logo"
-    class="size-20 mb-6 rounded-md p-2 invert dark:invert-0"
-/>
-<h1 class="text-2xl font-light mb-2">2FA Verification</h1>
-<p class="text-sm text-muted-foreground mb-10">Enter the 6-digit code from your authenticator app</p>
-
-<form onsubmit={(e) => { e.preventDefault(); handleVerify(); }} class="flex flex-col">
-    <div class="flex flex-col gap-1 mb-20">
-        <Label class="text-xs font-bold mb-1">TOTP</Label>
-        <InputOTP.Root maxlength={6} class="w-full" bind:value={otpValue}>
-            {#snippet children({ cells })}
-                <InputOTP.Group class="flex-1">
-                    {#each cells.slice(0, 3) as cell (cell)}
-                        <InputOTP.Slot {cell} class="flex-1 w-full" />
-                    {/each}
-                </InputOTP.Group>
-                <InputOTP.Separator />
-                <InputOTP.Group class="flex-1">
-                    {#each cells.slice(3, 6) as cell (cell)}
-                        <InputOTP.Slot {cell} class="flex-1 w-full" />
-                    {/each}
-                </InputOTP.Group>
-            {/snippet}
-        </InputOTP.Root>
+<form
+    class="su-pane"
+    onsubmit={(event) => {
+        event.preventDefault();
+        handleVerify();
+    }}
+>
+    <div style="display: grid; gap: 12px">
+        <h1 class="cx-headline cx-auth__title">Two-factor verification.</h1>
+        <p class="su-lead">Enter the 6-digit code from your authenticator app.</p>
     </div>
 
-    <Button class="w-full" type="submit" disabled={status !== "idle" || otpValue.length !== 6}>
+    <fieldset class="cx-field" style="border: 0; margin: 0; padding: 0; min-width: 0">
+        <legend class="cx-label" style="padding: 0; margin-bottom: 8px">Authentication code</legend>
+        <CodeInput bind:value={otpValue} length={6} groupSize={3} pattern={REGEXP_ONLY_DIGITS} label="Authentication code" />
+    </fieldset>
+
+    <button
+        class="cx-btn cx-btn--primary cx-btn--block"
+        type="submit"
+        disabled={status !== "idle" || otpValue.length !== 6}
+        aria-busy={status === "loading"}
+    >
         {#if status === "loading"}
             <Spinner />
         {:else if status === "success"}
-            <CircleCheck class="size-4 animate-in zoom-in-50 duration-300" />
+            <CircleCheck class="cx-i" aria-hidden="true" />
         {:else}
-            Verify
+            Verify <ChevronRight class="cx-i cx-chev" aria-hidden="true" />
         {/if}
-    </Button>
+    </button>
 </form>

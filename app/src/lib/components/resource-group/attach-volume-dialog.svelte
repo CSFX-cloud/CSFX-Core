@@ -1,6 +1,6 @@
 <script lang="ts">
     import { createVolume, updateWorkload, type Volume, type Workload } from "$lib/api/resource-groups";
-    import ModalDialog from "./modal-dialog.svelte";
+    import SideDrawer from "$lib/components/shell/side-drawer.svelte";
 
     const NEW_VOLUME = "new";
     const DEFAULT_SIZE_GB = "10";
@@ -9,7 +9,7 @@
 
     let { workload, rgId, available, onAttached }: Props = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let opened = $state(false);
     let choice = $state(NEW_VOLUME);
     let name = $state("");
     let sizeGb = $state(DEFAULT_SIZE_GB);
@@ -25,7 +25,7 @@
     const valid = $derived(pathValid && volumeValid);
 
     export function open() {
-        dialog?.open();
+        opened = true;
     }
 
     async function resolveVolumeId(): Promise<string> {
@@ -42,7 +42,7 @@
             const volumeId = await resolveVolumeId();
             const mounts = [...(workload.volume_mounts ?? []), { volume_id: volumeId, mount_path: mountPath }];
             await updateWorkload(workload.id, { volume_mounts: mounts });
-            dialog?.close();
+            opened = false;
             await onAttached();
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to add volume";
@@ -52,8 +52,9 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="Add volume" subtitle={workload.service_name ?? workload.name} onclose={() => (error = null)}>
+<SideDrawer open={opened} title="Add volume" subtitle={workload.service_name ?? workload.name} onclose={() => ((opened = false), (error = null))}>
     <form
+        id="av-form"
         class="md__fields"
         onsubmit={(event) => {
             event.preventDefault();
@@ -62,7 +63,7 @@
     >
         <div class="cx-field">
             <label class="cx-label" for="av-choice">Volume</label>
-            <select class="cx-input" id="av-choice" bind:value={choice}>
+            <select class="cx-control" id="av-choice" bind:value={choice}>
                 <option value={NEW_VOLUME}>Create new volume</option>
                 {#each available as volume (volume.id)}
                     <option value={volume.id}>{volume.name} ({volume.size_gb} GB)</option>
@@ -72,22 +73,22 @@
         {#if creating}
             <div class="cx-field">
                 <label class="cx-label" for="av-name">Name</label>
-                <input class="cx-input" id="av-name" placeholder="postgres-data" autocomplete="off" bind:value={name} />
+                <input class="cx-control" id="av-name" placeholder="postgres-data" autocomplete="off" bind:value={name} />
             </div>
             <div class="cx-field">
                 <label class="cx-label" for="av-size">Size (GB)</label>
-                <input class="cx-input" id="av-size" type="number" min="1" bind:value={sizeGb} />
+                <input class="cx-control" id="av-size" type="number" min="1" bind:value={sizeGb} />
             </div>
         {/if}
         <div class="cx-field">
             <label class="cx-label" for="av-path">Mount path</label>
-            <input class="cx-input cx-mono" id="av-path" autocomplete="off" bind:value={mountPath} />
+            <input class="cx-control cx-mono" id="av-path" autocomplete="off" bind:value={mountPath} />
             <p class="cx-hint">The container restarts to mount the volume.</p>
         </div>
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-        <div class="md__foot">
-            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
-            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={busy || !valid} aria-busy={busy}>{busy ? "Adding" : "Add"}</button>
-        </div>
     </form>
-</ModalDialog>
+    {#snippet footer()}
+        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (opened = false)}>Cancel</button>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" form="av-form" disabled={busy || !valid} aria-busy={busy}>{busy ? "Adding" : "Add"}</button>
+    {/snippet}
+</SideDrawer>

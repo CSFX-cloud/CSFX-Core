@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { Plus } from "@lucide/svelte";
+    import { Eye, Pencil, Plus, Trash2 } from "@lucide/svelte";
+    import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
+    import type { MenuAction } from "$lib/components/resource-group/menu-action";
     import { deleteRole, listPermissions, listRoles, type Permission, type Role } from "$lib/api/roles";
     import { listResourceGroups, type ResourceGroup } from "$lib/api/resource-groups";
     import { pluralize } from "$lib/utils/format";
@@ -41,6 +43,11 @@
         }
     }
 
+    function roleActions(role: Role): MenuAction[] {
+        const open: MenuAction = { label: role.is_system_role ? "View" : "Edit", icon: role.is_system_role ? Eye : Pencil, onselect: () => drawer?.open(role) };
+        return role.is_system_role ? [open] : [open, { label: "Delete", icon: Trash2, danger: true, onselect: () => (pendingDeleteId = role.id) }];
+    }
+
     function scopeLabel(role: Role): string {
         return role.restrict_resource_groups ? pluralize(role.resource_group_ids.length, "resource group") : "All resource groups";
     }
@@ -50,7 +57,7 @@
 
 <RoleDrawer bind:this={drawer} {permissions} {resourceGroups} onSaved={load} />
 
-<SettingsPage title="Roles" description="Roles bundle permissions. Assign them to users or map them to identity provider groups.">
+<SettingsPage title="Roles" description="Roles bundle permissions. Assign them to users or map them to identity provider groups." {error}>
     {#snippet actions()}
         <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => drawer?.open(null)}>
             <Plus class="cx-i" aria-hidden="true" />
@@ -58,34 +65,41 @@
         </button>
     {/snippet}
 
-    {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-
     {#if loading}
-        <div class="db-skeleton db-skeleton--row" style="height: 96px" aria-hidden="true"></div>
+        <div class="db-skeleton-list" aria-hidden="true">
+            {#each { length: 3 } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
+        </div>
     {:else}
-        <section class="cx-panel st-panel" aria-label="Roles">
-            <div>
-                {#each roles as role (role.id)}
-                    <div class="st-role">
-                        <div style="min-width: 0">
-                            <h3>{role.name}{#if role.is_system_role}<span class="cx-badge">System</span>{/if}</h3>
-                            <p>{role.description ?? "No description"} &middot; {pluralize(role.permission_ids.length, "permission")} &middot; {scopeLabel(role)}</p>
-                        </div>
-                        <div class="db-actions" style="flex-shrink: 0">
-                            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => drawer?.open(role)}>
-                                {role.is_system_role ? "View" : "Edit"}
-                            </button>
-                            {#if !role.is_system_role}
-                                {#if pendingDeleteId === role.id}
-                                    <button class="cx-btn cx-btn--primary cx-btn--sm nd-danger" type="button" onclick={() => remove(role)}>Confirm</button>
-                                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (pendingDeleteId = null)}>Cancel</button>
-                                {:else}
-                                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (pendingDeleteId = role.id)}>Delete</button>
-                                {/if}
-                            {/if}
-                        </div>
-                    </div>
-                {/each}
+        <section aria-label="Roles">
+            <div class="cx-table-frame">
+                <table class="cx-table cx-data-table">
+                    <thead><tr><th>Role</th><th>Type</th><th>Permissions</th><th>Scope</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
+                    <tbody>
+                        {#each roles as role (role.id)}
+                            <tr>
+                                <td>
+                                    <span class="rs-text">
+                                        <button class="rs-link" type="button" onclick={() => drawer?.open(role)}>{role.name}</button>
+                                        <span>{role.description ?? "No description"}</span>
+                                    </span>
+                                </td>
+                                <td class="cx-soft">{role.is_system_role ? "System" : "Custom"}</td>
+                                <td class="cx-num">{role.permission_ids.length}</td>
+                                <td class="cx-soft">{scopeLabel(role)}</td>
+                                <td>
+                                    <div class="db-actions st-row-actions">
+                                        {#if pendingDeleteId === role.id}
+                                            <button class="cx-btn cx-btn--primary cx-btn--sm nd-danger" type="button" onclick={() => remove(role)}>Delete role</button>
+                                            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (pendingDeleteId = null)}>Cancel</button>
+                                        {:else}
+                                            <ActionMenu label="Actions for {role.name}" actions={roleActions(role)} />
+                                        {/if}
+                                    </div>
+                                </td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
             </div>
         </section>
     {/if}

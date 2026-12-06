@@ -10,7 +10,8 @@
         type OrganizationRole,
         type OrganizationUser,
     } from "$lib/api/users";
-    import EmptyState from "$lib/components/dashboard/empty-state.svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import CreateUserDialog from "$lib/components/settings/create-user-dialog.svelte";
     import UserAvatar from "$lib/components/user-avatar.svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
@@ -46,6 +47,7 @@
         try {
             await updateUserRole(selected.id, roleId);
             await load();
+            selectedId = null;
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to update role";
         } finally {
@@ -81,9 +83,9 @@
     onDelete={removeSelected}
 />
 
-<SettingsPage title="Users" description="Manage everyone who can sign in.">
+<SettingsPage title="Users" description="Manage everyone who can sign in." {error}>
     {#snippet actions()}
-        <button class="cx-icon-btn" type="button" style="width: 36px; height: 36px" aria-label="Refresh" disabled={refreshing} onclick={load}>
+        <button class="cx-icon-btn" type="button" aria-label="Refresh" disabled={refreshing} onclick={load}>
             <RefreshCw class="cx-i {refreshing ? 'db-spin' : ''}" aria-hidden="true" />
         </button>
         <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => createDialog?.open()}>
@@ -92,22 +94,20 @@
         </button>
     {/snippet}
 
-    {#if error}
-        <p class="cx-hint cx-hint--error">{error}</p>
-    {:else if loading}
+    {#if loading}
         <div class="db-skeleton-list" aria-hidden="true">
             {#each { length: 3 } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
         </div>
     {:else if users.length === 0}
-        <EmptyState icon={Users} label="No users" />
+        <EmptyState icon={Users} title="No users" description="Create a user so someone can sign in to this cluster." />
     {:else}
-        <section class="cx-panel" aria-label="Users">
-            <div class="db-scroll">
-                <table class="cx-table">
+        <section aria-label="Users">
+            <div class="cx-table-frame">
+                <table class="cx-table cx-data-table">
                     <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Sign-in</th><th>2FA</th><th>Joined</th></tr></thead>
                     <tbody>
                         {#each users as user (user.id)}
-                            <tr class="nl-row">
+                            <tr>
                                 <td>
                                     <div class="rs-name">
                                         <UserAvatar name={user.username} gravatarEmail={user.gravatar_email} />
@@ -116,8 +116,8 @@
                                 </td>
                                 <td class="cx-soft">{user.email ?? user.gravatar_email ?? "\u2014"}</td>
                                 <td class="cx-soft">{user.role_name}</td>
-                                <td><span class="cx-badge">{user.auth_source === "local" ? "Local" : "SSO"}</span></td>
-                                <td><span class="cx-badge {user.two_factor_enabled ? 'cx-badge--success' : ''}">{user.two_factor_enabled ? "On" : "Off"}</span></td>
+                                <td class="cx-soft">{user.auth_source === "local" ? "Local" : "SSO"}</td>
+                                <td><StatusIndicator tone={user.two_factor_enabled ? "success" : ""} label={user.two_factor_enabled ? "On" : "Off"} /></td>
                                 <td class="cx-num">{user.joined_at.slice(0, 10)}</td>
                             </tr>
                         {/each}

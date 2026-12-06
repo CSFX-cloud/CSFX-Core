@@ -150,7 +150,7 @@
 
 {#if loadFailed}
     <div class="su-pane">
-        <h1 class="cx-headline display-md">Control plane is starting.</h1>
+        <h1 class="cx-headline cx-auth__title">Control plane is starting.</h1>
         <p class="su-status">
             <Spinner /> This can take a few minutes after the first boot. Retrying automatically.
         </p>
@@ -173,8 +173,8 @@
             }}
         >
             <div style="display: grid; gap: 12px">
-                <h1 class="cx-headline display-md">Verify this node.</h1>
-                <p style="margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-muted)">
+                <h1 class="cx-headline cx-auth__title">Verify this node.</h1>
+                <p class="su-lead">
                     Your browser warns about the certificate because this node signs it with its own
                     authority. Compare the fingerprint with the one on the node console.
                 </p>
@@ -217,8 +217,8 @@
             }}
         >
             <div style="display: grid; gap: 12px">
-                <h1 class="cx-headline display-md">Join a cluster.</h1>
-                <p style="margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-muted)">
+                <h1 class="cx-headline cx-auth__title">Join a cluster.</h1>
+                <p class="su-lead">
                     Paste the join string from Add Node in the web UI of the cluster this node should
                     join. The node reboots after you confirm.
                 </p>
@@ -242,7 +242,7 @@
         </form>
     {:else if step === "joining"}
         <div class="su-pane">
-            <h1 class="cx-headline display-md">Joining the cluster.</h1>
+            <h1 class="cx-headline cx-auth__title">Joining the cluster.</h1>
             <p class="su-status">
                 <Spinner /> This node reboots and continues as a cluster member. Manage it from the
                 web UI of the cluster you joined.
@@ -256,7 +256,7 @@
                 advance();
             }}
         >
-            <h1 class="cx-headline display-md">Create the administrator.</h1>
+            <h1 class="cx-headline cx-auth__title">Create the administrator.</h1>
             <div style="display: grid; gap: 16px">
                 <div class="cx-field">
                     <label class="cx-label" for="organization">Organization name</label>
@@ -297,8 +297,8 @@
             }}
         >
             <div style="display: grid; gap: 12px">
-                <h1 class="cx-headline display-md">Set a console PIN.</h1>
-                <p style="margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-muted)">
+                <h1 class="cx-headline cx-auth__title">Set a console PIN.</h1>
+                <p class="su-lead">
                     The PIN protects the recovery menu on the node console. It works without the
                     control plane, so keep it separate from the administrator password.
                 </p>
@@ -329,8 +329,8 @@
     {:else}
         <div class="su-pane">
             <div style="display: grid; gap: 12px">
-                <h1 class="cx-headline display-md">Your cluster is ready.</h1>
-                <p style="margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-muted)">
+                <h1 class="cx-headline cx-auth__title">Your cluster is ready.</h1>
+                <p class="su-lead">
                     Store the console recovery key offline. It replaces the console PIN if you forget
                     it and is shown only once.
                 </p>

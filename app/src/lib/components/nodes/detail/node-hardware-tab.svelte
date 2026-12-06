@@ -55,11 +55,11 @@
     ]);
 </script>
 
-<div class="nd-two">
+<div class="rd-two">
     {#each sections as section (section.id)}
-        <section class="cx-panel" aria-labelledby="nd-hw-{section.id}">
-            <div class="cx-panel__head"><h2 class="cx-panel__title" id="nd-hw-{section.id}">{section.title}</h2></div>
-            <dl class="nd-kv">
+        <section class="cx-section" aria-labelledby="nd-hw-{section.id}">
+            <div class="cx-section__head"><div><h2 id="nd-hw-{section.id}">{section.title}</h2></div></div>
+            <dl class="nd-kv cx-surface">
                 {#each section.entries as entry (entry.label)}
                     <div>
                         <dt>{entry.label}</dt>
