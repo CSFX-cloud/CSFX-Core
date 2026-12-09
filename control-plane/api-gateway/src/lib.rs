@@ -19,7 +19,7 @@ pub mod idempotency;
 pub mod ingress_sync;
 pub mod init;
 pub mod oidc;
-pub mod openbao;
+pub use shared::openbao;
 pub mod prune;
 pub mod rbac_service;
 pub mod recovery;

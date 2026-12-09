@@ -14,6 +14,7 @@ pub mod leader;
 pub mod log_writer;
 pub mod ntfy;
 pub mod observability;
+pub mod openbao;
 pub mod pagination;
 pub mod qos;
 pub mod rollout;
