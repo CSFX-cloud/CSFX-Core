@@ -36,7 +36,10 @@ fn authority() -> &'static Authority {
 
 fn next_serial() -> String {
     static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let base = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64;
+    let base = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as u64;
     (base ^ SERIAL.fetch_add(1, Ordering::Relaxed))
         .to_be_bytes()
         .iter()
