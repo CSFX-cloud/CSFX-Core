@@ -21,6 +21,7 @@ pub mod rollout;
 pub mod ssh_access;
 pub mod ttl_cache;
 pub mod validate;
+pub mod vault_principal;
 pub mod vm;
 pub mod volumes;
 pub mod worker_fleet;

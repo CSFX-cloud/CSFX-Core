@@ -5,10 +5,10 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::openbao::{OpenBao, OpenBaoError};
+use shared::vault_principal::{role_name, KV_MOUNT};
+pub use shared::vault_principal::{validate_principal, validate_scope};
 
-const KV_MOUNT: &str = "csfx-kv";
 const MAX_SECRET_NAME_LENGTH: usize = 127;
-const MAX_PRINCIPAL_LENGTH: usize = 63;
 const MAX_USER_PRINCIPAL_LENGTH: usize = 254;
 const SECRET_ID_WRAP_TTL: &str = "60s";
 
@@ -70,35 +70,6 @@ impl VaultScope {
     fn actions(&self, action: &str, name: &str) -> String {
         format!("{KV_MOUNT}/{action}/{}/{name}", self.prefix())
     }
-
-    pub fn principal_role(&self, principal: &str) -> String {
-        format!("csfx-vault-{}-{principal}", self.vault_id)
-    }
-
-    pub fn principal_policy(&self, scopes: &[String]) -> String {
-        let prefix = self.prefix();
-        scopes
-            .iter()
-            .map(|scope| {
-                format!(
-                    "path \"{KV_MOUNT}/data/{prefix}/{scope}\" {{\n  capabilities = [\"read\"]\n}}\n"
-                )
-            })
-            .collect()
-    }
-}
-
-pub fn validate_principal(principal: &str) -> Result<(), &'static str> {
-    let valid = !principal.is_empty()
-        && principal.len() <= MAX_PRINCIPAL_LENGTH
-        && principal
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.');
-    if valid {
-        Ok(())
-    } else {
-        Err("principal may only contain letters, digits, underscore, hyphen and dot")
-    }
 }
 
 pub fn validate_user_principal(principal: &str) -> Result<(), &'static str> {
@@ -109,19 +80,6 @@ pub fn validate_user_principal(principal: &str) -> Result<(), &'static str> {
         Ok(())
     } else {
         Err("user must be 1 to 254 characters without control characters")
-    }
-}
-
-pub fn validate_scope(scope: &str) -> Result<(), &'static str> {
-    let valid = !scope.is_empty()
-        && scope.len() <= MAX_SECRET_NAME_LENGTH
-        && scope
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '*');
-    if valid {
-        Ok(())
-    } else {
-        Err("scope may only contain letters, digits, underscore, hyphen and asterisk")
     }
 }
 
@@ -325,7 +283,7 @@ pub async fn destroy_secret(
     scope: VaultScope,
     name: &str,
 ) -> Result<(), OpenBaoError> {
-    delete_ignoring_missing(bao, &scope.metadata(name)).await
+    bao.delete_ignoring_missing(&scope.metadata(name)).await
 }
 
 pub async fn purge_expired(
@@ -345,66 +303,9 @@ pub async fn purge_expired(
     Ok(purged)
 }
 
-async fn delete_ignoring_missing(bao: &OpenBao, path: &str) -> Result<(), OpenBaoError> {
-    match bao.request(Method::DELETE, path, None).await {
-        Ok(_) | Err(OpenBaoError::Rejected { status: 404, .. }) => Ok(()),
-        Err(error) => Err(error),
-    }
-}
-
-async fn remove_principal(
-    bao: &OpenBao,
-    scope: VaultScope,
-    principal: &str,
-) -> Result<(), OpenBaoError> {
-    let role = scope.principal_role(principal);
-    delete_ignoring_missing(bao, &format!("auth/approle/role/{role}")).await?;
-    delete_ignoring_missing(bao, &format!("sys/policies/acl/{role}")).await
-}
-
-pub async fn sync_principal(
-    bao: &OpenBao,
-    scope: VaultScope,
-    principal: &str,
-    scopes: &[String],
-) -> Result<(), OpenBaoError> {
-    if scopes.is_empty() {
-        return remove_principal(bao, scope, principal).await;
-    }
-    let role = scope.principal_role(principal);
-    let policy = json!({ "policy": scope.principal_policy(scopes) });
-    bao.request(
-        Method::PUT,
-        &format!("sys/policies/acl/{role}"),
-        Some(&policy),
-    )
-    .await?;
-    let definition = json!({
-        "token_policies": [role],
-        "token_ttl": "1h",
-        "token_max_ttl": "24h",
-        "secret_id_num_uses": 1,
-        "secret_id_ttl": "10m",
-    });
-    bao.request(
-        Method::POST,
-        &format!("auth/approle/role/{role}"),
-        Some(&definition),
-    )
-    .await?;
-    Ok(())
-}
-
-pub async fn teardown(
-    bao: &OpenBao,
-    scope: VaultScope,
-    principals: &[String],
-) -> Result<(), OpenBaoError> {
+pub async fn destroy_secrets(bao: &OpenBao, scope: VaultScope) -> Result<(), OpenBaoError> {
     for name in list_names(bao, scope).await? {
         destroy_secret(bao, scope, &name).await?;
-    }
-    for principal in principals {
-        remove_principal(bao, scope, principal).await?;
     }
     Ok(())
 }
@@ -419,7 +320,7 @@ pub async fn issue_secret_id(
     scope: VaultScope,
     principal: &str,
 ) -> Result<IssuedSecretId, OpenBaoError> {
-    let role = scope.principal_role(principal);
+    let role = role_name(scope.vault_id, principal);
     let identity = bao
         .request(
             Method::GET,
@@ -461,16 +362,6 @@ mod tests {
         }
         assert!(validate_secret_name("S3_SECRET-KEY1").is_ok());
         assert!(validate_secret_name(&"a".repeat(128)).is_err());
-    }
-
-    #[test]
-    fn principal_policy_is_read_only_and_limited_to_requested_scopes() {
-        let policy = scope().principal_policy(&["DATABASE_URL".into(), "SMTP_*".into()]);
-        let prefix = format!("rg/{}/{}", Uuid::nil(), Uuid::from_u128(1));
-        assert!(policy.contains(&format!("csfx-kv/data/{prefix}/DATABASE_URL")));
-        assert!(policy.contains(&format!("csfx-kv/data/{prefix}/SMTP_*")));
-        assert_eq!(policy.matches("path \"").count(), 2);
-        assert!(!policy.contains("update") && !policy.contains("delete"));
     }
 
     #[test]
