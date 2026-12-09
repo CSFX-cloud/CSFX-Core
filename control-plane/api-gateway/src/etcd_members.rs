@@ -52,6 +52,19 @@ pub fn has_loopback_voter(members: &[EtcdMember]) -> bool {
         .any(|url| url.contains("//127.0.0.1:") || url.contains("//localhost:"))
 }
 
+pub fn peer_scheme(members: &[EtcdMember]) -> &'static str {
+    let secured = members
+        .iter()
+        .filter(|member| !member.is_learner)
+        .flat_map(|member| member.peer_urls.iter())
+        .any(|url| url.starts_with("https://"));
+    if secured {
+        "https"
+    } else {
+        "http"
+    }
+}
+
 pub fn stale_learner_ids(members: &[EtcdMember], known_urls: &HashSet<String>) -> Vec<u64> {
     members
         .iter()
@@ -160,6 +173,19 @@ pub async fn remove(client: &mut Client, id: u64) -> Result<(), MembershipError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peer_scheme_follows_the_voters() {
+        let plain = [member(1, "a", "http://10.100.0.1:2380", false)];
+        assert_eq!(peer_scheme(&plain), "http");
+        let secured = [
+            member(1, "a", "https://10.100.0.1:2380", false),
+            member(2, "b", "http://10.100.0.2:2380", true),
+        ];
+        assert_eq!(peer_scheme(&secured), "https");
+        let learner_only = [member(2, "b", "https://10.100.0.2:2380", true)];
+        assert_eq!(peer_scheme(&learner_only), "http");
+    }
 
     fn member(id: u64, name: &str, url: &str, is_learner: bool) -> EtcdMember {
         EtcdMember {

@@ -20,9 +20,9 @@ use super::{
 };
 use crate::{
     auth::{agent::AgentApiKey, rbac::CanManageSystem},
-    cluster_bundle::{BundleError, ClusterSecrets, ClusterVip},
     etcd_members::{self, EtcdMember},
-    tls, AppState,
+    vip::ClusterVip,
+    AppState,
 };
 
 pub use shared::bootstrap_tokens::ROLE_MASTER;
@@ -30,11 +30,7 @@ const JOIN_WINDOW_MINUTES: i64 = 30;
 const PATRONI_MEMBER_KEY_PREFIX: &str = "/service/csfx/members/";
 
 #[derive(Serialize)]
-pub struct JoinBundle {
-    ca_cert_pem: String,
-    ca_key_pem: String,
-    #[serde(flatten)]
-    secrets: ClusterSecrets,
+pub struct JoinPlan {
     etcd_member_id: u64,
     etcd_name: String,
     etcd_initial_cluster: String,
@@ -52,11 +48,8 @@ async fn etcd_client() -> Result<Client, ApiError> {
     })
 }
 
-pub fn peer_url(tunnel_ip: &str) -> String {
-    format!(
-        "{}://{tunnel_ip}:2380",
-        crate::cluster_bundle::etcd_peer_scheme()
-    )
+pub fn peer_url(scheme: &str, tunnel_ip: &str) -> String {
+    format!("{scheme}://{tunnel_ip}:2380")
 }
 
 async fn load_agent(state: &AppState, agent_id: Uuid) -> Result<agents::Model, ApiError> {
@@ -96,7 +89,7 @@ fn tunnel_ip(node: &agents::Model) -> Result<&str, ApiError> {
         .ok_or_else(|| error(StatusCode::CONFLICT, "node has no management tunnel ip"))
 }
 
-async fn master_peer_urls(state: &AppState) -> Result<HashSet<String>, ApiError> {
+async fn master_peer_urls(state: &AppState, scheme: &str) -> Result<HashSet<String>, ApiError> {
     let masters = agents::Entity::find()
         .filter(agents::Column::Role.eq(ROLE_MASTER))
         .all(&state.db_conn)
@@ -105,7 +98,7 @@ async fn master_peer_urls(state: &AppState) -> Result<HashSet<String>, ApiError>
     Ok(masters
         .iter()
         .filter_map(|master| master.wg_tunnel_ip.as_deref())
-        .map(peer_url)
+        .map(|ip| peer_url(scheme, ip))
         .collect())
 }
 
@@ -118,18 +111,16 @@ fn find_member<'a>(members: &'a [EtcdMember], url: &str) -> Option<&'a EtcdMembe
 pub async fn join_master(
     agent: AgentApiKey,
     State(state): State<AppState>,
-) -> Result<Json<JoinBundle>, ApiError> {
+) -> Result<Json<JoinPlan>, ApiError> {
     let node = joining_master(&state, agent.agent_id).await?;
-    let url = peer_url(tunnel_ip(&node)?);
-    let secrets = ClusterSecrets::load().map_err(internal)?;
-    let (ca_cert_pem, ca_key_pem) = tls::load_ca_pem()
-        .await
-        .ok_or_else(|| internal(BundleError::MissingCa))?;
+    let ip = tunnel_ip(&node)?;
 
     let mut etcd = etcd_client().await?;
     let members = etcd_members::list_members(&mut etcd)
         .await
         .map_err(internal)?;
+    let scheme = etcd_members::peer_scheme(&members);
+    let url = peer_url(scheme, ip);
     if find_member(&members, &url).is_some_and(|member| !member.is_learner) {
         return Err(error(
             StatusCode::CONFLICT,
@@ -143,7 +134,7 @@ pub async fn join_master(
             "existing master still advertises a loopback peer url",
         ));
     }
-    let known_urls = master_peer_urls(&state).await?;
+    let known_urls = master_peer_urls(&state, scheme).await?;
     let stale = etcd_members::stale_learner_ids(&members, &known_urls);
     for id in &stale {
         etcd_members::remove(&mut etcd, *id)
@@ -170,12 +161,9 @@ pub async fn join_master(
             error(StatusCode::CONFLICT, "etcd refused the new learner")
         })?;
 
-    tracing::info!(agent_id = %node.id, member_id = plan.member_id, "master join bundle issued");
+    tracing::info!(agent_id = %node.id, member_id = plan.member_id, "master join plan issued");
 
-    Ok(Json(JoinBundle {
-        ca_cert_pem,
-        ca_key_pem,
-        secrets,
+    Ok(Json(JoinPlan {
         etcd_member_id: plan.member_id,
         etcd_name: name,
         etcd_initial_cluster: plan.initial_cluster,
@@ -188,12 +176,13 @@ pub async fn promote_master(
     State(state): State<AppState>,
 ) -> Result<StatusCode, ApiError> {
     let node = registered_master(&state, agent.agent_id).await?;
-    let url = peer_url(tunnel_ip(&node)?);
+    let ip = tunnel_ip(&node)?;
 
     let mut etcd = etcd_client().await?;
     let members = etcd_members::list_members(&mut etcd)
         .await
         .map_err(internal)?;
+    let url = peer_url(etcd_members::peer_scheme(&members), ip);
     let member = find_member(&members, &url)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "etcd member not found"))?;
     if !member.is_learner {
@@ -246,7 +235,8 @@ pub async fn plan_removal(node: &agents::Model) -> Result<Option<u64>, ApiError>
     let members = etcd_members::list_members(&mut etcd)
         .await
         .map_err(internal)?;
-    let Some(member) = find_member(&members, &peer_url(ip)) else {
+    let url = peer_url(etcd_members::peer_scheme(&members), ip);
+    let Some(member) = find_member(&members, &url) else {
         return Ok(None);
     };
     etcd_members::check_removal(&members, member.id)
