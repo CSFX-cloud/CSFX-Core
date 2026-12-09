@@ -5,5 +5,6 @@ pub mod mgmt_ipam;
 pub mod pki;
 pub mod registry;
 pub mod ssh_host_key;
+pub mod ticket_signer;
 pub mod tokens;
 pub mod worker_rollout;

@@ -76,6 +76,7 @@ fn scripted_reply(method: &str, path: &str, query: Option<&str>, body: Value) ->
     if path == "/internal/agent-proxy-ticket" {
         reply["payload"] = json!("scripted-payload");
         reply["signature"] = json!("scripted-signature");
+        reply["chain"] = json!("scripted-chain");
     }
     if method == "POST" && path == "/workloads" {
         reply["workload_id"] = json!(scheduled_workload(&reply["body"]));

@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 use axum::{
     extract::ws::{Message, WebSocket, WebSocketUpgrade},
     extract::{ConnectInfo, Path, State},
@@ -7,20 +7,17 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use futures_util::{SinkExt, StreamExt};
-use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1};
 use serde::Deserialize;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tracing::{info, warn};
 
-use crate::pki::AgentPki;
+use crate::proxy_ticket::TicketTrust;
 use crate::runtime::Runtime;
 use crate::system::LiveMetricsCollector;
 
-const TICKET_HEADER: &str = "X-Csfx-Proxy-Ticket";
 pub const METRICS_TICKET_SCOPE: &str = "__node_metrics__";
 pub const POWER_TICKET_SCOPE: &str = "__power__";
 pub const DISKS_TICKET_SCOPE: &str = "__disks__";
@@ -33,7 +30,7 @@ pub struct ServerState {
     pub workloads: crate::state::WorkloadTable,
     pub agent_id: uuid::Uuid,
     pub api_client: Arc<crate::client::ApiClient>,
-    pub ca_key: Arc<Vec<u8>>,
+    pub ticket_trust: Arc<TicketTrust>,
 }
 
 pub async fn run(state: ServerState, port: u16) -> Result<()> {
@@ -74,105 +71,18 @@ async fn serve(state: ServerState, listener: tokio::net::TcpListener) -> Result<
     .context("Agent inbound server stopped unexpectedly")
 }
 
-struct TicketClaims {
-    agent_id: String,
-    workload_id: String,
-    expires_at: i64,
-}
-
-fn verify_ticket(
-    headers: &HeaderMap,
-    scope: &str,
-    expected_agent_id: &str,
-    ca_key: &[u8],
-) -> Result<()> {
-    let raw = headers
-        .get(TICKET_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| anyhow!("missing {} header", TICKET_HEADER))?;
-
-    let (payload_b64, signature_b64) = raw
-        .split_once('.')
-        .ok_or_else(|| anyhow!("malformed proxy ticket"))?;
-
-    let payload_bytes = URL_SAFE_NO_PAD
-        .decode(payload_b64)
-        .context("invalid ticket payload encoding")?;
-    let signature = URL_SAFE_NO_PAD
-        .decode(signature_b64)
-        .context("invalid ticket signature encoding")?;
-
-    let verifier = UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, ca_key);
-    verifier
-        .verify(&payload_bytes, &signature)
-        .map_err(|_| anyhow!("proxy ticket signature verification failed"))?;
-
-    let claims = parse_claims(&payload_bytes)?;
-
-    if claims.workload_id != scope {
-        return Err(anyhow!("proxy ticket workload_id mismatch"));
-    }
-    if claims.agent_id != expected_agent_id {
-        return Err(anyhow!("proxy ticket agent_id mismatch"));
-    }
-    if claims.expires_at < chrono::Utc::now().timestamp() {
-        return Err(anyhow!("proxy ticket expired"));
-    }
-
-    Ok(())
-}
-
-fn parse_claims(payload_bytes: &[u8]) -> Result<TicketClaims> {
-    let payload = std::str::from_utf8(payload_bytes).context("proxy ticket payload not utf8")?;
-    let mut parts = payload.splitn(3, '.');
-
-    let agent_id = parts
-        .next()
-        .ok_or_else(|| anyhow!("proxy ticket missing agent_id"))?
-        .to_string();
-    let workload_id = parts
-        .next()
-        .ok_or_else(|| anyhow!("proxy ticket missing workload_id"))?
-        .to_string();
-    let expires_at = parts
-        .next()
-        .ok_or_else(|| anyhow!("proxy ticket missing expiry"))?
-        .parse::<i64>()
-        .context("proxy ticket expiry not a valid timestamp")?;
-
-    Ok(TicketClaims {
-        agent_id,
-        workload_id,
-        expires_at,
-    })
-}
-
-pub fn load_ca_key() -> Result<Vec<u8>> {
-    let ca_pem = AgentPki::load_ca_pem().context("failed to load trusted CA certificate")?;
-    extract_ca_public_key(&ca_pem)
-}
-
 fn authorize(
     state: &ServerState,
     headers: &HeaderMap,
     scope: &str,
 ) -> Result<(), (StatusCode, String)> {
-    verify_ticket(headers, scope, &state.agent_id.to_string(), &state.ca_key).map_err(|e| {
-        warn!(scope = %scope, error = %e, "rejected request with invalid proxy ticket");
-        (StatusCode::UNAUTHORIZED, e.to_string())
-    })
-}
-
-fn extract_ca_public_key(ca_pem: &str) -> Result<Vec<u8>> {
-    let (_, pem) =
-        x509_parser::pem::parse_x509_pem(ca_pem.as_bytes()).context("failed to parse CA PEM")?;
-    let cert = pem.parse_x509().context("failed to parse CA certificate")?;
-    Ok(cert
-        .tbs_certificate
-        .subject_pki
-        .subject_public_key
-        .data
-        .to_vec())
+    state
+        .ticket_trust
+        .verify(headers, scope, &state.agent_id.to_string())
+        .map_err(|e| {
+            warn!(scope = %scope, error = %e, "rejected request with invalid proxy ticket");
+            (StatusCode::UNAUTHORIZED, e.to_string())
+        })
 }
 
 async fn logs_handler(
@@ -559,7 +469,15 @@ mod tests {
                 )
                 .unwrap(),
             ),
-            ca_key: Arc::new(Vec::new()),
+            ticket_trust: Arc::new(
+                TicketTrust::from_pem(
+                    &rcgen::generate_simple_self_signed(vec!["root".to_string()])
+                        .unwrap()
+                        .cert
+                        .pem(),
+                )
+                .unwrap(),
+            ),
         }
     }
 
@@ -568,41 +486,6 @@ mod tests {
         let base = listener.local_addr().unwrap().to_string();
         tokio::spawn(serve(state(), listener));
         base
-    }
-
-    #[test]
-    fn claims_are_parsed_from_dotted_payloads() {
-        let claims = parse_claims(b"agent.workload.123").unwrap();
-        assert_eq!(claims.agent_id, "agent");
-        assert_eq!(claims.workload_id, "workload");
-        assert_eq!(claims.expires_at, 123);
-        assert!(parse_claims(b"agent").is_err());
-        assert!(parse_claims(b"agent.workload").is_err());
-        assert!(parse_claims(b"agent.workload.soon").is_err());
-        assert!(parse_claims(&[0xff, 0xfe]).is_err());
-    }
-
-    #[test]
-    fn ca_public_key_is_extracted_from_pem() {
-        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
-        let cert = rcgen::CertificateParams::default()
-            .self_signed(&key)
-            .unwrap();
-        let public = extract_ca_public_key(&cert.pem()).unwrap();
-        assert_eq!(public.len(), 65);
-        assert!(extract_ca_public_key("not pem").is_err());
-    }
-
-    #[test]
-    fn tickets_without_a_valid_shape_are_rejected() {
-        let mut headers = HeaderMap::new();
-        assert!(verify_ticket(&headers, "w", "a", &[]).is_err());
-        headers.insert(TICKET_HEADER, "nodot".parse().unwrap());
-        assert!(verify_ticket(&headers, "w", "a", &[]).is_err());
-        headers.insert(TICKET_HEADER, "!!!.???".parse().unwrap());
-        assert!(verify_ticket(&headers, "w", "a", &[]).is_err());
-        headers.insert(TICKET_HEADER, "YQ.Yg".parse().unwrap());
-        assert!(verify_ticket(&headers, "w", "a", &[]).is_err());
     }
 
     #[test]
