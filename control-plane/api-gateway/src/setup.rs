@@ -1,8 +1,8 @@
 use base64::Engine;
 use chrono::Utc;
 use entity::{
-    entities::system_settings, organization, role, user, user_organization, user_ssh_keys,
-    Organization, Role, SystemSettings, User, UserOrganization, UserSshKeys,
+    entities::system_settings, organization, role, user, user_organization, Organization, Role,
+    SystemSettings, User, UserOrganization,
 };
 use sea_orm::{
     sea_query::OnConflict, ActiveModelTrait, ActiveValue, ColumnTrait, ConnectionTrait,
@@ -289,10 +289,6 @@ async fn remove_unused_default_admin(db: &DatabaseConnection) -> Result<bool, Se
         return Ok(false);
     }
     let txn = db.begin().await?;
-    UserSshKeys::delete_many()
-        .filter(user_ssh_keys::Column::UserId.eq(admin.id))
-        .exec(&txn)
-        .await?;
     UserOrganization::delete_many()
         .filter(user_organization::Column::UserId.eq(admin.id))
         .exec(&txn)

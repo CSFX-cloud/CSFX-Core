@@ -89,7 +89,7 @@ in
     }
   ];
 
-  security.wrappers.csfx-authorized-keys.source = lib.mkForce "${binDir}/csfx-agent";
+  security.wrappers.csfx-ssh-principals.source = lib.mkForce "${binDir}/csfx-agent";
 
   services.openssh = {
     authorizedKeysFiles = lib.mkForce [ ".ssh/authorized_keys" "/etc/ssh/authorized_keys.d/%u" ];

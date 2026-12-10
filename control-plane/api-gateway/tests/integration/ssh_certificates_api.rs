@@ -1,0 +1,138 @@
+use axum::http::{Method, StatusCode};
+use chrono::{Duration, Utc};
+use entity::{ssh_certificate_requests, SshCertificateRequests};
+use sea_orm::sea_query::Expr;
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::common::{Harness, SSH_SETTING_LOCK};
+use crate::support_a::insert_agent;
+use crate::support_b::full_harness;
+
+const URI: &str = "/api/ssh/certificates";
+const SOFTWARE_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsoftware me@laptop";
+const HARDWARE_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5hardware me@yubikey";
+
+fn body(agent_id: Uuid, public_key: &str) -> Value {
+    json!({"agent_id": agent_id, "public_key": public_key})
+}
+
+async fn set_ssh(harness: &Harness, enabled: bool) {
+    let access = json!({"enabled": enabled, "duration_hours": 1});
+    let (status, _) = harness
+        .admin(Method::PUT, "/api/admin/settings/ssh", Some(access))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+async fn rejected_requests(harness: &Harness, agent_id: Uuid) {
+    for (key, expected) in [
+        ("ssh-rsa AAAAB3NzaC1yc2E", StatusCode::BAD_REQUEST),
+        ("not a key", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(harness.post(URI, body(agent_id, key)).await.0, expected);
+    }
+    let unknown = body(Uuid::new_v4(), SOFTWARE_KEY);
+    assert_eq!(harness.post(URI, unknown).await.0, StatusCode::NOT_FOUND);
+    let limited = harness.limited_token().await;
+    let denied = harness
+        .send(
+            Method::POST,
+            URI,
+            Some(&limited),
+            Some(body(agent_id, SOFTWARE_KEY)),
+        )
+        .await;
+    assert_eq!(denied.0, StatusCode::FORBIDDEN);
+}
+
+async fn issued_directly(harness: &Harness, agent_id: Uuid) {
+    let (status, issued) = harness.post(URI, body(agent_id, SOFTWARE_KEY)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(issued["status"], "issued");
+    assert_eq!(issued["principal"], format!("node-{agent_id}"));
+    let certificate = issued["certificate"].as_str().unwrap();
+    assert!(certificate.contains(&format!("principals=node-{agent_id}")));
+}
+
+async fn hardware_key_enforced(harness: &Harness, agent_id: Uuid) {
+    std::env::set_var("CSFX_SSH_HARDWARE_KEY_REQUIRED", "1");
+    let software = harness.post(URI, body(agent_id, SOFTWARE_KEY)).await;
+    let hardware = harness.post(URI, body(agent_id, HARDWARE_KEY)).await;
+    std::env::remove_var("CSFX_SSH_HARDWARE_KEY_REQUIRED");
+    assert_eq!(software.0, StatusCode::BAD_REQUEST);
+    assert_eq!(hardware.0, StatusCode::CREATED);
+}
+
+async fn approval_flow(harness: &Harness, agent_id: Uuid) {
+    let (status, pending) = harness.post(URI, body(agent_id, SOFTWARE_KEY)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(pending["status"], "pending");
+    assert_eq!(pending["certificate"], Value::Null);
+    let request = format!("{URI}/{}", pending["id"].as_str().unwrap());
+    let approve = format!("{request}/approve");
+
+    let own = harness.admin(Method::POST, &approve, None).await;
+    assert_eq!(own.0, StatusCode::FORBIDDEN);
+    let (_, _, approver) = harness.user_with_token().await;
+    let foreign = harness
+        .send(Method::GET, &request, Some(&approver), None)
+        .await;
+    assert_eq!(foreign.0, StatusCode::NOT_FOUND);
+
+    let (status, approved) = harness
+        .send(Method::POST, &approve, Some(&approver), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert_eq!(approved["status"], "issued");
+    assert_eq!(approved["certificate"], Value::Null);
+    let (_, fetched) = harness.get(&request).await;
+    assert_eq!(fetched["status"], "issued");
+    assert!(fetched["certificate"].is_string());
+    let again = harness
+        .send(Method::POST, &approve, Some(&approver), None)
+        .await;
+    assert_eq!(again.0, StatusCode::CONFLICT);
+}
+
+async fn expired_request_is_refused(harness: &Harness, agent_id: Uuid) {
+    let (_, pending) = harness.post(URI, body(agent_id, SOFTWARE_KEY)).await;
+    let id = Uuid::parse_str(pending["id"].as_str().unwrap()).unwrap();
+    SshCertificateRequests::update_many()
+        .col_expr(
+            ssh_certificate_requests::Column::ExpiresAt,
+            Expr::value((Utc::now() - Duration::minutes(1)).naive_utc()),
+        )
+        .filter(ssh_certificate_requests::Column::Id.eq(id))
+        .exec(&harness.db)
+        .await
+        .unwrap();
+    let (_, _, approver) = harness.user_with_token().await;
+    let approve = format!("{URI}/{id}/approve");
+    let expired = harness
+        .send(Method::POST, &approve, Some(&approver), None)
+        .await;
+    assert_eq!(expired.0, StatusCode::GONE);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn ssh_certificates_are_bound_to_a_node_and_need_open_access() {
+    let _setting = SSH_SETTING_LOCK.lock().await;
+    let harness = full_harness().await;
+    let agent_id = insert_agent(&harness.db, "worker", "online").await.id;
+    set_ssh(&harness, false).await;
+    let closed = harness.post(URI, body(agent_id, SOFTWARE_KEY)).await;
+    assert_eq!(closed.0, StatusCode::CONFLICT);
+    set_ssh(&harness, true).await;
+    rejected_requests(&harness, agent_id).await;
+    issued_directly(&harness, agent_id).await;
+    hardware_key_enforced(&harness, agent_id).await;
+
+    std::env::set_var("CSFX_SSH_APPROVAL_REQUIRED", "1");
+    approval_flow(&harness, agent_id).await;
+    expired_request_is_refused(&harness, agent_id).await;
+    std::env::remove_var("CSFX_SSH_APPROVAL_REQUIRED");
+    set_ssh(&harness, false).await;
+}

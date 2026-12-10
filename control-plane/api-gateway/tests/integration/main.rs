@@ -27,6 +27,7 @@ mod settings_api;
 mod setup_api;
 mod site_usage_api;
 mod sites_api;
+mod ssh_certificates_api;
 mod support_a;
 mod support_b;
 mod sync_api;

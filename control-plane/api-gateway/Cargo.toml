@@ -16,6 +16,7 @@ aws-smithy-runtime-api = "1.7"
 
 # Internal dependencies
 entity = { path = "../shared/entity" }
+csfx-agent-api = { path = "../shared/agent-api" }
 migration = { path = "../shared/migration" }
 shared = { path = "../shared/shared" }
 csfx-release-notes = { path = "../csfx-release-notes" }

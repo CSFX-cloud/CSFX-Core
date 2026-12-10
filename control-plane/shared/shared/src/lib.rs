@@ -19,6 +19,7 @@ pub mod pagination;
 pub mod qos;
 pub mod rollout;
 pub mod ssh_access;
+pub mod ssh_public_key;
 pub mod ttl_cache;
 pub mod validate;
 pub mod vault_principal;

@@ -159,6 +159,7 @@ dependencies = [
  "bcrypt",
  "chrono",
  "cookie",
+ "csfx-agent-api",
  "csfx-release-notes",
  "dotenvy",
  "entity",

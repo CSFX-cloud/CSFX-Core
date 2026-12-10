@@ -35,7 +35,6 @@ mod runtime;
 mod server;
 mod spec;
 mod ssh_control;
-mod ssh_keys;
 mod start_tracker;
 mod state;
 mod storage_cleanup;
@@ -48,8 +47,7 @@ mod vm_host;
 mod wg_identity;
 mod wireguard;
 
-use anyhow::{Context, Result};
-use tracing::info;
+use anyhow::Result;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -70,8 +68,8 @@ async fn main() -> Result<()> {
     if command.as_deref() == Some("--mgmt-up") {
         return mgmt_up::run().await;
     }
-    if command.as_deref() == Some("--authorized-keys") {
-        return authorized_keys(args.next()).await;
+    if command.as_deref() == Some("--ssh-principals") {
+        return ssh_control::print_principals(args.next());
     }
 
     let join_ticket = bootstrap::join_ticket()?;
@@ -81,15 +79,4 @@ async fn main() -> Result<()> {
         Some("--sync-vip") => vip_sync::run(&gateway_url).await,
         _ => bootstrap::run(gateway_url, join_ticket).await,
     }
-}
-
-async fn authorized_keys(username: Option<String>) -> Result<()> {
-    let Some(username) = username else {
-        info!("No username given, nothing to authorize");
-        return Ok(());
-    };
-    let config = config::load_config().context("Failed to load daemon config")?;
-    let gateway_url = bootstrap::effective_gateway_url(config.gateway_url);
-    ssh_keys::run_authorized_keys_command(&gateway_url, config.agent_id, &username).await;
-    Ok(())
 }
