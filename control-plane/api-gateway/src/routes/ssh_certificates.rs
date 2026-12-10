@@ -5,28 +5,26 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use chrono::{Duration, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use csfx_agent_api::ssh_principal;
-use entity::{ssh_certificate_requests, Agents, SshCertificateRequests};
-use sea_orm::{
-    sea_query::Expr, ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use shared::{openbao::OpenBao, ssh_access, ssh_public_key};
 use uuid::Uuid;
 
-use crate::{auth::rbac::CanManageSystem, secret_rotation, AppState};
+use crate::{
+    auth::rbac::CanManageSystem,
+    secret_rotation,
+    ssh_certificate_store::{self as store, Request},
+    AppState,
+};
 
 const SIGN_PATH: &str = "csfx-ssh/sign/admin";
 const CERTIFICATE_TTL: &str = "15m";
-const APPROVAL_WINDOW_MINUTES: i64 = 10;
 const APPROVAL_VARIABLE: &str = "CSFX_SSH_APPROVAL_REQUIRED";
 const HARDWARE_KEY_VARIABLE: &str = "CSFX_SSH_HARDWARE_KEY_REQUIRED";
 
 type ApiError = (StatusCode, Json<Value>);
-type Request = ssh_certificate_requests::Model;
-type Column = ssh_certificate_requests::Column;
 
 #[derive(Debug, Deserialize)]
 pub struct CertificateRequest {
@@ -43,7 +41,19 @@ pub struct CertificateResponse {
     pub principal: String,
     pub public_key: String,
     pub certificate: Option<String>,
-    pub approval_expires_at: NaiveDateTime,
+    pub approval_expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PendingRequest {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub node: Option<String>,
+    pub requester_id: Uuid,
+    pub requester: Option<String>,
+    pub principal: String,
+    pub public_key: String,
+    pub approval_expires_at: DateTime<Utc>,
 }
 
 fn error(status: StatusCode, message: &str) -> ApiError {
@@ -79,7 +89,7 @@ fn respond(request: Request, viewer: Uuid) -> CertificateResponse {
         principal: ssh_principal(request.agent_id),
         public_key: request.public_key,
         certificate: request.certificate.filter(|_| reveal),
-        approval_expires_at: request.expires_at,
+        approval_expires_at: request.expires_at.and_utc(),
     }
 }
 
@@ -123,12 +133,13 @@ async fn ensure_open(state: &AppState) -> Result<&OpenBao, ApiError> {
 }
 
 async fn ensure_node(state: &AppState, agent_id: Uuid) -> Result<(), ApiError> {
-    Agents::find_by_id(agent_id)
-        .one(&state.db_conn)
+    let known = store::node_names(&state.db_conn, vec![agent_id])
         .await
-        .map_err(internal)?
-        .map(|_| ())
-        .ok_or_else(|| error(StatusCode::NOT_FOUND, "node not found"))
+        .map_err(internal)?;
+    if !known.contains_key(&agent_id) {
+        return Err(error(StatusCode::NOT_FOUND, "node not found"));
+    }
+    Ok(())
 }
 
 async fn sign(
@@ -166,71 +177,73 @@ async fn sign(
 }
 
 async fn load(state: &AppState, id: Uuid) -> Result<Request, ApiError> {
-    SshCertificateRequests::find_by_id(id)
-        .one(&state.db_conn)
+    store::load(&state.db_conn, id)
         .await
         .map_err(internal)?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "certificate request not found"))
 }
 
-async fn insert(
+async fn save_certificate(
     state: &AppState,
-    requester_id: Uuid,
-    agent_id: Uuid,
-    public_key: String,
+    id: Uuid,
+    certificate: String,
 ) -> Result<Request, ApiError> {
-    let now = Utc::now().naive_utc();
-    ssh_certificate_requests::ActiveModel {
-        id: Set(Uuid::new_v4()),
-        requester_id: Set(requester_id),
-        agent_id: Set(agent_id),
-        public_key: Set(public_key),
-        approved_by: Set(None),
-        certificate: Set(None),
-        expires_at: Set(now + Duration::minutes(APPROVAL_WINDOW_MINUTES)),
-        created_at: Set(now),
-    }
-    .insert(&state.db_conn)
-    .await
-    .map_err(internal)
-}
-
-async fn claim(state: &AppState, id: Uuid, approver: Uuid) -> Result<(), ApiError> {
-    let claimed = SshCertificateRequests::update_many()
-        .col_expr(Column::ApprovedBy, Expr::value(approver))
-        .filter(Column::Id.eq(id))
-        .filter(Column::ApprovedBy.is_null())
-        .filter(Column::Certificate.is_null())
-        .filter(Column::ExpiresAt.gt(Utc::now().naive_utc()))
-        .exec(&state.db_conn)
-        .await
-        .map_err(internal)?;
-    if claimed.rows_affected == 0 {
-        return Err(error(StatusCode::CONFLICT, "already approved"));
-    }
-    Ok(())
-}
-
-async fn release(state: &AppState, id: Uuid) {
-    let reset = SshCertificateRequests::update_many()
-        .col_expr(Column::ApprovedBy, Expr::value(Option::<Uuid>::None))
-        .filter(Column::Id.eq(id))
-        .filter(Column::Certificate.is_null())
-        .exec(&state.db_conn)
-        .await;
-    if let Err(err) = reset {
-        tracing::error!(request_id = %id, error = %err, "failed to release ssh certificate approval");
-    }
-}
-
-async fn store(state: &AppState, id: Uuid, certificate: String) -> Result<Request, ApiError> {
-    SshCertificateRequests::update_many()
-        .col_expr(Column::Certificate, Expr::value(certificate))
-        .filter(Column::Id.eq(id))
-        .exec(&state.db_conn)
+    store::store(&state.db_conn, id, certificate)
         .await
         .map_err(internal)?;
     load(state, id).await
+}
+
+async fn sign_claimed(
+    state: &AppState,
+    openbao: &OpenBao,
+    request: &Request,
+    approver: Uuid,
+) -> Result<String, ApiError> {
+    if !store::claim(&state.db_conn, request.id, approver)
+        .await
+        .map_err(internal)?
+    {
+        return Err(error(StatusCode::CONFLICT, "already approved"));
+    }
+    let signed = sign(openbao, request, Some(approver)).await;
+    if signed.is_err() {
+        if let Err(err) = store::release(&state.db_conn, request.id).await {
+            tracing::error!(request_id = %request.id, error = %err, "failed to release ssh certificate approval");
+        }
+    }
+    signed
+}
+
+pub async fn list_pending(
+    CanManageSystem(_claims): CanManageSystem,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<PendingRequest>>, ApiError> {
+    let db = &state.db_conn;
+    let requests = store::pending(db).await.map_err(internal)?;
+    let requester_ids = requests
+        .iter()
+        .map(|request| request.requester_id)
+        .collect();
+    let users = store::user_names(db, requester_ids)
+        .await
+        .map_err(internal)?;
+    let agent_ids = requests.iter().map(|request| request.agent_id).collect();
+    let nodes = store::node_names(db, agent_ids).await.map_err(internal)?;
+    let listed = requests
+        .into_iter()
+        .map(|request| PendingRequest {
+            id: request.id,
+            agent_id: request.agent_id,
+            node: nodes.get(&request.agent_id).cloned(),
+            requester_id: request.requester_id,
+            requester: users.get(&request.requester_id).cloned(),
+            principal: ssh_principal(request.agent_id),
+            public_key: request.public_key,
+            approval_expires_at: request.expires_at.and_utc(),
+        })
+        .collect();
+    Ok(Json(listed))
 }
 
 pub async fn request_certificate(
@@ -241,7 +254,9 @@ pub async fn request_certificate(
     let public_key = accepted_key(&payload.public_key)?;
     let openbao = ensure_open(&state).await?;
     ensure_node(&state, payload.agent_id).await?;
-    let request = insert(&state, claims.user_id, payload.agent_id, public_key).await?;
+    let request = store::insert(&state.db_conn, claims.user_id, payload.agent_id, public_key)
+        .await
+        .map_err(internal)?;
     if required(APPROVAL_VARIABLE) {
         shared::audit!(
             claims.user_id,
@@ -253,7 +268,7 @@ pub async fn request_certificate(
         return Ok((StatusCode::ACCEPTED, Json(respond(request, claims.user_id))));
     }
     let certificate = sign(openbao, &request, None).await?;
-    let request = store(&state, request.id, certificate).await?;
+    let request = save_certificate(&state, request.id, certificate).await?;
     Ok((StatusCode::CREATED, Json(respond(request, claims.user_id))))
 }
 
@@ -273,21 +288,17 @@ pub async fn approve_request(
     let request = load(&state, id).await?;
     ensure_approvable(&request, claims.user_id)?;
     let openbao = ensure_open(&state).await?;
-    claim(&state, id, claims.user_id).await?;
-    let certificate = match sign(openbao, &request, Some(claims.user_id)).await {
-        Ok(certificate) => certificate,
-        Err(err) => {
-            release(&state, id).await;
-            return Err(err);
-        }
-    };
-    let request = store(&state, id, certificate).await?;
+    let certificate = sign_claimed(&state, openbao, &request, claims.user_id).await?;
+    let request = save_certificate(&state, id, certificate).await?;
     Ok(Json(respond(request, claims.user_id)))
 }
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/ssh/certificates", post(request_certificate))
+        .route(
+            "/ssh/certificates",
+            get(list_pending).post(request_certificate),
+        )
         .route("/ssh/certificates/{id}", get(get_request))
         .route("/ssh/certificates/{id}/approve", post(approve_request))
 }
@@ -295,6 +306,7 @@ pub fn routes() -> Router<AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Duration;
 
     fn request(certificate: Option<&str>, expires_at: NaiveDateTime) -> Request {
         Request {

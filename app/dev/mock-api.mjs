@@ -365,6 +365,7 @@ const routes = {
         send(response, 200, Array.from({ length: 60 }, (_, index) => ({ start: new Date(Date.now() - (60 - index) * 60_000).toISOString(), count: 20 + Math.round(Math.abs(Math.sin(index / 4)) * 60) }))),
     "GET /api/logs/facets": (_body, response) => send(response, 200, LOG_FACETS),
     "GET /api/admin/settings/ssh": (_body, response) => send(response, 200, { enabled: false, expires_at: null, effective: false }),
+    "GET /api/ssh/certificates": (_body, response) => send(response, 200, SSH_REQUESTS),
     "GET /api/admin/settings/logs-retention": (_body, response) => send(response, 200, { retention_days: 30 }),
     "GET /api/organization/users": (_body, response) => send(response, 200, USERS),
     "GET /api/organization/roles": (_body, response) => send(response, 200, ROLES.map(({ id, name, description }) => ({ id, name, description }))),
@@ -386,6 +387,22 @@ const routes = {
         send(response, 200, { state: "setup_required" });
     },
 };
+
+const SSH_REQUESTS = [
+    { id: "5b1d2c3e-4f50-4a61-8b72-9c83d4e5f601", agent_id: "a1", node: "node-1", requester_id: "00000000-0000-0000-0000-000000000002", requester: "operator", principal: "node-a1", public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD", approval_expires_at: new Date(Date.now() + 8 * 60_000).toISOString() },
+    { id: "6c2e3d4f-5061-4b72-9c83-ad94e5f60712", agent_id: "a1", node: "node-1", requester_id: "00000000-0000-0000-0000-000000000001", requester: "admin", principal: "node-a1", public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUF", approval_expires_at: new Date(Date.now() + 9 * 60_000).toISOString() },
+];
+
+function sshRoute(method, path) {
+    const approve = path.match(/^\/api\/ssh\/certificates\/([^/]+)\/approve$/);
+    if (!approve || method !== "POST") return null;
+    return (_body, response) => {
+        const index = SSH_REQUESTS.findIndex((request) => request.id === approve[1]);
+        if (index === -1) return send(response, 404, { error: "certificate request not found" });
+        const [approved] = SSH_REQUESTS.splice(index, 1);
+        send(response, 200, { ...approved, status: "issued", certificate: null });
+    };
+}
 
 const EXPORT_TARGETS = [
     { name: "offsite", kind: "s3", location: "https://s3.example.com/backups/csfx/prod", encrypted: true, default: true },
@@ -455,7 +472,7 @@ function backupRoute(method, path) {
 createServer(async (request, response) => {
     const path = request.url.split("?")[0];
     const routeKey = `${request.method} ${path}`;
-    const route = (Object.hasOwn(routes, routeKey) ? routes[routeKey] : undefined) ?? agentRoute(request.method, path) ?? groupRoute(request.method, path) ?? bucketRoute(request.method, path) ?? backupRoute(request.method, path);
+    const route = (Object.hasOwn(routes, routeKey) ? routes[routeKey] : undefined) ?? agentRoute(request.method, path) ?? groupRoute(request.method, path) ?? bucketRoute(request.method, path) ?? backupRoute(request.method, path) ?? sshRoute(request.method, path);
     if (!route) return send(response, 404, { error: "not found" });
     route(await readBody(request), response, new URL(request.url, "http://localhost").searchParams, request);
 }).listen(PORT, () => {

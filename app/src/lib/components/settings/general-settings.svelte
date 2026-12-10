@@ -2,6 +2,7 @@
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
     import SettingsSection from "$lib/components/settings/settings-section.svelte";
+    import SshApprovals from "$lib/components/settings/ssh-approvals.svelte";
     import { RESOURCE_NAV } from "$lib/components/shell/navigation";
     import { FAVORITES_ENTRY, sidebarPreferences } from "$lib/components/shell/sidebar-preferences.svelte";
     import Switch from "$lib/components/shell/switch.svelte";
@@ -87,7 +88,7 @@
         <SettingsSection
             id="st-ssh"
             title="SSH access"
-            description="Closed by default. When open, administrators with a registered public key can sign in as user csfx on every node. Passwords are never accepted."
+            description="Closed by default. When open, administrators sign in as user csfx with a 15 minute certificate for one node, issued by csfx ssh connect. Keys and passwords alone are never accepted."
         >
             <div class="st-split">
                 <span>Status</span>
@@ -109,5 +110,6 @@
                 </div>
             {/if}
         </SettingsSection>
+        <SshApprovals onerror={(message) => (error = message)} />
     {/if}
 </SettingsPage>

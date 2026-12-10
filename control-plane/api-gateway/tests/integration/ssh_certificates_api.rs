@@ -1,3 +1,4 @@
+use api_gateway::prune::prune_ssh_requests;
 use axum::http::{Method, StatusCode};
 use chrono::{Duration, Utc};
 use entity::{ssh_certificate_requests, SshCertificateRequests};
@@ -76,6 +77,10 @@ async fn approval_flow(harness: &Harness, agent_id: Uuid) {
     assert_eq!(pending["certificate"], Value::Null);
     let request = format!("{URI}/{}", pending["id"].as_str().unwrap());
     let approve = format!("{request}/approve");
+    let listed = pending_entry(harness, &pending["id"]).await.unwrap();
+    assert!(listed["node"].is_string());
+    assert!(listed["requester"].is_string());
+    assert_eq!(listed["principal"], format!("node-{agent_id}"));
 
     let own = harness.admin(Method::POST, &approve, None).await;
     assert_eq!(own.0, StatusCode::FORBIDDEN);
@@ -104,10 +109,44 @@ async fn approval_flow(harness: &Harness, agent_id: Uuid) {
         .send(Method::GET, &request, Some(&approver), None)
         .await;
     assert_eq!(seen_by_approver["certificate"], Value::Null);
+    assert!(pending_entry(harness, &pending["id"]).await.is_none());
     let again = harness
         .send(Method::POST, &approve, Some(&approver), None)
         .await;
     assert_eq!(again.0, StatusCode::CONFLICT);
+}
+
+async fn pending_entry(harness: &Harness, id: &Value) -> Option<Value> {
+    let (status, listed) = harness.get(URI).await;
+    assert_eq!(status, StatusCode::OK);
+    listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| &entry["id"] == id)
+        .cloned()
+}
+
+async fn old_requests_are_pruned(harness: &Harness, agent_id: Uuid) {
+    let (_, old) = harness.post(URI, body(agent_id, SOFTWARE_KEY)).await;
+    let (_, fresh) = harness.post(URI, body(agent_id, SOFTWARE_KEY)).await;
+    let old_id = Uuid::parse_str(old["id"].as_str().unwrap()).unwrap();
+    let fresh_id = Uuid::parse_str(fresh["id"].as_str().unwrap()).unwrap();
+    SshCertificateRequests::update_many()
+        .col_expr(
+            ssh_certificate_requests::Column::CreatedAt,
+            Expr::value((Utc::now() - Duration::days(2)).naive_utc()),
+        )
+        .filter(ssh_certificate_requests::Column::Id.eq(old_id))
+        .exec(&harness.db)
+        .await
+        .unwrap();
+    prune_ssh_requests(&harness.db, Utc::now() - Duration::days(1))
+        .await
+        .unwrap();
+    let remaining = |id| SshCertificateRequests::find_by_id(id).one(&harness.db);
+    assert!(remaining(old_id).await.unwrap().is_none());
+    assert!(remaining(fresh_id).await.unwrap().is_some());
 }
 
 async fn expired_request_is_refused(harness: &Harness, agent_id: Uuid) {
@@ -147,6 +186,7 @@ async fn ssh_certificates_are_bound_to_a_node_and_need_open_access() {
     std::env::set_var("CSFX_SSH_APPROVAL_REQUIRED", "1");
     approval_flow(&harness, agent_id).await;
     expired_request_is_refused(&harness, agent_id).await;
+    old_requests_are_pruned(&harness, agent_id).await;
     std::env::remove_var("CSFX_SSH_APPROVAL_REQUIRED");
     set_ssh(&harness, false).await;
 }
