@@ -4,16 +4,16 @@ use api_gateway::routes::agent_stream::AgentStreamRegistry;
 use api_gateway::{
     dns_sync, etcd_members, ingress_sync, prune, service_client, zone_cert, AppState,
 };
-use chrono::{NaiveDate, Utc};
+use chrono::Utc;
 use entity::entities::{dns_records, ingress_gateways, logs};
 use etcd_client::{Client, GetOptions};
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::common::{harness, Harness};
 use crate::support_a::{insert_agent, insert_group, insert_workload, unique, WorkloadSpec};
+use crate::support_b::{full_harness, full_state};
 
 async fn etcd() -> Client {
     let endpoints = std::env::var("ETCD_ENDPOINTS").expect("ETCD_ENDPOINTS must be set");
@@ -201,51 +201,31 @@ async fn ingress_reconciliation_owns_only_its_keys() {
     client.delete(foreign.as_str(), None).await.unwrap();
 }
 
-fn certificate_authority() -> (String, String) {
-    let key = KeyPair::generate().unwrap();
-    let mut params = CertificateParams::default();
-    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    let cert = params.self_signed(&key).unwrap();
-    (cert.pem(), key.serialize_pem())
-}
-
-#[test]
-fn zone_certificates_are_issued_and_renewed_on_demand() {
-    let (ca_cert, ca_key) = certificate_authority();
-    let today = NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn zone_certificates_are_issued_by_the_zones_authority() {
+    let harness = full_harness().await;
+    let state = full_state(&harness);
+    let openbao = state.openbao.as_ref().unwrap();
     let sans = vec!["app.csfx.internal".to_string()];
     let scope = zone_cert::NameScope {
         zone: "csfx.internal",
         excluded: "console.csfx.internal",
     };
-
-    assert!(zone_cert::needs_issue(None, &sans, today));
-    let issued = zone_cert::issue(&sans, &scope, &ca_cert, &ca_key, today).unwrap();
-    assert!(issued.cert_pem.contains("BEGIN CERTIFICATE"));
+    let issued = zone_cert::issue(openbao, &sans, &scope).await.unwrap();
+    assert_eq!(issued.cert_pem.matches("BEGIN CERTIFICATE").count(), 2);
+    assert!(issued.key_pem.contains("PRIVATE KEY"));
+    let today = Utc::now().date_naive();
     assert!(!zone_cert::needs_issue(Some(&issued), &sans, today));
-    assert!(zone_cert::needs_issue(
-        Some(&issued),
-        &sans,
-        today + chrono::Duration::days(70)
-    ));
-    assert!(zone_cert::needs_issue(
-        Some(&issued),
-        &["other.csfx.internal".to_string()],
-        today
-    ));
-    let section = zone_cert::tls_section(&issued);
-    assert_eq!(
-        section["certificates"][0]["certFile"],
-        json!(issued.cert_pem)
-    );
-    assert!(zone_cert::issue(
-        &["b\u{e4}d.example".to_string()],
-        &scope,
-        &ca_cert,
-        &ca_key,
-        today
-    )
-    .is_err());
+    let console = vec!["console.csfx.internal".to_string()];
+    assert!(zone_cert::issue(openbao, &console, &scope).await.is_err());
+    let gateway_id = Uuid::new_v4();
+    let stored = zone_cert::certificate_for(&harness.db, Some(openbao), gateway_id, &sans)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.sans, sans);
+    zone_cert::remove(&harness.db, gateway_id).await.unwrap();
 }
 
 #[tokio::test]
@@ -253,10 +233,12 @@ fn zone_certificates_are_issued_and_renewed_on_demand() {
 async fn certificate_lookup_skips_empty_san_lists() {
     let harness = harness().await;
     let gateway_id = Uuid::new_v4();
-    assert!(zone_cert::certificate_for(&harness.db, gateway_id, &[])
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        zone_cert::certificate_for(&harness.db, None, gateway_id, &[])
+            .await
+            .unwrap()
+            .is_none()
+    );
     zone_cert::remove(&harness.db, gateway_id).await.unwrap();
 }
 

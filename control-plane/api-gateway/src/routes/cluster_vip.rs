@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     auth::{agent::AgentApiKey, rbac::CanManageSystem},
-    cluster_bundle::ClusterVip,
+    vip::ClusterVip,
     AppState,
 };
 

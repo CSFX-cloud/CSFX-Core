@@ -5,6 +5,7 @@ use crate::models::agent::ErrorResponse;
 pub mod admin;
 pub mod agent;
 pub mod pki;
+pub mod vault_principals;
 
 pub type ApiError = (StatusCode, Json<ErrorResponse>);
 

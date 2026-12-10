@@ -166,7 +166,7 @@ async fn master_join_and_promotion_check_the_calling_agent() {
     );
     assert_eq!(
         call(fresh.clone(), "/api/cluster/masters/join").await,
-        StatusCode::INTERNAL_SERVER_ERROR
+        StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(
         call(fresh, "/api/cluster/masters/promote").await,

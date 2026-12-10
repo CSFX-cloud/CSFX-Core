@@ -99,13 +99,14 @@ async fn main() {
         async move { api_gateway::site_service::seal_legacy_env(&db).await }
     });
 
+    let openbao = connect_openbao();
     let state = AppState {
         db_conn: db_conn.clone(),
         agent_db,
         service_client: service_client::ServiceClient::new(),
         default_org_id,
         agent_stream_registry: routes::agent_stream::AgentStreamRegistry::new(),
-        openbao: connect_openbao(),
+        openbao: openbao.clone(),
         site_builder: site_client::SiteBuilder::from_environment(),
     };
 
@@ -147,7 +148,7 @@ async fn main() {
         std::env::var("TLS_ENABLED").unwrap_or_else(|_| "true".to_string()) != "false";
 
     if tls_enabled {
-        let config = tls::generate_tls_config()
+        let config = tls::serving_config(openbao)
             .await
             .expect("failed to generate TLS config");
         tracing::info!(version = env!("CARGO_PKG_VERSION"), addr = %addr, "listening (HTTPS)");

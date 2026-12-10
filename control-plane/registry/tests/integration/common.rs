@@ -6,9 +6,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
-use rcgen::{
-    BasicConstraints, CertificateParams, IsCa, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256,
-};
+use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P256_SHA256};
 use registry::server::{create_router, AppState};
 use registry::services::{
     api_keys::ApiKeyManager, bootstrap_tokens::BootstrapTokenManager, mgmt_ipam::MgmtIpamService,
@@ -16,27 +14,24 @@ use registry::services::{
 };
 use sea_orm::DatabaseConnection;
 use serde_json::Value;
+use shared::openbao::OpenBao;
+use test_support::fake_pki;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-static CA_PEMS: OnceLock<(String, String)> = OnceLock::new();
-
-fn ca_pems() -> &'static (String, String) {
-    CA_PEMS.get_or_init(|| {
-        let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
-        let mut params = CertificateParams::default();
-        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        let cert = params.self_signed(&key).unwrap();
-        std::env::set_var("CSFX_CA_CERT_PEM", cert.pem());
-        std::env::set_var("CSFX_CA_KEY_PEM", key.serialize_pem());
-        (cert.pem(), key.serialize_pem())
-    })
+fn openbao() -> OpenBao {
+    static OPENBAO: OnceLock<OpenBao> = OnceLock::new();
+    OPENBAO
+        .get_or_init(|| {
+            std::env::set_var("OPENBAO_ADDRS", fake_pki::spawn_openbao());
+            std::env::set_var("CREDENTIALS_DIRECTORY", fake_pki::openbao_credentials());
+            OpenBao::from_environment().expect("fake openbao client")
+        })
+        .clone()
 }
 
 pub fn pki_service(db: DatabaseConnection) -> PkiService {
-    ca_pems();
-    PkiService::new(db, 24).expect("pki service must initialise")
+    PkiService::new(db, openbao(), fake_pki::root_pem().to_string(), 24)
 }
 
 pub fn app_state(db: DatabaseConnection) -> AppState {
@@ -49,6 +44,7 @@ pub fn app_state(db: DatabaseConnection) -> AppState {
         api_key_manager: Arc::new(ApiKeyManager::new(db.clone())),
         agent_registry: Arc::new(AgentRegistry::new(db.clone())),
         pki_service: Arc::new(pki_service(db.clone())),
+        openbao: openbao(),
         mgmt_ipam: Arc::new(MgmtIpamService::new(vec!["http://127.0.0.1:1".to_string()])),
         db,
         scheduler_url: "http://127.0.0.1:1".to_string(),
