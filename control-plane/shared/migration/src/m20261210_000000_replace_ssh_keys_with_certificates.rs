@@ -4,8 +4,6 @@ use sea_orm_migration::prelude::*;
 pub struct Migration;
 
 const UP: &str = r#"
-DROP TABLE IF EXISTS user_ssh_keys;
-
 CREATE TABLE IF NOT EXISTS ssh_certificate_requests (
     id UUID PRIMARY KEY,
     requester_id UUID NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
@@ -20,16 +18,6 @@ CREATE TABLE IF NOT EXISTS ssh_certificate_requests (
 
 const DOWN: &str = r#"
 DROP TABLE IF EXISTS ssh_certificate_requests;
-
-CREATE TABLE IF NOT EXISTS user_ssh_keys (
-    id UUID PRIMARY KEY,
-    user_id UUID NOT NULL,
-    name VARCHAR NOT NULL,
-    public_key TEXT NOT NULL,
-    fingerprint VARCHAR NOT NULL,
-    created_at TIMESTAMP NOT NULL,
-    expires_at TIMESTAMP
-);
 "#;
 
 #[async_trait::async_trait]
