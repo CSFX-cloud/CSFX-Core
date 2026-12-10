@@ -1,3 +1,5 @@
+use base64::Engine as _;
+
 pub const HOST_KEY_TYPES: &[&str] = &[
     "ssh-ed25519",
     "ecdsa-sha2-nistp256",
@@ -27,6 +29,20 @@ pub fn normalize(raw: &str, allowed_types: &[&str]) -> Option<String> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='));
     (allowed_types.contains(&key_type) && body_valid).then(|| format!("{key_type} {body}"))
+}
+
+fn embedded_type(body: &str) -> Option<String> {
+    let blob = base64::engine::general_purpose::STANDARD
+        .decode(body)
+        .ok()?;
+    let length = u32::from_be_bytes(blob.get(..4)?.try_into().ok()?) as usize;
+    String::from_utf8(blob.get(4..4usize.checked_add(length)?)?.to_vec()).ok()
+}
+
+pub fn normalize_user_key(raw: &str) -> Option<String> {
+    let key = normalize(raw, USER_KEY_TYPES)?;
+    let (key_type, body) = key.split_once(' ')?;
+    (embedded_type(body).as_deref() == Some(key_type)).then_some(key)
 }
 
 pub fn is_hardware_backed(normalized: &str) -> bool {
@@ -75,13 +91,31 @@ mod tests {
         }
     }
 
+    fn encoded(key_type: &str) -> String {
+        let mut blob = (key_type.len() as u32).to_be_bytes().to_vec();
+        blob.extend_from_slice(key_type.as_bytes());
+        blob.extend_from_slice(&[7; 32]);
+        base64::engine::general_purpose::STANDARD.encode(blob)
+    }
+
     #[test]
     fn user_keys_exclude_rsa_and_detect_hardware_backing() {
-        assert!(normalize("ssh-rsa AAAA", USER_KEY_TYPES).is_none());
-        let hardware = normalize("sk-ssh-ed25519@openssh.com AAAA me", USER_KEY_TYPES).unwrap();
+        let rsa = format!("ssh-rsa {}", encoded("ssh-rsa"));
+        assert!(normalize_user_key(&rsa).is_none());
+        let sk = "sk-ssh-ed25519@openssh.com";
+        let hardware = normalize_user_key(&format!("{sk} {} me", encoded(sk))).unwrap();
         assert!(is_hardware_backed(&hardware));
-        let software = normalize("ssh-ed25519 AAAA", USER_KEY_TYPES).unwrap();
+        let software =
+            normalize_user_key(&format!("ssh-ed25519 {}", encoded("ssh-ed25519"))).unwrap();
         assert!(!is_hardware_backed(&software));
-        assert!(normalize("sk-ssh-ed25519@openssh.com AAAA", HOST_KEY_TYPES).is_none());
+        assert!(normalize(&hardware, HOST_KEY_TYPES).is_none());
+    }
+
+    #[test]
+    fn user_key_label_must_match_the_encoded_type() {
+        let disguised = format!("sk-ssh-ed25519@openssh.com {}", encoded("ssh-ed25519"));
+        assert!(normalize_user_key(&disguised).is_none());
+        assert!(normalize_user_key("ssh-ed25519 AAAA").is_none());
+        assert!(normalize_user_key("ssh-ed25519 /////w==").is_none());
     }
 }

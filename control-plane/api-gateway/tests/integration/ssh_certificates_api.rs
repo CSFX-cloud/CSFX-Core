@@ -11,8 +11,10 @@ use crate::support_a::insert_agent;
 use crate::support_b::full_harness;
 
 const URI: &str = "/api/ssh/certificates";
-const SOFTWARE_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsoftware me@laptop";
-const HARDWARE_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5hardware me@yubikey";
+const SOFTWARE_KEY: &str =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH me@laptop";
+const HARDWARE_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHAAAABHNzaDo= me@yubikey";
+const DISGUISED_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH me@laptop";
 
 fn body(agent_id: Uuid, public_key: &str) -> Value {
     json!({"agent_id": agent_id, "public_key": public_key})
@@ -59,9 +61,11 @@ async fn issued_directly(harness: &Harness, agent_id: Uuid) {
 async fn hardware_key_enforced(harness: &Harness, agent_id: Uuid) {
     std::env::set_var("CSFX_SSH_HARDWARE_KEY_REQUIRED", "1");
     let software = harness.post(URI, body(agent_id, SOFTWARE_KEY)).await;
+    let disguised = harness.post(URI, body(agent_id, DISGUISED_KEY)).await;
     let hardware = harness.post(URI, body(agent_id, HARDWARE_KEY)).await;
     std::env::remove_var("CSFX_SSH_HARDWARE_KEY_REQUIRED");
     assert_eq!(software.0, StatusCode::BAD_REQUEST);
+    assert_eq!(disguised.0, StatusCode::BAD_REQUEST);
     assert_eq!(hardware.0, StatusCode::CREATED);
 }
 
@@ -79,7 +83,13 @@ async fn approval_flow(harness: &Harness, agent_id: Uuid) {
     let foreign = harness
         .send(Method::GET, &request, Some(&approver), None)
         .await;
-    assert_eq!(foreign.0, StatusCode::NOT_FOUND);
+    assert_eq!(foreign.0, StatusCode::OK);
+    assert_eq!(foreign.1["status"], "pending");
+    assert_eq!(foreign.1["principal"], format!("node-{agent_id}"));
+    assert!(foreign.1["public_key"]
+        .as_str()
+        .unwrap()
+        .starts_with("ssh-ed25519 "));
 
     let (status, approved) = harness
         .send(Method::POST, &approve, Some(&approver), None)
@@ -90,6 +100,10 @@ async fn approval_flow(harness: &Harness, agent_id: Uuid) {
     let (_, fetched) = harness.get(&request).await;
     assert_eq!(fetched["status"], "issued");
     assert!(fetched["certificate"].is_string());
+    let (_, seen_by_approver) = harness
+        .send(Method::GET, &request, Some(&approver), None)
+        .await;
+    assert_eq!(seen_by_approver["certificate"], Value::Null);
     let again = harness
         .send(Method::POST, &approve, Some(&approver), None)
         .await;
