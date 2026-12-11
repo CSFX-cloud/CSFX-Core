@@ -33,6 +33,10 @@ in
 
   systemd.tmpfiles.rules = [ "d ${rbdSimDir} 0750 csfx-agent csfx-agent -" ];
 
+  services.udev.extraRules = ''
+    SUBSYSTEM=="block", KERNEL=="loop[0-9]*", OWNER="csfx-agent", GROUP="disk", MODE="0660"
+  '';
+
   services = {
     csfx-agent = {
       enable = true;
@@ -88,6 +92,16 @@ in
       "csfx-vmm-firecracker@".serviceConfig = {
         ExecStartPre = lib.mkForce "${binDir}/csfx-agent --vmm-prepare firecracker %i";
         ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec firecracker %i";
+      };
+      "csfx-rbd-map@" = {
+        path = [ rbdSim ];
+        environment.CSFX_RBD_SIM_DIR = rbdSimDir;
+        serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --rbd map %I";
+      };
+      "csfx-rbd-unmap@" = {
+        path = [ rbdSim ];
+        environment.CSFX_RBD_SIM_DIR = rbdSimDir;
+        serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --rbd unmap %I";
       };
       "csfx-fsgrow@".serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --grow-filesystem %i";
       "csfx-vmm-qemu@".serviceConfig = {

@@ -82,6 +82,9 @@ async fn main() -> Result<()> {
     if command.as_deref() == Some("--grow-filesystem") {
         return rbd::grow_filesystem_in_unit(args.next());
     }
+    if command.as_deref() == Some("--rbd") {
+        return rbd::run_in_unit(args.next(), args.next()).await;
+    }
 
     let join_ticket = bootstrap::join_ticket()?;
     let gateway_url = bootstrap::gateway_url(join_ticket.as_ref())?;

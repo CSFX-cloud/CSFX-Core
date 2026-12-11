@@ -1,8 +1,12 @@
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{anyhow, Context, Result};
 use std::path::Path;
 use std::time::Duration;
 use tokio::process::Command;
 use tracing::info;
+
+pub use units::{grow_filesystem, grow_filesystem_in_unit, map_device, run_in_unit, unmap_device};
+
+mod units;
 
 const MAP_LOCK_TIMEOUT_SECS: u64 = 30;
 const MAP_COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
@@ -41,7 +45,7 @@ impl CephClientArgs {
     }
 }
 
-pub async fn map_device(pool: &str, image: &str) -> Result<String> {
+async fn map_image(pool: &str, image: &str) -> Result<String> {
     info!(pool = %pool, image = %image, "Mapping RBD device");
 
     let ceph_args = CephClientArgs::from_env();
@@ -74,7 +78,7 @@ pub async fn map_device(pool: &str, image: &str) -> Result<String> {
     Ok(device)
 }
 
-pub async fn unmap_device(device: &str) -> Result<()> {
+async fn unmap_image_device(device: &str) -> Result<()> {
     info!(device = %device, "Unmapping RBD device");
 
     let ceph_args = CephClientArgs::from_env();
@@ -166,7 +170,6 @@ pub async fn ensure_filesystem(device: &str, label: &str) -> Result<()> {
 
 const BYTES_PER_GB: u64 = 1_073_741_824;
 const MB_PER_GB: u64 = 1024;
-const E2FSCK_MAX_CORRECTED_EXIT_CODE: i32 = 1;
 
 async fn device_bytes(device: &str) -> Result<u64> {
     let output = Command::new("blockdev")
@@ -216,7 +219,6 @@ pub async fn grow_image_to(pool: &str, image: &str, device: &str, size_gb: u64) 
 }
 
 const VOLUME_DEVICE_PREFIXES: [&str; 2] = ["/dev/rbd", "/dev/loop"];
-const GROW_UNIT_PREFIX: &str = "csfx-fsgrow@";
 
 pub fn is_volume_device(path: &Path) -> bool {
     let path = path.to_string_lossy();
@@ -224,57 +226,6 @@ pub fn is_volume_device(path: &Path) -> bool {
         path.strip_prefix(prefix)
             .is_some_and(|index| !index.is_empty() && index.chars().all(|c| c.is_ascii_digit()))
     })
-}
-
-pub async fn grow_filesystem(device: &str) -> Result<()> {
-    let resolved = tokio::fs::canonicalize(device)
-        .await
-        .with_context(|| format!("Failed to resolve volume device {device}"))?;
-    ensure!(
-        is_volume_device(&resolved),
-        "{resolved:?} is not a volume block device"
-    );
-    let name = resolved
-        .file_name()
-        .context("volume device has no name")?
-        .to_string_lossy();
-    crate::cmd::run_ok(
-        "systemctl",
-        &["start", &format!("{GROW_UNIT_PREFIX}{name}")],
-        &[],
-    )
-    .await
-    .with_context(|| format!("filesystem grow failed device={device}"))
-}
-
-pub fn grow_filesystem_in_unit(device_name: Option<String>) -> Result<()> {
-    let device = Path::new("/dev").join(device_name.context("missing volume device name")?);
-    ensure!(
-        is_volume_device(&device),
-        "{device:?} is not a volume block device"
-    );
-
-    let check = std::process::Command::new("e2fsck")
-        .arg("-fp")
-        .arg(&device)
-        .status()
-        .context("Failed to execute e2fsck")?;
-    ensure!(
-        check
-            .code()
-            .is_some_and(|code| code <= E2FSCK_MAX_CORRECTED_EXIT_CODE),
-        "e2fsck failed device={device:?} status={check}"
-    );
-
-    let resize = std::process::Command::new("resize2fs")
-        .arg(&device)
-        .status()
-        .context("Failed to execute resize2fs")?;
-    ensure!(
-        resize.success(),
-        "resize2fs failed device={device:?} status={resize}"
-    );
-    Ok(())
 }
 
 #[cfg(test)]
@@ -309,7 +260,7 @@ mod tests {
     async fn mapping_returns_the_trimmed_device_and_passes_ceph_arguments() {
         let tools = FakeTools::install(&[("rbd", "echo '\"/dev/rbd3\"'")]);
 
-        let device = map_device("csfx", "vol-1").await.unwrap();
+        let device = map_image("csfx", "vol-1").await.unwrap();
 
         assert_eq!(device, "/dev/rbd3");
         let call = &tools.calls("rbd")[0];
@@ -321,7 +272,7 @@ mod tests {
     async fn failed_mapping_reports_the_error_output() {
         let _tools = FakeTools::install(&[("rbd", "echo 'no such image' >&2\nexit 1")]);
 
-        let error = map_device("csfx", "vol-1").await.unwrap_err().to_string();
+        let error = map_image("csfx", "vol-1").await.unwrap_err().to_string();
 
         assert!(error.contains("rbd map failed"));
         assert!(error.contains("no such image"));
@@ -331,11 +282,14 @@ mod tests {
     async fn unmapping_passes_the_device_and_surfaces_failures() {
         {
             let tools = FakeTools::install(&[("rbd", "exit 0")]);
-            unmap_device("/dev/rbd3").await.unwrap();
+            unmap_image_device("/dev/rbd3").await.unwrap();
             assert!(tools.calls("rbd")[0].starts_with("unmap /dev/rbd3 -m "));
         }
         let _tools = FakeTools::install(&[("rbd", "echo busy >&2\nexit 16")]);
-        let error = unmap_device("/dev/rbd3").await.unwrap_err().to_string();
+        let error = unmap_image_device("/dev/rbd3")
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("rbd unmap failed"));
     }
 
@@ -400,42 +354,6 @@ mod tests {
         assert!(!is_volume_device(Path::new("/dev/rbd")));
         assert!(!is_volume_device(Path::new("/dev/loop-control")));
         assert!(!is_volume_device(Path::new("/dev/rbd0p1x")));
-    }
-
-    #[tokio::test]
-    async fn growing_starts_the_template_unit_of_the_resolved_device() {
-        let tools = FakeTools::install(&[("systemctl", "exit 0")]);
-        let error = grow_filesystem("/etc/passwd")
-            .await
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("is not a volume block device"));
-        assert!(grow_filesystem("/nonexistent/rbd0").await.is_err());
-        assert!(tools.calls("systemctl").is_empty());
-    }
-
-    #[test]
-    fn the_unit_side_refuses_devices_outside_the_volume_set() {
-        for name in [
-            None,
-            Some("sda".to_string()),
-            Some("../etc/passwd".to_string()),
-        ] {
-            assert!(grow_filesystem_in_unit(name).is_err());
-        }
-    }
-
-    #[test]
-    fn the_unit_side_checks_then_resizes_and_stops_on_uncorrectable_errors() {
-        {
-            let tools = FakeTools::install(&[("e2fsck", "exit 1"), ("resize2fs", "exit 0")]);
-            grow_filesystem_in_unit(Some("rbd0".to_string())).unwrap();
-            assert_eq!(tools.calls("e2fsck"), vec!["-fp /dev/rbd0".to_string()]);
-            assert_eq!(tools.calls("resize2fs"), vec!["/dev/rbd0".to_string()]);
-        }
-        let tools = FakeTools::install(&[("e2fsck", "exit 4"), ("resize2fs", "exit 0")]);
-        assert!(grow_filesystem_in_unit(Some("rbd0".to_string())).is_err());
-        assert!(tools.calls("resize2fs").is_empty());
     }
 
     #[tokio::test]
