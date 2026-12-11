@@ -430,13 +430,15 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
             warn!(workload_id = %handle.workload_id, error = %e, "Graceful guest shutdown failed, forcing stop");
         }
 
-        stop_jailer(&jailer_id_in(&handle.chroot_dir)).await;
+        let stopped = stop_jailer(&jailer_id_in(&handle.chroot_dir)).await;
 
         if let Err(e) = vm_host::remove_tap(&handle.tap_device).await {
             warn!(workload_id = %handle.workload_id, error = %e, "Failed to delete tap device");
         }
 
-        if let Err(e) = remove_chroot_dir(&handle.chroot_dir).await {
+        if !stopped {
+            warn!(workload_id = %handle.workload_id, "Keeping jailer chroot directory while its unit may still run");
+        } else if let Err(e) = remove_chroot_dir(&handle.chroot_dir).await {
             warn!(workload_id = %handle.workload_id, error = %e, "Failed to clean up jailer chroot directory");
         }
 

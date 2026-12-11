@@ -23,16 +23,17 @@ pub(super) fn jailer_unit_name(jailer_id: &str) -> String {
     VmmKind::Firecracker.unit_name(jailer_id)
 }
 
-pub(super) async fn stop_jailer(jailer_id: &str) {
-    if let Err(e) = vmm_unit::stop(
+pub(super) async fn stop_jailer(jailer_id: &str) -> bool {
+    let stopped = vmm_unit::stop(
         VmmKind::Firecracker,
         jailer_id,
         &legacy_jailer_unit_name(jailer_id),
     )
-    .await
-    {
+    .await;
+    if let Err(e) = &stopped {
         warn!(jailer_id = %jailer_id, error = %e, "Failed to stop jailer unit");
     }
+    stopped.is_ok()
 }
 
 pub(super) async fn abort_failed_jailer(jailer_id: &str, tap_device: &str) {
