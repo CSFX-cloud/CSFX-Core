@@ -79,6 +79,9 @@ async fn main() -> Result<()> {
     if command.as_deref() == Some("--vmm-exec") {
         return vmm_launch::exec(args.next(), args.next());
     }
+    if command.as_deref() == Some("--grow-filesystem") {
+        return rbd::grow_filesystem_in_unit(args.next());
+    }
 
     let join_ticket = bootstrap::join_ticket()?;
     let gateway_url = bootstrap::gateway_url(join_ticket.as_ref())?;

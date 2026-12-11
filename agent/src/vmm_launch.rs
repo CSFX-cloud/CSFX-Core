@@ -12,7 +12,6 @@ use crate::vmm_unit::{
 };
 
 const STAGED_DEVICE_MODE: libc::mode_t = 0o600;
-const STAGEABLE_DEVICE_PREFIXES: [&str; 2] = ["/dev/rbd", "/dev/loop"];
 const VM_GROUPS: &str = "kvm";
 
 struct Launch {
@@ -152,7 +151,7 @@ fn stageable_device(device_path: &str) -> Result<libc::dev_t> {
     let resolved = std::fs::canonicalize(device_path)
         .with_context(|| format!("Failed to resolve volume device {device_path}"))?;
     ensure!(
-        is_stageable_device_path(&resolved),
+        crate::rbd::is_volume_device(&resolved),
         "{resolved:?} is not a volume block device"
     );
     let metadata = std::fs::metadata(&resolved)
@@ -162,14 +161,6 @@ fn stageable_device(device_path: &str) -> Result<libc::dev_t> {
         "{resolved:?} is not a block device"
     );
     Ok(metadata.rdev() as libc::dev_t)
-}
-
-fn is_stageable_device_path(path: &Path) -> bool {
-    let path = path.to_string_lossy();
-    STAGEABLE_DEVICE_PREFIXES.iter().any(|prefix| {
-        path.strip_prefix(prefix)
-            .is_some_and(|index| !index.is_empty() && index.chars().all(|c| c.is_ascii_digit()))
-    })
 }
 
 fn qemu_args(launch: &Launch) -> Vec<String> {
@@ -203,16 +194,6 @@ mod tests {
                 ..LaunchManifest::default()
             },
         }
-    }
-
-    #[test]
-    fn only_numbered_rbd_and_loop_devices_are_stageable() {
-        assert!(is_stageable_device_path(Path::new("/dev/rbd0")));
-        assert!(is_stageable_device_path(Path::new("/dev/loop12")));
-        assert!(!is_stageable_device_path(Path::new("/dev/sda")));
-        assert!(!is_stageable_device_path(Path::new("/dev/rbd")));
-        assert!(!is_stageable_device_path(Path::new("/dev/loop-control")));
-        assert!(!is_stageable_device_path(Path::new("/dev/rbd0p1x")));
     }
 
     #[test]

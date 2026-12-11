@@ -1,4 +1,5 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
+use std::path::Path;
 use std::time::Duration;
 use tokio::process::Command;
 use tracing::info;
@@ -214,77 +215,65 @@ pub async fn grow_image_to(pool: &str, image: &str, device: &str, size_gb: u64) 
     Ok(true)
 }
 
-const FILESYSTEM_TOOL_TIMEOUT: Duration = Duration::from_secs(600);
-const FILESYSTEM_SANDBOX: [&str; 22] = [
-    "DynamicUser=yes",
-    "SupplementaryGroups=disk",
-    "CapabilityBoundingSet=",
-    "NoNewPrivileges=yes",
-    "PrivateNetwork=yes",
-    "PrivateTmp=yes",
-    "ProtectSystem=strict",
-    "ProtectHome=yes",
-    "ProtectKernelTunables=yes",
-    "ProtectKernelModules=yes",
-    "ProtectKernelLogs=yes",
-    "ProtectControlGroups=yes",
-    "ProtectClock=yes",
-    "RestrictNamespaces=yes",
-    "RestrictRealtime=yes",
-    "LockPersonality=yes",
-    "MemoryDenyWriteExecute=yes",
-    "SystemCallArchitectures=native",
-    "SystemCallFilter=@system-service",
-    "DevicePolicy=closed",
-    "MemoryMax=1G",
-    "RuntimeMaxSec=600",
-];
+const VOLUME_DEVICE_PREFIXES: [&str; 2] = ["/dev/rbd", "/dev/loop"];
+const GROW_UNIT_PREFIX: &str = "csfx-fsgrow@";
 
-fn sandboxed(device: &str, program: &str, args: &[&str]) -> Command {
-    let mut command = Command::new("systemd-run");
-    command.args(["--quiet", "--wait", "--collect", "--pipe"]);
-    for property in FILESYSTEM_SANDBOX {
-        command.arg("-p").arg(property);
-    }
-    command
-        .arg("-p")
-        .arg(format!("DeviceAllow={device} rw"))
-        .arg("--")
-        .arg(program)
-        .args(args)
-        .kill_on_drop(true);
-    command
-}
-
-async fn run_sandboxed(device: &str, program: &str, args: &[&str]) -> Result<std::process::Output> {
-    tokio::time::timeout(
-        FILESYSTEM_TOOL_TIMEOUT,
-        sandboxed(device, program, args).output(),
-    )
-    .await
-    .with_context(|| format!("{program} timed out"))?
-    .with_context(|| format!("Failed to execute {program} in its sandbox"))
+pub fn is_volume_device(path: &Path) -> bool {
+    let path = path.to_string_lossy();
+    VOLUME_DEVICE_PREFIXES.iter().any(|prefix| {
+        path.strip_prefix(prefix)
+            .is_some_and(|index| !index.is_empty() && index.chars().all(|c| c.is_ascii_digit()))
+    })
 }
 
 pub async fn grow_filesystem(device: &str) -> Result<()> {
-    let check = run_sandboxed(device, "e2fsck", &["-fp", device]).await?;
+    let resolved = tokio::fs::canonicalize(device)
+        .await
+        .with_context(|| format!("Failed to resolve volume device {device}"))?;
+    ensure!(
+        is_volume_device(&resolved),
+        "{resolved:?} is not a volume block device"
+    );
+    let name = resolved
+        .file_name()
+        .context("volume device has no name")?
+        .to_string_lossy();
+    crate::cmd::run_ok(
+        "systemctl",
+        &["start", &format!("{GROW_UNIT_PREFIX}{name}")],
+        &[],
+    )
+    .await
+    .with_context(|| format!("filesystem grow failed device={device}"))
+}
 
-    if check
-        .status
-        .code()
-        .is_none_or(|code| code > E2FSCK_MAX_CORRECTED_EXIT_CODE)
-    {
-        let stderr = String::from_utf8_lossy(&check.stderr);
-        return Err(anyhow!("e2fsck failed device={} {}", device, stderr));
-    }
+pub fn grow_filesystem_in_unit(device_name: Option<String>) -> Result<()> {
+    let device = Path::new("/dev").join(device_name.context("missing volume device name")?);
+    ensure!(
+        is_volume_device(&device),
+        "{device:?} is not a volume block device"
+    );
 
-    let resize = run_sandboxed(device, "resize2fs", &[device]).await?;
+    let check = std::process::Command::new("e2fsck")
+        .arg("-fp")
+        .arg(&device)
+        .status()
+        .context("Failed to execute e2fsck")?;
+    ensure!(
+        check
+            .code()
+            .is_some_and(|code| code <= E2FSCK_MAX_CORRECTED_EXIT_CODE),
+        "e2fsck failed device={device:?} status={check}"
+    );
 
-    if !resize.status.success() {
-        let stderr = String::from_utf8_lossy(&resize.stderr);
-        return Err(anyhow!("resize2fs failed device={} {}", device, stderr));
-    }
-
+    let resize = std::process::Command::new("resize2fs")
+        .arg(&device)
+        .status()
+        .context("Failed to execute resize2fs")?;
+    ensure!(
+        resize.success(),
+        "resize2fs failed device={device:?} status={resize}"
+    );
     Ok(())
 }
 
@@ -403,58 +392,49 @@ mod tests {
         assert!(tools.calls("rbd").is_empty());
     }
 
-    const SYSTEMD_RUN: &str = "while [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"";
-
-    #[tokio::test]
-    async fn growing_checks_then_resizes_the_filesystem() {
-        let tools = FakeTools::install(&[
-            ("systemd-run", SYSTEMD_RUN),
-            ("e2fsck", "exit 1"),
-            ("resize2fs", "exit 0"),
-        ]);
-
-        grow_filesystem("/dev/rbd0").await.unwrap();
-
-        assert_eq!(tools.calls("e2fsck"), vec!["-fp /dev/rbd0".to_string()]);
-        assert_eq!(tools.calls("resize2fs"), vec!["/dev/rbd0".to_string()]);
+    #[test]
+    fn only_numbered_rbd_and_loop_devices_are_volume_devices() {
+        assert!(is_volume_device(Path::new("/dev/rbd0")));
+        assert!(is_volume_device(Path::new("/dev/loop12")));
+        assert!(!is_volume_device(Path::new("/dev/sda")));
+        assert!(!is_volume_device(Path::new("/dev/rbd")));
+        assert!(!is_volume_device(Path::new("/dev/loop-control")));
+        assert!(!is_volume_device(Path::new("/dev/rbd0p1x")));
     }
 
     #[tokio::test]
-    async fn filesystem_tools_only_run_inside_a_sandboxed_transient_unit() {
-        let tools = FakeTools::install(&[
-            ("systemd-run", SYSTEMD_RUN),
-            ("e2fsck", "exit 0"),
-            ("resize2fs", "exit 0"),
-        ]);
+    async fn growing_starts_the_template_unit_of_the_resolved_device() {
+        let tools = FakeTools::install(&[("systemctl", "exit 0")]);
+        let error = grow_filesystem("/etc/passwd")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("is not a volume block device"));
+        assert!(grow_filesystem("/nonexistent/rbd0").await.is_err());
+        assert!(tools.calls("systemctl").is_empty());
+    }
 
-        grow_filesystem("/dev/rbd0").await.unwrap();
-
-        let launches = tools.calls("systemd-run");
-        assert_eq!(launches.len(), 2);
-        for launch in launches {
-            for property in [
-                "DynamicUser=yes",
-                "PrivateNetwork=yes",
-                "SystemCallFilter=@system-service",
-                "DevicePolicy=closed",
-                "DeviceAllow=/dev/rbd0 rw",
-                "CapabilityBoundingSet=",
-            ] {
-                assert!(launch.contains(property), "{property}: {launch}");
-            }
-            assert!(launch.contains(" -- e2fsck ") || launch.contains(" -- resize2fs "));
+    #[test]
+    fn the_unit_side_refuses_devices_outside_the_volume_set() {
+        for name in [
+            None,
+            Some("sda".to_string()),
+            Some("../etc/passwd".to_string()),
+        ] {
+            assert!(grow_filesystem_in_unit(name).is_err());
         }
     }
 
-    #[tokio::test]
-    async fn growing_stops_when_the_check_finds_uncorrectable_errors() {
-        let tools = FakeTools::install(&[
-            ("systemd-run", SYSTEMD_RUN),
-            ("e2fsck", "exit 4"),
-            ("resize2fs", "exit 0"),
-        ]);
-
-        assert!(grow_filesystem("/dev/rbd0").await.is_err());
+    #[test]
+    fn the_unit_side_checks_then_resizes_and_stops_on_uncorrectable_errors() {
+        {
+            let tools = FakeTools::install(&[("e2fsck", "exit 1"), ("resize2fs", "exit 0")]);
+            grow_filesystem_in_unit(Some("rbd0".to_string())).unwrap();
+            assert_eq!(tools.calls("e2fsck"), vec!["-fp /dev/rbd0".to_string()]);
+            assert_eq!(tools.calls("resize2fs"), vec!["/dev/rbd0".to_string()]);
+        }
+        let tools = FakeTools::install(&[("e2fsck", "exit 4"), ("resize2fs", "exit 0")]);
+        assert!(grow_filesystem_in_unit(Some("rbd0".to_string())).is_err());
         assert!(tools.calls("resize2fs").is_empty());
     }
 

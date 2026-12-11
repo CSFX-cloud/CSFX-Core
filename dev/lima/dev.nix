@@ -89,6 +89,7 @@ in
         ExecStartPre = lib.mkForce "${binDir}/csfx-agent --vmm-prepare firecracker %i";
         ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec firecracker %i";
       };
+      "csfx-fsgrow@".serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --grow-filesystem %i";
       "csfx-vmm-qemu@".serviceConfig = {
         ExecStartPre = lib.mkForce "+${binDir}/csfx-agent --vmm-prepare qemu %i";
         ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec qemu %i";
