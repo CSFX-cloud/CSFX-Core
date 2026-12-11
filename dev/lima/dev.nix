@@ -85,6 +85,15 @@ in
       csfx-agent.environment.CSFX_SSH_CONTROL = lib.mkForce "0";
       csfx-agent.environment.CSFX_RBD_SIM_DIR = rbdSimDir;
       csfx-agent.path = [ rbdSim ];
+      "csfx-vmm-firecracker@".serviceConfig = {
+        ExecStartPre = lib.mkForce "${binDir}/csfx-agent --vmm-prepare firecracker %i";
+        ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec firecracker %i";
+      };
+      "csfx-vmm-qemu@".serviceConfig = {
+        ExecStartPre = lib.mkForce "+${binDir}/csfx-agent --vmm-prepare qemu %i";
+        ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec qemu %i";
+        DeviceAllow = [ "block-loop rw" ];
+      };
       sshd.wantedBy = lib.mkForce [ "multi-user.target" ];
     }
   ];
