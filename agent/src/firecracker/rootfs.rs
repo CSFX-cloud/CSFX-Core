@@ -17,10 +17,12 @@ use image::{
     build_ext4_image, create_guest_root_dirs, guest_init_binary_version, install_guest_init,
 };
 use layers::extract_layer;
+use ownership::Ownership;
 use runtime_spec::write_runtime_config;
 
 mod image;
 mod layers;
+mod ownership;
 mod runtime_spec;
 
 const DOCKER_HUB_REGISTRY: &str = "docker.io";
@@ -307,11 +309,19 @@ impl RootfsBuilder {
                 .await
                 .context("Failed to clean up rootfs extraction directory after failure")?;
         }
-        build_result?;
+        let ownership = build_result?;
 
         let tmp_image_path = Path::new(ROOTFS_CACHE_DIR).join(format!("{}.ext4.tmp", cache_key));
         debug!(path = ?tmp_image_path, stage = "build_ext4", "Building ext4 image");
         build_ext4_image(&extract_dir, &tmp_image_path).await?;
+        let rootfs_in_bundle = Path::new(CONTAINER_BUNDLE_DIR).join(CONTAINER_ROOTFS_DIR);
+        ownership
+            .apply_to_image(
+                &extract_dir.join(&rootfs_in_bundle),
+                &Path::new("/").join(&rootfs_in_bundle),
+                &tmp_image_path,
+            )
+            .await?;
 
         tokio::fs::remove_dir_all(&extract_dir)
             .await
@@ -364,7 +374,7 @@ impl RootfsBuilder {
         manifest: &OciImageManifest,
         config: &str,
         extract_dir: &Path,
-    ) -> Result<()> {
+    ) -> Result<Ownership> {
         let bundle_dir = extract_dir.join(CONTAINER_BUNDLE_DIR);
         let rootfs_dir = bundle_dir.join(CONTAINER_ROOTFS_DIR);
         tokio::fs::create_dir_all(&rootfs_dir)
@@ -373,6 +383,7 @@ impl RootfsBuilder {
 
         let layer_path = extract_dir.with_extension("layer");
         let mut unpack_budget = MAX_UNPACKED_IMAGE_BYTES;
+        let mut ownership = Ownership::default();
         for (index, layer) in manifest.layers.iter().enumerate() {
             debug!(
                 stage = "extract_layer",
@@ -382,11 +393,13 @@ impl RootfsBuilder {
                 "Extracting image layer"
             );
             let result = match self.download_layer(reference, layer, &layer_path).await {
-                Ok(()) => extract_layer(&layer_path, &rootfs_dir, unpack_budget).await,
+                Ok(()) => extract_layer(&layer_path, &rootfs_dir, unpack_budget, ownership).await,
                 Err(error) => Err(error),
             };
             tokio::fs::remove_file(&layer_path).await.ok();
-            unpack_budget -= result.context("Failed to extract image layer")?;
+            let (unpacked, recorded) = result.context("Failed to extract image layer")?;
+            unpack_budget -= unpacked;
+            ownership = recorded;
         }
 
         debug!(
@@ -404,7 +417,7 @@ impl RootfsBuilder {
         );
         create_guest_root_dirs(extract_dir).await?;
 
-        Ok(())
+        Ok(ownership)
     }
 }
 

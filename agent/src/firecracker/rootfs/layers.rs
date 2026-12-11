@@ -3,6 +3,7 @@ use flate2::read::GzDecoder;
 use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 
+use super::ownership::{keep_owner_access, Ownership};
 use super::{WHITEOUT_OPAQUE_MARKER, WHITEOUT_PREFIX};
 
 pub(super) struct LimitedReader<R> {
@@ -21,25 +22,36 @@ impl<R: Read> Read for LimitedReader<R> {
     }
 }
 
-pub(super) async fn extract_layer(archive_path: &Path, dest: &Path, budget: u64) -> Result<u64> {
+pub(super) async fn extract_layer(
+    archive_path: &Path,
+    dest: &Path,
+    budget: u64,
+    mut ownership: Ownership,
+) -> Result<(u64, Ownership)> {
     let archive_path = archive_path.to_path_buf();
     let dest = dest.to_path_buf();
 
     tokio::task::spawn_blocking(move || {
         let file = std::fs::File::open(&archive_path).context("Failed to open downloaded layer")?;
-        extract_layer_blocking(BufReader::new(file), &dest, budget)
+        let unpacked = extract_layer_blocking(BufReader::new(file), &dest, budget, &mut ownership)?;
+        Ok((unpacked, ownership))
     })
     .await
     .context("Layer extraction task panicked")?
 }
 
-pub(super) fn extract_layer_blocking(gzip: impl Read, dest: &Path, budget: u64) -> Result<u64> {
+pub(super) fn extract_layer_blocking(
+    gzip: impl Read,
+    dest: &Path,
+    budget: u64,
+    ownership: &mut Ownership,
+) -> Result<u64> {
     let decoder = LimitedReader {
         inner: GzDecoder::new(gzip),
         remaining: budget,
     };
     let mut archive = tar::Archive::new(decoder);
-    archive.set_preserve_ownerships(true);
+    archive.set_preserve_ownerships(false);
     archive.set_preserve_permissions(true);
     let entries = archive.entries().context("Failed to read layer entries")?;
     for entry in entries {
@@ -49,10 +61,12 @@ pub(super) fn extract_layer_blocking(gzip: impl Read, dest: &Path, budget: u64) 
         if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
             if name == WHITEOUT_OPAQUE_MARKER {
                 clear_opaque_directory(dest, &path)?;
+                ownership.forget_children(path.parent().unwrap_or_else(|| Path::new("")));
                 continue;
             }
             if let Some(deleted) = name.strip_prefix(WHITEOUT_PREFIX) {
                 apply_whiteout(dest, &path, deleted)?;
+                ownership.forget(&path.with_file_name(deleted));
                 continue;
             }
         }
@@ -63,6 +77,10 @@ pub(super) fn extract_layer_blocking(gzip: impl Read, dest: &Path, budget: u64) 
 
         if !unpacked {
             anyhow::bail!("Refused to unpack unsafe layer entry path {:?}", path);
+        }
+        if !entry.header().entry_type().is_hard_link() {
+            ownership.record(&path, entry.header())?;
+            keep_owner_access(&dest.join(&path))?;
         }
     }
 

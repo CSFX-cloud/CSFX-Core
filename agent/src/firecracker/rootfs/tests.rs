@@ -1,5 +1,6 @@
 use super::image::*;
 use super::layers::*;
+use super::ownership::Ownership;
 use super::runtime_spec::*;
 use super::*;
 use oci_spec::runtime::Capability;
@@ -126,10 +127,10 @@ fn whiteout_removes_earlier_layer_file() {
     let layer1 = build_gzip_layer(&[("a/b.txt", b"hello", false)]);
     let layer2 = build_gzip_layer(&[("a/.wh.b.txt", b"", false)]);
 
-    extract_layer_blocking(&layer1[..], &tmp, u64::MAX).unwrap();
+    extract_layer_blocking(&layer1[..], &tmp, u64::MAX, &mut Ownership::default()).unwrap();
     assert!(tmp.join("a/b.txt").exists());
 
-    extract_layer_blocking(&layer2[..], &tmp, u64::MAX).unwrap();
+    extract_layer_blocking(&layer2[..], &tmp, u64::MAX, &mut Ownership::default()).unwrap();
     assert!(!tmp.join("a/b.txt").exists());
 
     std::fs::remove_dir_all(&tmp).unwrap();
@@ -202,7 +203,7 @@ fn opaque_whiteouts_clear_the_directory() {
     std::fs::write(tmp.join("a/old.txt"), b"x").unwrap();
 
     let layer = build_gzip_layer(&[("a/.wh..wh..opq", b"", false), ("a/new.txt", b"y", false)]);
-    extract_layer_blocking(&layer[..], &tmp, u64::MAX).unwrap();
+    extract_layer_blocking(&layer[..], &tmp, u64::MAX, &mut Ownership::default()).unwrap();
 
     assert!(!tmp.join("a/old.txt").exists());
     assert!(!tmp.join("a/sub").exists());
@@ -274,7 +275,7 @@ fn whiteouts_with_parent_traversal_are_refused() {
     ] {
         let layer = raw_whiteout_layer(path);
         assert!(
-            extract_layer_blocking(&layer[..], &dest, u64::MAX).is_err(),
+            extract_layer_blocking(&layer[..], &dest, u64::MAX, &mut Ownership::default()).is_err(),
             "{path}"
         );
     }
@@ -288,10 +289,14 @@ fn whiteouts_with_absolute_paths_are_refused() {
     let dest = root.join("dest");
     let absolute = outside.join(".wh.keep.txt");
     let layer = raw_whiteout_layer(absolute.to_str().unwrap());
-    assert!(extract_layer_blocking(&layer[..], &dest, u64::MAX).is_err());
+    assert!(
+        extract_layer_blocking(&layer[..], &dest, u64::MAX, &mut Ownership::default()).is_err()
+    );
     let opaque = outside.join(".wh..wh..opq");
     let layer = raw_whiteout_layer(opaque.to_str().unwrap());
-    assert!(extract_layer_blocking(&layer[..], &dest, u64::MAX).is_err());
+    assert!(
+        extract_layer_blocking(&layer[..], &dest, u64::MAX, &mut Ownership::default()).is_err()
+    );
     assert_outside_untouched(&outside);
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -301,12 +306,12 @@ fn whiteouts_through_symlinks_are_refused() {
     let (root, outside) = sandbox();
     let dest = root.join("dest");
     let link = symlink_layer("a", outside.to_str().unwrap());
-    extract_layer_blocking(&link[..], &dest, u64::MAX).unwrap();
+    extract_layer_blocking(&link[..], &dest, u64::MAX, &mut Ownership::default()).unwrap();
 
     for path in ["a/.wh.keep.txt", "a/sub/.wh.keep.txt", "a/sub/.wh..wh..opq"] {
         let layer = build_gzip_layer(&[(path, b"", false)]);
         assert!(
-            extract_layer_blocking(&layer[..], &dest, u64::MAX).is_err(),
+            extract_layer_blocking(&layer[..], &dest, u64::MAX, &mut Ownership::default()).is_err(),
             "{path}"
         );
     }
@@ -319,10 +324,10 @@ fn whiteouts_remove_symlinks_without_following_them() {
     let (root, outside) = sandbox();
     let dest = root.join("dest");
     let link = symlink_layer("link", outside.to_str().unwrap());
-    extract_layer_blocking(&link[..], &dest, u64::MAX).unwrap();
+    extract_layer_blocking(&link[..], &dest, u64::MAX, &mut Ownership::default()).unwrap();
 
     let layer = build_gzip_layer(&[(".wh.link", b"", false)]);
-    extract_layer_blocking(&layer[..], &dest, u64::MAX).unwrap();
+    extract_layer_blocking(&layer[..], &dest, u64::MAX, &mut Ownership::default()).unwrap();
 
     assert!(std::fs::symlink_metadata(dest.join("link")).is_err());
     assert_outside_untouched(&outside);
@@ -345,7 +350,10 @@ fn whiteout_names_cannot_target_their_own_directory() {
 fn unsafe_layer_entries_are_refused() {
     let tmp = std::env::temp_dir().join(format!("csfx-rootfs-test-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&tmp).unwrap();
-    assert!(extract_layer_blocking(&b"not gzip"[..], &tmp, u64::MAX).is_err());
+    assert!(
+        extract_layer_blocking(&b"not gzip"[..], &tmp, u64::MAX, &mut Ownership::default())
+            .is_err()
+    );
     std::fs::remove_dir_all(&tmp).unwrap();
 }
 
@@ -356,7 +364,9 @@ async fn layers_extract_asynchronously_and_config_is_written() {
     let layer = build_gzip_layer(&[("d", b"", true), ("d/f", b"z", false)]);
     let layer_path = tmp.join("layer.tar.gz");
     std::fs::write(&layer_path, &layer).unwrap();
-    let unpacked = extract_layer(&layer_path, &tmp, u64::MAX).await.unwrap();
+    let (unpacked, _) = extract_layer(&layer_path, &tmp, u64::MAX, Ownership::default())
+        .await
+        .unwrap();
     assert!(unpacked > 0);
     assert_eq!(std::fs::read(tmp.join("d/f")).unwrap(), b"z");
 
@@ -371,8 +381,8 @@ async fn layers_extract_asynchronously_and_config_is_written() {
 fn layers_exceeding_the_unpack_budget_are_refused() {
     let layer = build_gzip_layer(&[("big", &[0u8; 64 * 1024], false)]);
     let (_, dest) = sandbox();
-    assert!(extract_layer_blocking(&layer[..], &dest, 1024).is_err());
-    assert!(extract_layer_blocking(&layer[..], &dest, u64::MAX).is_ok());
+    assert!(extract_layer_blocking(&layer[..], &dest, 1024, &mut Ownership::default()).is_err());
+    assert!(extract_layer_blocking(&layer[..], &dest, u64::MAX, &mut Ownership::default()).is_ok());
 }
 
 fn manifest_with_layers(sizes: &[i64], media_type: &str) -> OciImageManifest {
