@@ -36,6 +36,7 @@ const MMDS_BOOTSTRAP_NETMASK: std::net::Ipv4Addr = std::net::Ipv4Addr::new(255, 
 const MMDS_TIMEOUT: Duration = Duration::from_secs(5);
 const RESOLV_CONF_PATH: &str = "/etc/resolv.conf";
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(20);
+const LOG_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Deserialize)]
 struct MmdsVolume {
@@ -154,7 +155,7 @@ async fn run() -> Result<()> {
         stage = "start_container",
         "Starting container via libcontainer"
     );
-    let (stdout_read, stderr_read, container_pid, _stdout_write, _stderr_write) =
+    let (stdout_read, stderr_read, container_pid, stdout_write, stderr_write) =
         start_container(&mmds_data.env).await?;
     debug!(
         stage = "container_started",
@@ -177,7 +178,13 @@ async fn run() -> Result<()> {
     .context("Failed to wait on container process")?;
     info!(status = ?exit_status, "entrypoint exited");
 
-    let _ = log_task.await;
+    drop((stdout_write, stderr_write));
+    if timeout(LOG_DRAIN_TIMEOUT, log_task).await.is_err() {
+        warn!(
+            drain_seconds = LOG_DRAIN_TIMEOUT.as_secs(),
+            "log pipes still held open after exit, powering off"
+        );
+    }
 
     if !matches!(exit_status, WaitStatus::Exited(_, 0)) {
         dump_failure_diagnostics();
