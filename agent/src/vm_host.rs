@@ -3,83 +3,12 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::process::Command;
 use tracing::{info, warn};
 
 use crate::cmd;
 use crate::runtime::Runtime;
 
 const SIDECAR_FILE: &str = "csfx-meta.json";
-
-pub fn process_uid() -> u32 {
-    unsafe { libc::getuid() }
-}
-
-pub fn process_gid() -> u32 {
-    unsafe { libc::getgid() }
-}
-
-pub(crate) fn unit_slug(path: &Path) -> String {
-    path.to_string_lossy()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect()
-}
-
-pub(crate) async fn run_privileged(unit: &str, program: &str, args: &[&str]) -> Result<()> {
-    let status = Command::new("systemd-run")
-        .args(["--pipe", "--wait", "--collect", "--uid=0", "--gid=0"])
-        .arg(format!("--unit={unit}"))
-        .arg(format!(
-            "--setenv=PATH={}",
-            std::env::var("PATH").unwrap_or_default()
-        ))
-        .arg(program)
-        .args(args)
-        .status()
-        .await
-        .with_context(|| format!("Failed to spawn privileged {program}"))?;
-
-    anyhow::ensure!(status.success(), "privileged {program} failed");
-    Ok(())
-}
-
-pub(crate) async fn stage_block_device(
-    device_path: &str,
-    unit_prefix: &str,
-    target_dir: &Path,
-    device_name: &str,
-) -> Result<()> {
-    let metadata = tokio::fs::metadata(device_path)
-        .await
-        .context("Failed to stat volume block device")?;
-    let device_id = std::os::unix::fs::MetadataExt::rdev(&metadata) as libc::dev_t;
-    let major = libc::major(device_id);
-    let minor = libc::minor(device_id);
-    let owner_uid = process_uid();
-    let owner_gid = process_gid();
-    let target_path = target_dir.join(device_name);
-
-    let slug = unit_slug(&target_path);
-    let target = target_path.to_string_lossy();
-    let owner = format!("{owner_uid}:{owner_gid}");
-    let (major, minor) = (major.to_string(), minor.to_string());
-
-    let steps: [(&str, &str, Vec<&str>); 3] = [
-        ("rm", "rm", vec!["-f", &target]),
-        ("mknod", "mknod", vec![&target, "b", &major, &minor]),
-        ("chown", "chown", vec![&owner, &target]),
-    ];
-    for (step, program, args) in steps {
-        run_privileged(&format!("{unit_prefix}-{step}-{slug}"), program, &args)
-            .await
-            .with_context(|| {
-                format!("privileged staging of volume device {target_path:?} failed")
-            })?;
-    }
-
-    Ok(())
-}
 
 pub async fn create_tap(
     tap_device: &str,
@@ -117,10 +46,14 @@ pub fn sidecar_path(dir: &Path) -> PathBuf {
 }
 
 pub async fn write_sidecar<T: Serialize>(dir: &Path, metadata: &T) -> Result<()> {
-    let payload = serde_json::to_vec(metadata).context("Failed to serialize sidecar metadata")?;
-    tokio::fs::write(sidecar_path(dir), payload)
+    write_json(&sidecar_path(dir), metadata).await
+}
+
+pub async fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let payload = serde_json::to_vec(value).context("Failed to serialize vm metadata")?;
+    tokio::fs::write(path, payload)
         .await
-        .context("Failed to write sidecar metadata file")
+        .with_context(|| format!("Failed to write vm metadata file {path:?}"))
 }
 
 pub async fn read_sidecar<T: DeserializeOwned>(dir: &Path) -> Option<T> {
@@ -154,19 +87,8 @@ pub async fn recover_once(
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn unit_slugs_replace_every_special_character() {
-        assert_eq!(unit_slug(Path::new("/a b/c.d")), "-a-b-c-d");
-    }
-
     use super::*;
     use crate::testing::FakeTools;
-
-    #[test]
-    fn process_identity_matches_the_kernel() {
-        assert_eq!(process_uid(), unsafe { libc::getuid() });
-        assert_eq!(process_gid(), unsafe { libc::getgid() });
-    }
 
     #[tokio::test]
     async fn tap_devices_are_created_attached_and_raised() {
