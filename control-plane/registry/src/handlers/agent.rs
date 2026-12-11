@@ -294,6 +294,7 @@ pub async fn heartbeat(
                 message: "Heartbeat recorded".to_string(),
                 worker_releases,
                 ssh_enabled: read_ssh_enabled(&state).await,
+                ssh_user_ca: crate::services::ssh_user_ca::public_key(&state.openbao).await,
                 gateway_url: advertised_gateway_url(std::env::var(VIP_ADDRESS_VAR).ok().as_deref()),
             }))
         }
@@ -305,7 +306,7 @@ pub async fn heartbeat(
 }
 
 fn accepted_host_key(raw: Option<&str>) -> Option<String> {
-    let key = crate::services::ssh_host_key::normalize(raw?);
+    let key = shared::ssh_public_key::normalize(raw?, shared::ssh_public_key::HOST_KEY_TYPES);
     if key.is_none() {
         crate::log_warn!(
             "agent_handler",

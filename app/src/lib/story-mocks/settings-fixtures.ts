@@ -172,4 +172,5 @@ export const settingsRoutes: Record<string, unknown> = {
     "/admin/settings/logs-retention": { retention_days: 30 },
     "/cluster/vip": { vip: { address: "192.168.10.50", prefix_length: 24, router_id: 51 } },
     "/admin/settings/ssh": { enabled: false, effective: false, expires_at: null },
+    "/ssh/certificates": [],
 };

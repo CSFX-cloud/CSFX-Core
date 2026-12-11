@@ -30,6 +30,7 @@ pub mod service_client;
 pub mod setup;
 pub mod site_client;
 pub mod site_service;
+pub mod ssh_certificate_store;
 pub mod system_collector;
 pub mod telemetry;
 pub mod tls;

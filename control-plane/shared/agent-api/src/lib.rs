@@ -2,6 +2,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 
+pub const SSH_LOGIN_USER: &str = "csfx";
+
+pub fn ssh_principal(agent_id: Uuid) -> String {
+    format!("node-{agent_id}")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegisterRequest {
     pub registration_token: String,
@@ -86,6 +92,8 @@ pub struct HeartbeatResponse {
     pub worker_releases: HashMap<String, SignedRelease>,
     #[serde(default)]
     pub ssh_enabled: bool,
+    #[serde(default)]
+    pub ssh_user_ca: Option<String>,
     #[serde(default)]
     pub gateway_url: Option<String>,
 }

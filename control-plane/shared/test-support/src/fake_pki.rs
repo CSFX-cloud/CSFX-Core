@@ -114,7 +114,24 @@ fn signed(body: &Value, private_key: Option<&KeyPair>) -> Value {
     }})
 }
 
+pub const SSH_USER_CA: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeUserCa";
+
+fn ssh_respond(path: &str, body: &Value) -> Option<Value> {
+    if path == "csfx-ssh/config/ca" {
+        return Some(json!({"data": {"public_key": SSH_USER_CA}}));
+    }
+    path.strip_prefix("csfx-ssh/sign/")?;
+    let principals = body["valid_principals"].as_str().unwrap_or_default();
+    Some(json!({"data": {
+        "signed_key": format!("ssh-ed25519-cert-v01@openssh.com AAAA principals={principals}\n"),
+        "serial_number": next_serial(),
+    }}))
+}
+
 pub fn respond(path: &str, body: &Value) -> Option<Value> {
+    if let Some(reply) = ssh_respond(path, body) {
+        return Some(reply);
+    }
     let (_, operation) = path.strip_prefix("csfx-pki-")?.split_once('/')?;
     if operation.starts_with("sign/") {
         return Some(signed(body, None));

@@ -139,10 +139,6 @@ seed_networks() {
   ensure /api/networks backend-net '{"name":"backend-net","cidr":"10.31.0.0/24","overlay_type":"wireguard"}'
 }
 
-seed_ssh_keys() {
-  ensure /api/ssh-keys dev-laptop '{"name":"dev-laptop","public_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDevSeedKeyDevSeedKeyDevSeedKeyDevSeedKeyDevS dev@csfx"}'
-}
-
 seed_users() {
   local role_id
   role_id="$(request GET /api/organization/roles | response_body | jq -r '[.[] | select(.name == "Viewer")][0].id // empty')"
@@ -155,7 +151,6 @@ data() {
   login
   seed_resource_groups
   seed_users
-  seed_ssh_keys
   seed_networks
   seed_volumes
   seed_workloads

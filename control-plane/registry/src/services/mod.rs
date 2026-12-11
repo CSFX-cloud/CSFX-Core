@@ -4,7 +4,7 @@ pub mod identity_proof;
 pub mod mgmt_ipam;
 pub mod pki;
 pub mod registry;
-pub mod ssh_host_key;
+pub mod ssh_user_ca;
 pub mod ticket_signer;
 pub mod tokens;
 pub mod worker_rollout;
