@@ -386,16 +386,17 @@ fn layers_exceeding_the_unpack_budget_are_refused() {
 }
 
 fn manifest_with_layers(sizes: &[i64], media_type: &str) -> OciImageManifest {
-    let mut manifest = OciImageManifest::default();
-    manifest.layers = sizes
-        .iter()
-        .map(|size| OciDescriptor {
-            media_type: media_type.to_string(),
-            size: *size,
-            ..Default::default()
-        })
-        .collect();
-    manifest
+    OciImageManifest {
+        layers: sizes
+            .iter()
+            .map(|size| OciDescriptor {
+                media_type: media_type.to_string(),
+                size: *size,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
 }
 
 #[test]
