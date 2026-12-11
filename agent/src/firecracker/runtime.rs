@@ -4,8 +4,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
@@ -15,9 +13,12 @@ use crate::firecracker::api::FirecrackerApiClient;
 use crate::firecracker::rootfs::RootfsBuilder;
 use crate::firecracker::site_registry::SiteRegistry;
 use crate::rg_dns_process::RgDnsProcessSupervisor;
-use crate::runtime::{ExecSession, LogStream, VolumeUsage};
+use crate::runtime::{ExecSession, LogStream};
 use crate::spec::WorkloadSpec;
 use crate::vm_host::{self, process_gid, process_uid};
+use vsock::{connect_guest_vsock, read_volume_usage, vsock_log_stream};
+
+mod vsock;
 
 const JAILER_BASE_DIR: &str = "/var/lib/csfx-agent/firecracker";
 const GUEST_KERNEL_PATH: &str = "/var/lib/csfx-agent/vmlinux";
@@ -107,78 +108,6 @@ fn jailer_vm_root_dir(chroot_dir: &Path, jailer_id: &str) -> PathBuf {
         .join(firecracker_bin_name)
         .join(jailer_id)
         .join("root")
-}
-
-fn vsock_uds_path(chroot_dir: &Path) -> PathBuf {
-    let jailer_id = jailer_id_in(chroot_dir);
-    jailer_vm_root_dir(chroot_dir, &jailer_id).join(format!("{}.vsock", API_SOCKET_NAME))
-}
-
-async fn connect_guest_vsock(chroot_dir: &Path, port: u32) -> Result<UnixStream> {
-    let uds_path = vsock_uds_path(chroot_dir);
-
-    let mut stream = super::uds::connect(&uds_path)
-        .await
-        .with_context(|| format!("Failed to connect to vsock uds {}", uds_path.display()))?;
-
-    stream
-        .write_all(format!("CONNECT {}\n", port).as_bytes())
-        .await
-        .context("Failed to write vsock CONNECT handshake")?;
-
-    let mut response = Vec::new();
-    let mut byte = [0u8; 1];
-    loop {
-        stream
-            .read_exact(&mut byte)
-            .await
-            .context("Failed to read vsock CONNECT response")?;
-        if byte[0] == b'\n' {
-            break;
-        }
-        response.push(byte[0]);
-    }
-
-    let response = String::from_utf8_lossy(&response);
-    if !response.starts_with("OK ") {
-        anyhow::bail!("vsock CONNECT to port {} refused: {}", port, response);
-    }
-
-    Ok(stream)
-}
-
-const GUEST_USAGE_PORT: u32 = 10003;
-const GUEST_USAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
-
-const GUEST_USAGE_MAX_BYTES: u64 = 64 * 1024;
-
-async fn query_volume_usage(chroot_dir: &Path) -> Result<Vec<VolumeUsage>> {
-    let stream = connect_guest_vsock(chroot_dir, GUEST_USAGE_PORT).await?;
-    let mut payload = Vec::new();
-    let mut limited = stream.take(GUEST_USAGE_MAX_BYTES + 1);
-    limited
-        .read_to_end(&mut payload)
-        .await
-        .context("Failed to read guest volume usage")?;
-    if payload.len() as u64 > GUEST_USAGE_MAX_BYTES {
-        anyhow::bail!("Guest volume usage exceeds {} bytes", GUEST_USAGE_MAX_BYTES);
-    }
-    serde_json::from_slice(&payload).context("Failed to parse guest volume usage")
-}
-
-async fn read_volume_usage(chroot_dir: &Path, workload_id: &str) -> Vec<VolumeUsage> {
-    let query = query_volume_usage(chroot_dir);
-    match tokio::time::timeout(GUEST_USAGE_TIMEOUT, query).await {
-        Ok(Ok(usage)) => usage,
-        Ok(Err(e)) => {
-            debug!(workload_id = %workload_id, error = %e, "Guest volume usage unavailable");
-            Vec::new()
-        }
-        Err(_) => {
-            debug!(workload_id = %workload_id, "Guest volume usage timed out");
-            Vec::new()
-        }
-    }
 }
 
 struct VmHandle {
@@ -642,46 +571,6 @@ async fn read_metrics_fifo_nonblocking(metrics_path: &Path) -> Option<String> {
     let mut content = String::new();
     file.read_to_string(&mut content).await.ok()?;
     Some(content)
-}
-
-fn vsock_log_stream(
-    chroot_dir: PathBuf,
-    workload_id: String,
-) -> impl futures_util::Stream<Item = Result<axum::body::Bytes, std::io::Error>> {
-    async_stream::stream! {
-        info!(workload_id = %workload_id, "connecting to guest log vsock");
-        let connect_result = connect_guest_vsock(&chroot_dir, 10001).await;
-
-        let mut stream = match connect_result {
-            Ok(s) => s,
-            Err(e) => {
-                warn!(workload_id = %workload_id, error = ?e, "failed to connect to guest log vsock");
-                yield Err(std::io::Error::other(e));
-                return;
-            }
-        };
-        info!(workload_id = %workload_id, "guest log vsock connected");
-
-        let mut buf = [0u8; 4096];
-        let mut total_bytes: u64 = 0;
-        loop {
-            match stream.read(&mut buf).await {
-                Ok(0) => {
-                    info!(workload_id = %workload_id, total_bytes, "guest log vsock closed by peer");
-                    break;
-                }
-                Ok(n) => {
-                    total_bytes += n as u64;
-                    yield Ok(axum::body::Bytes::copy_from_slice(&buf[..n]));
-                }
-                Err(e) => {
-                    warn!(workload_id = %workload_id, total_bytes, error = ?e, "guest log vsock read failed");
-                    yield Err(e);
-                    break;
-                }
-            }
-        }
-    }
 }
 
 fn jailer_unit_name(jailer_id: &str) -> String {
@@ -1288,9 +1177,11 @@ async fn configure_mmds(
 
 #[cfg(test)]
 mod tests {
+    use super::vsock::{query_volume_usage, vsock_uds_path, GUEST_USAGE_MAX_BYTES};
     use super::*;
     use crate::cgroup_stats::read_cgroup_u64;
     use crate::runtime::Runtime;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[tokio::test]
     async fn sidecar_metadata_round_trips() {
