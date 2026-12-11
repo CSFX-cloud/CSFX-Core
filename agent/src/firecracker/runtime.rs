@@ -21,11 +21,13 @@ use jailer::{
 };
 use vsock::{connect_guest_vsock, read_volume_usage, vsock_log_stream};
 
+pub(crate) use jailer::jailer_args;
+
 mod boot;
 mod jailer;
 mod vsock;
 
-const JAILER_BASE_DIR: &str = "/var/lib/csfx-agent/firecracker";
+pub(crate) const JAILER_BASE_DIR: &str = "/var/lib/csfx-agent/firecracker";
 const GUEST_KERNEL_PATH: &str = "/var/lib/csfx-agent/vmlinux";
 const GUEST_CID_BASE: u32 = 1000;
 const CGROUP_PARENT: &str = "csfx-firecracker";
@@ -99,11 +101,11 @@ fn jailer_id_in(chroot_dir: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn jailer_chroot_base_dir(chroot_dir: &Path) -> PathBuf {
+pub(crate) fn jailer_chroot_base_dir(chroot_dir: &Path) -> PathBuf {
     chroot_dir.join("jail")
 }
 
-fn jailer_vm_root_dir(chroot_dir: &Path, jailer_id: &str) -> PathBuf {
+pub(crate) fn jailer_vm_root_dir(chroot_dir: &Path, jailer_id: &str) -> PathBuf {
     let firecracker_bin_name = Path::new(&firecracker_bin_path())
         .file_name()
         .map(|name| name.to_string_lossy().to_string())

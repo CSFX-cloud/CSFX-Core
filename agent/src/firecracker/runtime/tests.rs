@@ -4,6 +4,7 @@ use super::vsock::{query_volume_usage, vsock_uds_path, GUEST_USAGE_MAX_BYTES};
 use super::*;
 use crate::cgroup_stats::read_cgroup_u64;
 use crate::runtime::Runtime;
+use crate::vmm_unit::LaunchManifest;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[tokio::test]
@@ -494,4 +495,20 @@ async fn sidecar_metadata_is_absent_for_unwritten_directories() {
     assert!(vm_host::read_sidecar::<VmSidecarMetadata>(&dir)
         .await
         .is_none());
+}
+
+#[test]
+fn jailer_arguments_are_derived_from_the_instance_and_manifest() {
+    let manifest = LaunchManifest {
+        cpu_weight: 20,
+        cpu_quota_micros: 50_000,
+        ..LaunchManifest::default()
+    };
+
+    let args = jailer_args("abc", Path::new("/c/abc"), 400_003, &manifest).join(" ");
+
+    assert!(args.starts_with("--id abc --exec-file "));
+    assert!(args.contains("--uid 400003 --gid 400003 --chroot-base-dir /c/abc/jail"));
+    assert!(args.contains("--cgroup cpu.weight=20 --cgroup cpu.max=50000 100000"));
+    assert!(args.ends_with("-- --api-sock firecracker.socket"));
 }

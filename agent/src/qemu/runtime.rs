@@ -31,7 +31,7 @@ mod images;
 mod nics;
 mod shutdown;
 
-fn qemu_bin_path() -> String {
+pub(crate) fn qemu_bin_path() -> String {
     std::env::var("CSFX_QEMU_BIN_PATH")
         .unwrap_or_else(|_| Architecture::HOST.default_qemu_bin_path().to_string())
 }

@@ -52,7 +52,7 @@ pub struct WorkloadSpec {
 }
 
 const MIN_CPU_MILLICORES: i32 = 100;
-const CPU_PERIOD_MICROS: i64 = 100_000;
+pub(crate) const CPU_PERIOD_MICROS: i64 = 100_000;
 const MILLICORES_PER_CORE: f64 = 1000.0;
 const MILLICORES_PER_PERCENT: i32 = 10;
 const MAX_CPU_WEIGHT: i32 = 10_000;

@@ -44,6 +44,8 @@ mod testing;
 mod update_watch;
 mod vip_sync;
 mod vm_host;
+mod vmm_launch;
+mod vmm_unit;
 mod wg_identity;
 mod wireguard;
 
@@ -70,6 +72,12 @@ async fn main() -> Result<()> {
     }
     if command.as_deref() == Some("--ssh-principals") {
         return ssh_control::print_principals(args.next());
+    }
+    if command.as_deref() == Some("--vmm-prepare") {
+        return vmm_launch::prepare(args.next(), args.next());
+    }
+    if command.as_deref() == Some("--vmm-exec") {
+        return vmm_launch::exec(args.next(), args.next());
     }
 
     let join_ticket = bootstrap::join_ticket()?;

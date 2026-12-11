@@ -11,7 +11,9 @@ use super::{
 };
 use crate::firecracker::api::FirecrackerApiClient;
 use crate::spec::WorkloadSpec;
+use crate::spec::CPU_PERIOD_MICROS;
 use crate::vm_host::{self, process_gid};
+use crate::vmm_unit::LaunchManifest;
 
 pub(super) fn jailer_unit_name(jailer_id: &str) -> String {
     format!("csfx-jailer-{}", jailer_id)
@@ -26,6 +28,40 @@ pub(super) async fn abort_failed_jailer(jailer_id: &str, tap_device: &str) {
     if let Err(e) = vm_host::remove_tap(tap_device).await {
         warn!(tap_device = %tap_device, error = %e, "Failed to delete tap device");
     }
+}
+
+pub(crate) fn jailer_args(
+    jailer_id: &str,
+    chroot_dir: &Path,
+    uid: u32,
+    manifest: &LaunchManifest,
+) -> Vec<String> {
+    let uid = uid.to_string();
+    [
+        "--id",
+        jailer_id,
+        "--exec-file",
+        &firecracker_bin_path(),
+        "--uid",
+        &uid,
+        "--gid",
+        &uid,
+        "--chroot-base-dir",
+        &jailer_chroot_base_dir(chroot_dir).to_string_lossy(),
+        "--cgroup-version",
+        "2",
+        "--parent-cgroup",
+        CGROUP_PARENT,
+        "--cgroup",
+        &format!("cpu.weight={}", manifest.cpu_weight),
+        "--cgroup",
+        &format!("cpu.max={} {CPU_PERIOD_MICROS}", manifest.cpu_quota_micros),
+        "--",
+        "--api-sock",
+        API_SOCKET_NAME,
+    ]
+    .map(str::to_string)
+    .to_vec()
 }
 
 pub(super) async fn spawn_jailer(
