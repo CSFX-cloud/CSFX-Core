@@ -1,9 +1,10 @@
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::path::Path;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::boot::jail_device_name;
+use super::vsock::request_guest_shutdown;
 use super::{
     firecracker_bin_path, jailer_chroot_base_dir, jailer_id_in, jailer_vm_root_dir, VmHandle,
     API_SOCKET_NAME, CGROUP_PARENT, CPU_PERIOD_MICROS, GRACEFUL_STOP_POLL_INTERVAL,
@@ -129,10 +130,15 @@ pub(super) async fn shutdown_guest(handle: &VmHandle) -> Result<()> {
     let jailer_id = jailer_id_in(&handle.chroot_dir);
     let api_socket = jailer_vm_root_dir(&handle.chroot_dir, &jailer_id).join(API_SOCKET_NAME);
 
-    FirecrackerApiClient::new(api_socket.to_string_lossy().to_string())
+    let ctrl_alt_del = FirecrackerApiClient::new(api_socket.to_string_lossy().to_string())
         .put("/actions", &json!({ "action_type": "SendCtrlAltDel" }))
-        .await
-        .context("Failed to request guest shutdown")?;
+        .await;
+    if let Err(e) = ctrl_alt_del {
+        debug!(jailer_id = %jailer_id, error = %e, "Ctrl-Alt-Del unavailable, requesting shutdown over vsock");
+        request_guest_shutdown(&handle.chroot_dir)
+            .await
+            .context("Failed to request guest shutdown")?;
+    }
 
     let deadline = tokio::time::Instant::now() + GRACEFUL_STOP_TIMEOUT;
     while find_live_jailer_pid(&jailer_id).await.is_some() {

@@ -22,6 +22,7 @@ use tracing::{debug, error, info, warn};
 const LOG_PORT: u32 = 10001;
 const EXEC_PORT: u32 = 10002;
 const USAGE_PORT: u32 = 10003;
+const SHUTDOWN_PORT: u32 = 10004;
 const USAGE_CACHE_TTL: Duration = Duration::from_secs(30);
 const USAGE_TOP_ENTRIES: usize = 5;
 const BLOCK_BYTES: u64 = 512;
@@ -144,6 +145,8 @@ async fn run() -> Result<()> {
         .context("Failed to bind vsock exec port")?;
     let usage_listener = VsockListener::bind(VsockAddr::new(VMADDR_CID_ANY, USAGE_PORT))
         .context("Failed to bind vsock usage port")?;
+    let shutdown_listener = VsockListener::bind(VsockAddr::new(VMADDR_CID_ANY, SHUTDOWN_PORT))
+        .context("Failed to bind vsock shutdown port")?;
     debug!(
         stage = "vsock_listeners_bound",
         log_port = LOG_PORT,
@@ -168,7 +171,7 @@ async fn run() -> Result<()> {
     tokio::spawn(serve_usage(usage_listener));
 
     let mut wait_task = tokio::task::spawn_blocking(move || wait_for_exit(container_pid));
-    let mut shutdown = ShutdownSignals::register()?;
+    let mut shutdown = ShutdownSignals::register(shutdown_listener)?;
 
     let exit_status = tokio::select! {
         joined = &mut wait_task => joined,
@@ -691,15 +694,17 @@ fn wait_for_exit(container_pid: Pid) -> nix::Result<WaitStatus> {
 struct ShutdownSignals {
     terminate: TokioSignal,
     interrupt: TokioSignal,
+    requests: VsockListener,
 }
 
 impl ShutdownSignals {
-    fn register() -> Result<Self> {
+    fn register(requests: VsockListener) -> Result<Self> {
         Ok(Self {
             terminate: signal(SignalKind::terminate())
                 .context("Failed to register SIGTERM handler")?,
             interrupt: signal(SignalKind::interrupt())
                 .context("Failed to register SIGINT handler")?,
+            requests,
         })
     }
 
@@ -707,6 +712,17 @@ impl ShutdownSignals {
         tokio::select! {
             _ = self.terminate.recv() => {}
             _ = self.interrupt.recv() => {}
+            _ = shutdown_request(&self.requests) => {}
+        }
+    }
+}
+
+async fn shutdown_request(listener: &VsockListener) {
+    match listener.accept().await {
+        Ok((_, peer)) => info!(peer = ?peer, "shutdown requested over vsock"),
+        Err(e) => {
+            error!(error = %e, "Failed to accept shutdown request");
+            std::future::pending::<()>().await
         }
     }
 }

@@ -45,6 +45,19 @@ pub(super) async fn connect_guest_vsock(chroot_dir: &Path, port: u32) -> Result<
     Ok(stream)
 }
 
+const GUEST_SHUTDOWN_PORT: u32 = 10004;
+const GUEST_SHUTDOWN_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+pub(super) async fn request_guest_shutdown(chroot_dir: &Path) -> Result<()> {
+    tokio::time::timeout(
+        GUEST_SHUTDOWN_CONNECT_TIMEOUT,
+        connect_guest_vsock(chroot_dir, GUEST_SHUTDOWN_PORT),
+    )
+    .await
+    .context("Timed out requesting guest shutdown over vsock")??;
+    Ok(())
+}
+
 const GUEST_USAGE_PORT: u32 = 10003;
 const GUEST_USAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 

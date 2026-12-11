@@ -1,5 +1,7 @@
 use super::boot::{create_metrics_fifo, guest_device_letter, reflink_copy, stage_rootfs_into_jail};
-use super::vsock::{query_volume_usage, vsock_uds_path, GUEST_USAGE_MAX_BYTES};
+use super::vsock::{
+    query_volume_usage, request_guest_shutdown, vsock_uds_path, GUEST_USAGE_MAX_BYTES,
+};
 use super::*;
 use crate::cgroup_stats::read_cgroup_u64;
 use crate::runtime::Runtime;
@@ -278,6 +280,30 @@ async fn vsock_handshake_accepts_ok_and_rejects_refusals() {
     let unserved = temp_dir();
     assert!(connect_guest_vsock(&unserved, 1).await.is_err());
     for directory in [dir, refusing, unserved] {
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn guest_shutdown_is_requested_on_its_own_vsock_port() {
+    let dir = temp_dir();
+    let path = vsock_uds_path(&dir);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let served = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = [0u8; 64];
+        let read = socket.read(&mut request).await.unwrap();
+        socket.write_all(b"OK 4\n").await.unwrap();
+        request[..read].to_vec()
+    });
+
+    request_guest_shutdown(&dir).await.unwrap();
+
+    assert_eq!(served.await.unwrap(), b"CONNECT 10004\n");
+    let unserved = temp_dir();
+    assert!(request_guest_shutdown(&unserved).await.is_err());
+    for directory in [dir, unserved] {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }
