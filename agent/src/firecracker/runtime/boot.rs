@@ -7,17 +7,38 @@ use tracing::{debug, warn};
 
 use super::{
     GuestNetwork, API_SOCKET_NAME, BYTES_PER_MIB, GUEST_KERNEL_PATH, JAIL_KERNEL_NAME,
-    JAIL_ROOTFS_NAME, METRICS_FILE_NAME, MIN_MEMORY_MIB,
+    JAIL_ROOTFS_NAME, METRICS_FILE_NAME, MIN_MEMORY_MIB, STAGED_BOOT_FILES,
 };
 use crate::firecracker::api::FirecrackerApiClient;
 use crate::spec::WorkloadSpec;
 use crate::vm_host;
 use crate::vmm_unit;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn boot_vm(
-    vm_root_dir: &Path,
+pub(super) async fn stage_boot_files(
+    staging_dir: &Path,
     rootfs_path: &Path,
+    jailer_uid: u32,
+) -> Result<()> {
+    create_metrics_fifo(&staging_dir.join(METRICS_FILE_NAME))
+        .context("Failed to create metrics fifo")?;
+
+    debug!(path = ?rootfs_path, staging_dir = ?staging_dir, stage = "stage_kernel", "Staging kernel image for the jail");
+    stage_kernel_into_jail(staging_dir)
+        .await
+        .context("Failed to stage kernel image for the jail")?;
+
+    debug!(path = ?rootfs_path, stage = "stage_rootfs", "Staging rootfs image for the jail");
+    stage_rootfs_into_jail(rootfs_path, staging_dir)
+        .await
+        .context("Failed to stage rootfs image for the jail")?;
+
+    for staged in STAGED_BOOT_FILES {
+        vmm_unit::hand_over(&staging_dir.join(staged), jailer_uid)?;
+    }
+    Ok(())
+}
+
+pub(super) async fn boot_vm(
     tap_device: &str,
     vsock_cid: u32,
     api_socket_host_path: &str,
@@ -26,23 +47,6 @@ pub(super) async fn boot_vm(
     guest_network: Option<&GuestNetwork>,
     jailer_uid: u32,
 ) -> Result<()> {
-    let metrics_path = vm_root_dir.join(METRICS_FILE_NAME);
-    create_metrics_fifo(&metrics_path).context("Failed to create metrics fifo")?;
-
-    debug!(path = ?rootfs_path, vm_root_dir = ?vm_root_dir, stage = "stage_kernel", "Staging kernel image into jailer chroot");
-    stage_kernel_into_jail(vm_root_dir)
-        .await
-        .context("Failed to stage kernel image into jailer chroot")?;
-
-    debug!(path = ?rootfs_path, stage = "stage_rootfs", "Staging rootfs image into jailer chroot");
-    stage_rootfs_into_jail(rootfs_path, vm_root_dir)
-        .await
-        .context("Failed to stage rootfs image into jailer chroot")?;
-
-    for staged in [JAIL_KERNEL_NAME, JAIL_ROOTFS_NAME, METRICS_FILE_NAME] {
-        vmm_unit::hand_over(&vm_root_dir.join(staged), jailer_uid)?;
-    }
-
     let boot_config = VmBootConfig {
         api_socket: api_socket_host_path.to_string(),
         metrics_socket_name: METRICS_FILE_NAME.to_string(),

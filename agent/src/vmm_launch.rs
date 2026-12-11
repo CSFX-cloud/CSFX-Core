@@ -1,18 +1,23 @@
 use anyhow::{ensure, Context, Result};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::firecracker::runtime::{jailer_args, jailer_chroot_base_dir, jailer_vm_root_dir};
+use crate::firecracker::runtime::{
+    jailer_args, jailer_chroot_base_dir, jailer_vm_root_dir, API_SOCKET_NAME, STAGED_BOOT_FILES,
+};
 use crate::vmm_unit::{
-    is_valid_instance, is_vm_uid, staged_volume_path, LaunchManifest, StagedVolume, VmmKind,
-    LAUNCH_FILE,
+    grant_agent_access, grant_agent_search, is_valid_instance, is_vm_uid, staged_volume_path,
+    LaunchManifest, StagedVolume, VmmKind, LAUNCH_FILE,
 };
 
 const STAGED_DEVICE_MODE: libc::mode_t = 0o600;
 const VM_GROUPS: &str = "kvm";
+const JAIL_DIR_MODE: u32 = 0o755;
+const API_SOCKET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const API_SOCKET_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
 struct Launch {
     kind: VmmKind,
@@ -25,11 +30,41 @@ struct Launch {
 pub fn prepare(kind: Option<String>, instance: Option<String>) -> Result<()> {
     let launch = load(kind, instance)?;
     let target = match launch.kind {
-        VmmKind::Firecracker => reset_jail(&launch)?,
+        VmmKind::Firecracker => prepare_jail(&launch)?,
         VmmKind::Qemu => launch.dir.clone(),
     };
     for volume in &launch.manifest.volumes {
         stage_volume(volume, &target, launch.uid)?;
+    }
+    Ok(())
+}
+
+pub fn cleanup(kind: Option<String>, instance: Option<String>) -> Result<()> {
+    let launch = load(kind, instance)?;
+    match launch.kind {
+        VmmKind::Firecracker => remove_jail(&launch.dir),
+        VmmKind::Qemu => Ok(()),
+    }
+}
+
+pub fn started(kind: Option<String>, instance: Option<String>) -> Result<()> {
+    let launch = load(kind, instance)?;
+    if launch.kind != VmmKind::Firecracker {
+        return Ok(());
+    }
+    let root = jailer_vm_root_dir(&launch.dir, &launch.instance);
+    wait_for_api_socket(&root.join(API_SOCKET_NAME))?;
+    grant_agent_search(&root)
+}
+
+fn wait_for_api_socket(socket: &Path) -> Result<()> {
+    let deadline = std::time::Instant::now() + API_SOCKET_TIMEOUT;
+    while !socket.exists() {
+        ensure!(
+            std::time::Instant::now() < deadline,
+            "firecracker did not create {socket:?} in time"
+        );
+        std::thread::sleep(API_SOCKET_POLL_INTERVAL);
     }
     Ok(())
 }
@@ -103,14 +138,29 @@ fn ensure_no_symlinks(state_dir: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn reset_jail(launch: &Launch) -> Result<PathBuf> {
-    let jail = jailer_chroot_base_dir(&launch.dir);
+fn remove_jail(dir: &Path) -> Result<()> {
+    let jail = jailer_chroot_base_dir(dir);
     if std::fs::symlink_metadata(&jail).is_ok() {
         std::fs::remove_dir_all(&jail)
             .with_context(|| format!("Failed to remove stale jail {jail:?}"))?;
     }
+    Ok(())
+}
+
+fn prepare_jail(launch: &Launch) -> Result<PathBuf> {
+    remove_jail(&launch.dir)?;
     let root = jailer_vm_root_dir(&launch.dir, &launch.instance);
     std::fs::create_dir_all(&root).with_context(|| format!("Failed to create jail {root:?}"))?;
+    let jail = jailer_chroot_base_dir(&launch.dir);
+    for dir in root.ancestors().take_while(|dir| dir.starts_with(&jail)) {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(JAIL_DIR_MODE))
+            .with_context(|| format!("Failed to open {dir:?} to the agent"))?;
+    }
+    for name in STAGED_BOOT_FILES {
+        std::fs::rename(launch.dir.join(name), root.join(name))
+            .with_context(|| format!("Failed to move {name} into the jail"))?;
+    }
+    grant_agent_access(&root)?;
     Ok(root)
 }
 

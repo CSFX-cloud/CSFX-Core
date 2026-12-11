@@ -10,6 +10,7 @@ use crate::vm_host;
 pub const VM_UID_BASE: u32 = 400_000;
 pub const VM_UID_COUNT: u32 = 65_536;
 pub const LAUNCH_FILE: &str = "csfx-launch.json";
+const AGENT_USER: &str = "csfx-agent";
 const VM_DIR_MODE: u32 = 0o1770;
 const VM_FILE_MODE: u32 = 0o660;
 const UNIT_NOT_LOADED: &str = "not loaded";
@@ -140,6 +141,24 @@ pub fn hand_over(path: &Path, uid: u32) -> Result<()> {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(VM_FILE_MODE))
         })
         .with_context(|| format!("Failed to hand {path:?} over to vm uid {uid}"))
+}
+
+pub fn grant_agent_access(dir: &Path) -> Result<()> {
+    setfacl(&["-d", "-m", &format!("u:{AGENT_USER}:rwx,m::rwx")], dir)
+}
+
+pub fn grant_agent_search(dir: &Path) -> Result<()> {
+    setfacl(&["-m", &format!("u:{AGENT_USER}:x")], dir)
+}
+
+fn setfacl(args: &[&str], path: &Path) -> Result<()> {
+    let status = std::process::Command::new("setfacl")
+        .args(args)
+        .arg(path)
+        .status()
+        .context("Failed to execute setfacl")?;
+    anyhow::ensure!(status.success(), "setfacl failed for {path:?}");
+    Ok(())
 }
 
 pub async fn write_launch_manifest(dir: &Path, manifest: &LaunchManifest) -> Result<()> {
@@ -313,6 +332,28 @@ mod tests {
         let _tools = FakeTools::install(&[("systemctl", "echo 'Access denied' >&2\nexit 1")]);
         assert!(stop(VmmKind::Qemu, "w1", "csfx-qemu-x").await.is_err());
         assert!(start(VmmKind::Qemu, "w1", &[]).await.is_err());
+    }
+
+    #[test]
+    fn agent_access_is_granted_through_a_default_acl() {
+        {
+            let tools = FakeTools::install(&[("setfacl", "exit 0")]);
+            grant_agent_access(Path::new("/vm/w1")).unwrap();
+            assert_eq!(
+                tools.calls("setfacl"),
+                vec!["-d -m u:csfx-agent:rwx,m::rwx /vm/w1".to_string()]
+            );
+        }
+        {
+            let tools = FakeTools::install(&[("setfacl", "exit 0")]);
+            grant_agent_search(Path::new("/jail/root")).unwrap();
+            assert_eq!(
+                tools.calls("setfacl"),
+                vec!["-m u:csfx-agent:x /jail/root".to_string()]
+            );
+        }
+        let _tools = FakeTools::install(&[("setfacl", "exit 1")]);
+        assert!(grant_agent_access(Path::new("/vm/w1")).is_err());
     }
 
     #[tokio::test]

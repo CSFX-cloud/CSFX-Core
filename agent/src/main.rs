@@ -76,6 +76,12 @@ async fn main() -> Result<()> {
     if command.as_deref() == Some("--vmm-prepare") {
         return vmm_launch::prepare(args.next(), args.next());
     }
+    if command.as_deref() == Some("--vmm-started") {
+        return vmm_launch::started(args.next(), args.next());
+    }
+    if command.as_deref() == Some("--vmm-cleanup") {
+        return vmm_launch::cleanup(args.next(), args.next());
+    }
     if command.as_deref() == Some("--vmm-exec") {
         return vmm_launch::exec(args.next(), args.next());
     }

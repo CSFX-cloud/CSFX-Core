@@ -544,6 +544,7 @@ async fn spawn_vm(
         format!("MemoryMax={}M", mem_size_mib + HOST_MEMORY_OVERHEAD_MIB),
     ];
     hand_over_vm_files(&dir, vm_uid).await?;
+    vmm_unit::grant_agent_access(&dir)?;
     let manifest = LaunchManifest {
         volumes: data_disks,
         qemu_args: args,

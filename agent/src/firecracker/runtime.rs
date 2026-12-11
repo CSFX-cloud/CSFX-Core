@@ -14,7 +14,7 @@ use crate::runtime::{ExecSession, LogStream};
 use crate::spec::{WorkloadSpec, CPU_PERIOD_MICROS};
 use crate::vm_host;
 use crate::vmm_unit;
-use boot::boot_vm;
+use boot::{boot_vm, stage_boot_files};
 use jailer::{
     abort_failed_jailer, find_live_jailer_pid, jailer_unit_name, remove_chroot_dir, shutdown_guest,
     spawn_jailer, stop_jailer,
@@ -34,10 +34,12 @@ const CGROUP_PARENT: &str = "csfx-firecracker";
 const BYTES_PER_MIB: i64 = 1024 * 1024;
 const MIN_MEMORY_MIB: i64 = 128;
 const DEFAULT_FIRECRACKER_BIN_PATH: &str = "/usr/bin/firecracker";
-const API_SOCKET_NAME: &str = "firecracker.socket";
+pub(crate) const API_SOCKET_NAME: &str = "firecracker.socket";
 const METRICS_FILE_NAME: &str = "metrics.fifo";
 const JAIL_KERNEL_NAME: &str = "vmlinux";
 const JAIL_ROOTFS_NAME: &str = "rootfs.ext4";
+pub(crate) const STAGED_BOOT_FILES: [&str; 3] =
+    [JAIL_KERNEL_NAME, JAIL_ROOTFS_NAME, METRICS_FILE_NAME];
 const GRACEFUL_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(40);
 const JAILER_APPEAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 const JAILER_POLL_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(20);
@@ -300,6 +302,7 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
             "Guest network configuration resolved"
         );
 
+        stage_boot_files(&chroot_dir, &rootfs_path, jailer_uid).await?;
         let jailer_pid = spawn_jailer(&jailer_id, &chroot_dir, spec).await?;
         debug!(
             workload_id = %spec.workload_id,
@@ -310,8 +313,6 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
         );
 
         let boot_result = boot_vm(
-            &vm_root_dir,
-            &rootfs_path,
             &tap_device,
             vsock_cid,
             &api_socket_host_path,

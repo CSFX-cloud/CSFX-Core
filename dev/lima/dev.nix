@@ -92,6 +92,8 @@ in
       "csfx-vmm-firecracker@".serviceConfig = {
         ExecStartPre = lib.mkForce "${binDir}/csfx-agent --vmm-prepare firecracker %i";
         ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec firecracker %i";
+        ExecStartPost = lib.mkForce "${binDir}/csfx-agent --vmm-started firecracker %i";
+        ExecStopPost = lib.mkForce "${binDir}/csfx-agent --vmm-cleanup firecracker %i";
       };
       "csfx-rbd-map@" = {
         path = [ rbdSim ];
