@@ -1,29 +1,42 @@
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::path::Path;
-use tokio::process::Command;
 use tracing::warn;
 
+use super::boot::jail_device_name;
 use super::{
     firecracker_bin_path, jailer_chroot_base_dir, jailer_id_in, jailer_vm_root_dir, VmHandle,
-    API_SOCKET_NAME, CGROUP_PARENT, GRACEFUL_STOP_POLL_INTERVAL, GRACEFUL_STOP_TIMEOUT,
-    JAILER_APPEAR_TIMEOUT, JAILER_POLL_MAX_INTERVAL, JAILER_POLL_MIN_INTERVAL,
+    API_SOCKET_NAME, CGROUP_PARENT, CPU_PERIOD_MICROS, GRACEFUL_STOP_POLL_INTERVAL,
+    GRACEFUL_STOP_TIMEOUT, JAILER_APPEAR_TIMEOUT, JAILER_POLL_MAX_INTERVAL,
+    JAILER_POLL_MIN_INTERVAL,
 };
 use crate::firecracker::api::FirecrackerApiClient;
 use crate::spec::WorkloadSpec;
-use crate::spec::CPU_PERIOD_MICROS;
-use crate::vm_host::{self, process_gid};
-use crate::vmm_unit::LaunchManifest;
+use crate::vm_host;
+use crate::vmm_unit::{self, LaunchManifest, StagedVolume, VmmKind};
+
+fn legacy_jailer_unit_name(jailer_id: &str) -> String {
+    format!("csfx-jailer-{jailer_id}")
+}
 
 pub(super) fn jailer_unit_name(jailer_id: &str) -> String {
-    format!("csfx-jailer-{}", jailer_id)
+    VmmKind::Firecracker.unit_name(jailer_id)
+}
+
+pub(super) async fn stop_jailer(jailer_id: &str) {
+    if let Err(e) = vmm_unit::stop(
+        VmmKind::Firecracker,
+        jailer_id,
+        &legacy_jailer_unit_name(jailer_id),
+    )
+    .await
+    {
+        warn!(jailer_id = %jailer_id, error = %e, "Failed to stop jailer unit");
+    }
 }
 
 pub(super) async fn abort_failed_jailer(jailer_id: &str, tap_device: &str) {
-    let _ = Command::new("systemctl")
-        .args(["stop", &jailer_unit_name(jailer_id)])
-        .status()
-        .await;
+    stop_jailer(jailer_id).await;
 
     if let Err(e) = vm_host::remove_tap(tap_device).await {
         warn!(tap_device = %tap_device, error = %e, "Failed to delete tap device");
@@ -67,63 +80,25 @@ pub(crate) fn jailer_args(
 pub(super) async fn spawn_jailer(
     jailer_id: &str,
     chroot_dir: &Path,
-    api_socket: &str,
-    jailer_uid: u32,
     spec: &WorkloadSpec,
 ) -> Result<u32> {
-    let uid_arg = jailer_uid.to_string();
-    let gid_arg = process_gid().to_string();
-    let cpu_weight_arg = format!("cpu.weight={}", spec.cpu_weight());
-    let cpu_max_arg = format!("cpu.max={}", spec.cpu_max());
-    let firecracker_bin = firecracker_bin_path();
-    let chroot_base_dir = jailer_chroot_base_dir(chroot_dir);
-    if chroot_base_dir.exists() {
-        remove_chroot_dir_privileged(&chroot_base_dir).await?;
-    }
-    tokio::fs::create_dir_all(&chroot_base_dir)
-        .await
-        .context("Failed to create jailer chroot base directory")?;
-
-    let unit_name = jailer_unit_name(jailer_id);
-    let status = Command::new("systemd-run")
-        .args([
-            "--unit",
-            &unit_name,
-            "--collect",
-            "--uid=0",
-            "--gid=0",
-            "--property=StandardOutput=journal",
-            "--property=StandardError=journal",
-            "jailer",
-            "--id",
-            jailer_id,
-            "--exec-file",
-            &firecracker_bin,
-            "--uid",
-            &uid_arg,
-            "--gid",
-            &gid_arg,
-            "--chroot-base-dir",
-            chroot_base_dir.to_string_lossy().as_ref(),
-            "--cgroup-version",
-            "2",
-            "--parent-cgroup",
-            CGROUP_PARENT,
-            "--cgroup",
-            &cpu_weight_arg,
-            "--cgroup",
-            &cpu_max_arg,
-            "--",
-            "--api-sock",
-            api_socket,
-        ])
-        .status()
-        .await
-        .context("Failed to spawn jailer via systemd-run")?;
-
-    if !status.success() {
-        anyhow::bail!("systemd-run failed to start jailer unit {}", unit_name);
-    }
+    let manifest = LaunchManifest {
+        volumes: spec
+            .volume_mounts
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|mount| StagedVolume {
+                device_path: mount.device_path.clone(),
+                name: jail_device_name(&mount.volume_id),
+            })
+            .collect(),
+        cpu_weight: spec.cpu_weight().unsigned_abs(),
+        cpu_quota_micros: spec.cpu_quota_micros().unsigned_abs(),
+        ..LaunchManifest::default()
+    };
+    vmm_unit::write_launch_manifest(chroot_dir, &manifest).await?;
+    vmm_unit::start(VmmKind::Firecracker, jailer_id, &[]).await?;
 
     let started = std::time::Instant::now();
     let mut attempt: u32 = 0;
@@ -140,13 +115,13 @@ pub(super) async fn spawn_jailer(
     anyhow::bail!("jailer process for id {} did not appear", jailer_id)
 }
 
-pub(super) async fn remove_chroot_dir_privileged(path: &Path) -> Result<()> {
-    let unit = format!("csfx-jailer-cleanup-{}", vm_host::unit_slug(path));
-    let target = path.to_string_lossy();
-
-    vm_host::run_privileged(&unit, "rm", &["-rf", "--", &target])
-        .await
-        .with_context(|| format!("privileged cleanup of chroot directory {:?} failed", path))
+pub(super) async fn remove_chroot_dir(path: &Path) -> Result<()> {
+    match tokio::fs::remove_dir_all(path).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(e).with_context(|| format!("Failed to remove chroot directory {path:?}"))
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(super) async fn shutdown_guest(handle: &VmHandle) -> Result<()> {

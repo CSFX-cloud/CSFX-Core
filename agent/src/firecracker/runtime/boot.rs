@@ -12,6 +12,7 @@ use super::{
 use crate::firecracker::api::FirecrackerApiClient;
 use crate::spec::WorkloadSpec;
 use crate::vm_host;
+use crate::vmm_unit;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn boot_vm(
@@ -38,6 +39,10 @@ pub(super) async fn boot_vm(
         .await
         .context("Failed to stage rootfs image into jailer chroot")?;
 
+    for staged in [JAIL_KERNEL_NAME, JAIL_ROOTFS_NAME, METRICS_FILE_NAME] {
+        vmm_unit::hand_over(&vm_root_dir.join(staged), jailer_uid)?;
+    }
+
     let boot_config = VmBootConfig {
         api_socket: api_socket_host_path.to_string(),
         metrics_socket_name: METRICS_FILE_NAME.to_string(),
@@ -52,15 +57,7 @@ pub(super) async fn boot_vm(
         "Boot config assembled, calling Firecracker API"
     );
 
-    configure_and_boot_vm(
-        &boot_config,
-        vm_root_dir,
-        bridge_iface,
-        spec,
-        guest_network,
-        jailer_uid,
-    )
-    .await
+    configure_and_boot_vm(&boot_config, bridge_iface, spec, guest_network, jailer_uid).await
 }
 
 async fn stage_kernel_into_jail(vm_root_dir: &Path) -> Result<()> {
@@ -116,7 +113,6 @@ struct VmBootConfig {
 
 async fn configure_and_boot_vm(
     boot_config: &VmBootConfig,
-    vm_root_dir: &Path,
     bridge_iface: Option<&str>,
     spec: &WorkloadSpec,
     guest_network: Option<&GuestNetwork>,
@@ -193,12 +189,8 @@ async fn configure_and_boot_vm(
         stage = "volume_drives_config",
         "Attaching volume drives"
     );
-    let mounted_volumes = attach_volume_drives(
-        &client,
-        vm_root_dir,
-        spec.volume_mounts.as_deref().unwrap_or_default(),
-    )
-    .await?;
+    let mounted_volumes =
+        attach_volume_drives(&client, spec.volume_mounts.as_deref().unwrap_or_default()).await?;
 
     debug!(
         stage = "network_interface_config",
@@ -286,28 +278,18 @@ struct MountedVolume {
 
 async fn attach_volume_drives(
     client: &FirecrackerApiClient,
-    vm_root_dir: &Path,
     volume_mounts: &[crate::spec::VolumeMount],
 ) -> Result<Vec<MountedVolume>> {
     let mut mounted = Vec::with_capacity(volume_mounts.len());
 
     for (index, volume_mount) in volume_mounts.iter().enumerate() {
         let guest_device = guest_device_letter(index);
-        let jail_device_name = format!("vd-{}", volume_mount.volume_id);
+        let jail_device_name = jail_device_name(&volume_mount.volume_id);
         let drive_id = volume_mount.volume_id.replace('-', "_");
 
         if let Err(e) = crate::rbd::grow_filesystem(&volume_mount.device_path).await {
             warn!(volume_id = %volume_mount.volume_id, device = %volume_mount.device_path, error = %e, "Volume filesystem not grown");
         }
-
-        vm_host::stage_block_device(
-            &volume_mount.device_path,
-            "csfx-jailer",
-            vm_root_dir,
-            &jail_device_name,
-        )
-        .await
-        .context("Failed to stage volume block device into jailer chroot")?;
 
         client
             .put(
@@ -330,6 +312,10 @@ async fn attach_volume_drives(
     }
 
     Ok(mounted)
+}
+
+pub(super) fn jail_device_name(volume_id: &str) -> String {
+    format!("vd-{volume_id}")
 }
 
 pub(super) fn guest_device_letter(index: usize) -> String {

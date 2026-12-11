@@ -75,10 +75,6 @@ impl WorkloadSpec {
         self.cpu_limit_millicores.max(MIN_CPU_MILLICORES) / MILLICORES_PER_PERCENT
     }
 
-    pub fn cpu_max(&self) -> String {
-        format!("{} {}", self.cpu_quota_micros(), CPU_PERIOD_MICROS)
-    }
-
     pub fn balloon_bytes(&self) -> i64 {
         (self.memory_limit_bytes - self.memory_bytes).max(0)
     }
@@ -190,7 +186,7 @@ mod tests {
         let fixed = spec(1000, 1000, 512, 512);
         assert_eq!(fixed.vcpu_count(), 1);
         assert_eq!(fixed.cpu_weight(), 100);
-        assert_eq!(fixed.cpu_max(), "100000 100000");
+        assert_eq!(fixed.cpu_quota_micros(), 100_000);
         assert_eq!(fixed.cpu_quota_percent(), 100);
         assert_eq!(fixed.balloon_bytes(), 0);
     }
@@ -200,7 +196,7 @@ mod tests {
         let burst = spec(500, 2500, 256, 1024);
         assert_eq!(burst.vcpu_count(), 3);
         assert_eq!(burst.cpu_weight(), 50);
-        assert_eq!(burst.cpu_max(), "250000 100000");
+        assert_eq!(burst.cpu_quota_micros(), 250_000);
         assert_eq!(burst.balloon_bytes(), 768 * MIB);
     }
 
@@ -209,7 +205,7 @@ mod tests {
         let idle = spec(0, 0, 0, 0);
         assert_eq!(idle.cpu_weight(), 1);
         assert_eq!(idle.vcpu_count(), 1);
-        assert_eq!(idle.cpu_max(), "10000 100000");
+        assert_eq!(idle.cpu_quota_micros(), 10_000);
     }
 
     #[test]

@@ -1,5 +1,4 @@
 use super::boot::{create_metrics_fifo, guest_device_letter, reflink_copy, stage_rootfs_into_jail};
-use super::jailer::remove_chroot_dir_privileged;
 use super::vsock::{query_volume_usage, vsock_uds_path, GUEST_USAGE_MAX_BYTES};
 use super::*;
 use crate::cgroup_stats::read_cgroup_u64;
@@ -87,12 +86,15 @@ fn identifiers_are_derived_from_the_workload_id() {
     );
     assert_eq!(jailer_id_for(workload_id).len(), 32);
     assert_eq!(legacy_jailer_id(workload_id), "12345678");
-    assert_eq!(jailer_unit_name("12345678"), "csfx-jailer-12345678");
+    assert_eq!(
+        jailer_unit_name("12345678"),
+        "csfx-vmm-firecracker@12345678"
+    );
     assert_eq!(guest_device_letter(0), "/dev/vdb");
     assert_eq!(guest_device_letter(2), "/dev/vdd");
     let path = cgroup_path_for(&jailer_id_for(workload_id));
     assert!(path.ends_with(format!(
-        "system.slice/csfx-jailer-{}.service",
+        "system.slice/csfx-vmm-firecracker@{}.service",
         jailer_id_for(workload_id)
     )));
 }
@@ -433,22 +435,30 @@ async fn rule_failures_are_attributed_to_the_port_kind() {
 }
 
 #[tokio::test]
-async fn chroot_directories_are_removed_through_a_transient_unit() {
-    {
-        let tools = FakeTools::install(&[("systemd-run", "exit 0")]);
-        remove_chroot_dir_privileged(Path::new("/srv/jail/fc-1/root"))
-            .await
-            .unwrap();
-        let call = &tools.calls("systemd-run")[0];
-        assert!(call.contains("--unit=csfx-jailer-cleanup--srv-jail-fc-1-root"));
-        assert!(call.ends_with("rm -rf -- /srv/jail/fc-1/root"));
-    }
-    let _tools = FakeTools::install(&[("systemd-run", "exit 1")]);
-    let error = remove_chroot_dir_privileged(Path::new("/srv/jail/x"))
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("privileged cleanup of chroot directory"));
+async fn chroot_directories_are_removed_and_missing_ones_tolerated() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(dir.join("jail/root")).unwrap();
+
+    remove_chroot_dir(&dir).await.unwrap();
+
+    assert!(!dir.exists());
+    remove_chroot_dir(&dir).await.unwrap();
+}
+
+#[test]
+fn jailer_arguments_are_derived_from_the_instance_and_manifest() {
+    let manifest = LaunchManifest {
+        cpu_weight: 20,
+        cpu_quota_micros: 50_000,
+        ..LaunchManifest::default()
+    };
+
+    let args = jailer_args("abc", Path::new("/c/abc"), 400_003, &manifest).join(" ");
+
+    assert!(args.starts_with("--id abc --exec-file "));
+    assert!(args.contains("--uid 400003 --gid 400003 --chroot-base-dir /c/abc/jail"));
+    assert!(args.contains("--cgroup cpu.weight=20 --cgroup cpu.max=50000 100000"));
+    assert!(args.ends_with("-- --api-sock firecracker.socket"));
 }
 
 #[tokio::test]
@@ -495,20 +505,4 @@ async fn sidecar_metadata_is_absent_for_unwritten_directories() {
     assert!(vm_host::read_sidecar::<VmSidecarMetadata>(&dir)
         .await
         .is_none());
-}
-
-#[test]
-fn jailer_arguments_are_derived_from_the_instance_and_manifest() {
-    let manifest = LaunchManifest {
-        cpu_weight: 20,
-        cpu_quota_micros: 50_000,
-        ..LaunchManifest::default()
-    };
-
-    let args = jailer_args("abc", Path::new("/c/abc"), 400_003, &manifest).join(" ");
-
-    assert!(args.starts_with("--id abc --exec-file "));
-    assert!(args.contains("--uid 400003 --gid 400003 --chroot-base-dir /c/abc/jail"));
-    assert!(args.contains("--cgroup cpu.weight=20 --cgroup cpu.max=50000 100000"));
-    assert!(args.ends_with("-- --api-sock firecracker.socket"));
 }

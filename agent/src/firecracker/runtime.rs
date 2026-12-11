@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use tokio::process::Command;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
@@ -12,12 +11,13 @@ use crate::firecracker::rootfs::RootfsBuilder;
 use crate::firecracker::site_registry::SiteRegistry;
 use crate::rg_dns_process::RgDnsProcessSupervisor;
 use crate::runtime::{ExecSession, LogStream};
-use crate::spec::WorkloadSpec;
-use crate::vm_host::{self, process_uid};
+use crate::spec::{WorkloadSpec, CPU_PERIOD_MICROS};
+use crate::vm_host;
+use crate::vmm_unit;
 use boot::boot_vm;
 use jailer::{
-    abort_failed_jailer, find_live_jailer_pid, jailer_unit_name, remove_chroot_dir_privileged,
-    shutdown_guest, spawn_jailer,
+    abort_failed_jailer, find_live_jailer_pid, jailer_unit_name, remove_chroot_dir, shutdown_guest,
+    spawn_jailer, stop_jailer,
 };
 use vsock::{connect_guest_vsock, read_volume_usage, vsock_log_stream};
 
@@ -238,6 +238,7 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
         tokio::fs::create_dir_all(&chroot_dir)
             .await
             .context("Failed to create jailer chroot directory")?;
+        let jailer_uid = vmm_unit::claim_vm_uid(&chroot_dir).await?;
 
         let vsock_cid = self.allocate_cid().await;
         let tap_device = format!("fctap{}", vsock_cid);
@@ -299,10 +300,7 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
             "Guest network configuration resolved"
         );
 
-        let jailer_uid = process_uid();
-
-        let jailer_pid =
-            spawn_jailer(&jailer_id, &chroot_dir, API_SOCKET_NAME, jailer_uid, spec).await?;
+        let jailer_pid = spawn_jailer(&jailer_id, &chroot_dir, spec).await?;
         debug!(
             workload_id = %spec.workload_id,
             jailer_pid = jailer_pid,
@@ -432,16 +430,13 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
             warn!(workload_id = %handle.workload_id, error = %e, "Graceful guest shutdown failed, forcing stop");
         }
 
-        let _ = Command::new("systemctl")
-            .args(["stop", &jailer_unit_name(&jailer_id_in(&handle.chroot_dir))])
-            .status()
-            .await;
+        stop_jailer(&jailer_id_in(&handle.chroot_dir)).await;
 
         if let Err(e) = vm_host::remove_tap(&handle.tap_device).await {
             warn!(workload_id = %handle.workload_id, error = %e, "Failed to delete tap device");
         }
 
-        if let Err(e) = remove_chroot_dir_privileged(&handle.chroot_dir).await {
+        if let Err(e) = remove_chroot_dir(&handle.chroot_dir).await {
             warn!(workload_id = %handle.workload_id, error = %e, "Failed to clean up jailer chroot directory");
         }
 
@@ -507,13 +502,13 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
 
             let Some(sidecar) = vm_host::read_sidecar::<VmSidecarMetadata>(&chroot_dir).await
             else {
-                let _ = remove_chroot_dir_privileged(&chroot_dir).await;
+                let _ = remove_chroot_dir(&chroot_dir).await;
                 continue;
             };
             let workload_id = sidecar.workload_id.clone();
 
             let Some(jailer_pid) = find_live_jailer_pid(&jailer_id).await else {
-                let _ = remove_chroot_dir_privileged(&chroot_dir).await;
+                let _ = remove_chroot_dir(&chroot_dir).await;
                 continue;
             };
 

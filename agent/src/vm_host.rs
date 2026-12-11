@@ -117,10 +117,14 @@ pub fn sidecar_path(dir: &Path) -> PathBuf {
 }
 
 pub async fn write_sidecar<T: Serialize>(dir: &Path, metadata: &T) -> Result<()> {
-    let payload = serde_json::to_vec(metadata).context("Failed to serialize sidecar metadata")?;
-    tokio::fs::write(sidecar_path(dir), payload)
+    write_json(&sidecar_path(dir), metadata).await
+}
+
+pub async fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let payload = serde_json::to_vec(value).context("Failed to serialize vm metadata")?;
+    tokio::fs::write(path, payload)
         .await
-        .context("Failed to write sidecar metadata file")
+        .with_context(|| format!("Failed to write vm metadata file {path:?}"))
 }
 
 pub async fn read_sidecar<T: DeserializeOwned>(dir: &Path) -> Option<T> {
