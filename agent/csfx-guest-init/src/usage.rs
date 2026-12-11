@@ -59,7 +59,7 @@ pub(crate) fn top_level_entries(mount_point: &str) -> Vec<UsageEntry> {
         })
         .filter(|entry| entry.bytes > 0)
         .collect();
-    entries.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.bytes));
     entries.truncate(USAGE_TOP_ENTRIES);
     entries
 }
