@@ -1,4 +1,5 @@
 use anyhow::{anyhow, Context, Result};
+use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
 use tokio::process::Command;
@@ -26,12 +27,21 @@ struct CephClientArgs {
 
 impl CephClientArgs {
     fn from_env() -> Self {
-        Self {
+        let node_key = node_keyring_path().and_then(|path| {
+            let client_name = keyring_client_name(&std::fs::read_to_string(&path).ok()?)?;
+            Some((path, client_name))
+        });
+        let mut args = Self {
             mon_hosts: std::env::var("CEPH_MON_HOSTS")
                 .unwrap_or_else(|_| "ceph-mon1:6789,ceph-mon2:6789,ceph-mon3:6789".to_string()),
             keyring_path: std::env::var("CEPH_KEYRING").ok(),
-            client_name: std::env::var("CEPH_CLIENT_NAME").unwrap_or_else(|_| "admin".to_string()),
+            client_name: std::env::var("CEPH_CLIENT_NAME").unwrap_or_else(|_| "csfx".to_string()),
+        };
+        if let Some((path, client_name)) = node_key {
+            args.keyring_path = Some(path);
+            args.client_name = client_name;
         }
+        args
     }
 
     fn apply(&self, command: &mut Command) {
@@ -43,6 +53,43 @@ impl CephClientArgs {
             .arg("--name")
             .arg(format!("client.{}", self.client_name));
     }
+}
+
+#[derive(Deserialize)]
+pub struct NodeKey {
+    client_name: String,
+    key: String,
+}
+
+pub fn node_keyring_path() -> Option<String> {
+    std::env::var("CEPH_NODE_KEYRING")
+        .ok()
+        .filter(|path| !path.is_empty())
+}
+
+fn render_keyring(key: &NodeKey) -> String {
+    format!("[client.{}]\n\tkey = {}\n", key.client_name, key.key)
+}
+
+fn keyring_client_name(keyring: &str) -> Option<String> {
+    let header = keyring.lines().next()?;
+    let name = header.strip_prefix("[client.")?.strip_suffix(']')?;
+    Some(name.to_string())
+}
+
+pub fn store_node_key(path: &str, key: &NodeKey) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .context("Failed to open node keyring")?;
+    file.write_all(render_keyring(key).as_bytes())
+        .context("Failed to write node keyring")
 }
 
 async fn map_image(pool: &str, image: &str) -> Result<String> {
@@ -127,8 +174,10 @@ fn parse_showmapped(raw: &[u8]) -> Result<Vec<MappedImage>> {
     Ok(entries
         .into_iter()
         .filter_map(|entry| {
+            let pool = entry["pool"].as_str()?;
+            let namespace = entry["namespace"].as_str().filter(|name| !name.is_empty());
             Some(MappedImage {
-                pool: entry["pool"].as_str()?.to_string(),
+                pool: namespace.map_or_else(|| pool.to_string(), |name| format!("{pool}/{name}")),
                 image: entry["name"].as_str()?.to_string(),
                 device: entry["device"].as_str()?.to_string(),
             })
@@ -386,5 +435,24 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("mkfs.ext4 failed"));
+    }
+
+    #[test]
+    fn namespaced_mappings_match_the_volume_pool() {
+        let raw = br#"[{"pool":"csfx","namespace":"csfx","name":"v","device":"/dev/rbd1"}]"#;
+        assert_eq!(parse_showmapped(raw).unwrap()[0].pool, "csfx/csfx");
+    }
+
+    #[test]
+    fn node_keyrings_name_their_client() {
+        let key = NodeKey {
+            client_name: "csfx-node-ab".to_string(),
+            key: "QUJD".to_string(),
+        };
+        let keyring = render_keyring(&key);
+        assert_eq!(
+            keyring_client_name(&keyring).as_deref(),
+            Some("csfx-node-ab")
+        );
     }
 }

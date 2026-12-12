@@ -22,9 +22,31 @@ impl Reconciler {
         };
 
         self.local_state.confirm_volumes(&volumes).await;
+        self.refresh_node_key(&volumes).await;
         map_missing_volumes(&volumes, &self.volumes).await;
         grow_mapped_volumes(&volumes, &self.volumes).await;
         Some(volumes)
+    }
+
+    async fn refresh_node_key(&self, volumes: &[client::AssignedVolume]) {
+        let Some(path) = rbd::node_keyring_path() else {
+            return;
+        };
+        let mounted = self.volumes.lock().await;
+        if volumes
+            .iter()
+            .all(|volume| mounted.contains_key(&volume.id))
+        {
+            return;
+        }
+        drop(mounted);
+        let stored = match self.client.fetch_ceph_key().await {
+            Ok(key) => rbd::store_node_key(&path, &key),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = stored {
+            warn!(error = %e, "Failed to refresh the ceph node key");
+        }
     }
 
     pub(super) async fn release_unassigned_volumes(&self, assigned: &[client::AssignedVolume]) {
