@@ -51,7 +51,7 @@ fn builder_image() -> Option<String> {
     let image = optional("CSFX_SITE_BUILDER_IMAGE");
     let pinned = image.filter(|image| is_digest_pinned(image));
     if pinned.is_none() {
-        tracing::warn!("builds are disabled: CSFX_SITE_BUILDER_IMAGE is not pinned by digest");
+        tracing::error!("builds are disabled: CSFX_SITE_BUILDER_IMAGE is not pinned by digest");
     }
     pinned
 }
