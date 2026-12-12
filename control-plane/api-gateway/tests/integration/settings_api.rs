@@ -102,6 +102,7 @@ async fn settings_require_permissions() {
     for (method, uri) in [
         (Method::GET, "/api/admin/settings/logs-retention"),
         (Method::GET, "/api/admin/settings/notifications"),
+        (Method::GET, "/api/admin/settings/master-scheduling"),
         (Method::PUT, "/api/settings/avatar-fallback"),
     ] {
         let (status, _) = harness
@@ -113,5 +114,22 @@ async fn settings_require_permissions() {
             )
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{}", uri);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn master_scheduling_toggle_round_trips() {
+    let harness = harness().await;
+    let uri = "/api/admin/settings/master-scheduling";
+
+    for enabled in [true, false] {
+        let (status, body) = harness
+            .admin(Method::PUT, uri, Some(json!({"enabled": enabled})))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["enabled"], enabled);
+        let (_, current) = harness.get(uri).await;
+        assert_eq!(current["enabled"], enabled);
     }
 }
