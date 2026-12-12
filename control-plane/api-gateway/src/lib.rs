@@ -3,6 +3,7 @@ use utoipa::OpenApi;
 
 pub mod admins;
 pub mod audit;
+pub mod audit_forward;
 pub mod auth;
 pub mod auth_service;
 pub mod cache_sync;
