@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use shared::master_scheduling::{masters_schedulable, set_masters_schedulable};
 
-use crate::{auth::rbac::CanManageSystem, AppState};
+use crate::{
+    auth::rbac::{AuthenticatedUser, CanManageSystem},
+    AppState,
+};
 
 const SETTINGS_PATH: &str = "/admin/settings/master-scheduling";
 
@@ -27,7 +30,7 @@ fn database_error(error: sea_orm::DbErr) -> (StatusCode, Json<serde_json::Value>
 }
 
 pub async fn get_master_scheduling(
-    CanManageSystem(_claims): CanManageSystem,
+    AuthenticatedUser(_claims): AuthenticatedUser,
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
     let enabled = masters_schedulable(&state.db_conn)

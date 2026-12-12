@@ -102,7 +102,7 @@ async fn settings_require_permissions() {
     for (method, uri) in [
         (Method::GET, "/api/admin/settings/logs-retention"),
         (Method::GET, "/api/admin/settings/notifications"),
-        (Method::GET, "/api/admin/settings/master-scheduling"),
+        (Method::PUT, "/api/admin/settings/master-scheduling"),
         (Method::PUT, "/api/settings/avatar-fallback"),
     ] {
         let (status, _) = harness
@@ -110,7 +110,7 @@ async fn settings_require_permissions() {
                 method,
                 uri,
                 Some(&limited),
-                Some(json!({"style": "initials"})),
+                Some(json!({"style": "initials", "enabled": true})),
             )
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{}", uri);

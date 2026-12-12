@@ -1,6 +1,8 @@
 <script lang="ts">
     import type { Component, Snippet } from "svelte";
     import { ArrowRight, Ban, Pencil, Power, RefreshCw, Server, Trash2, Undo2, Wrench } from "@lucide/svelte";
+    import { onMount } from "svelte";
+    import { getMasterScheduling } from "$lib/api/cluster";
     import type { Node } from "$lib/api/nodes";
     import CopyableId from "$lib/components/design-system/copyable-id.svelte";
     import PageHeader from "$lib/components/design-system/page-header.svelte";
@@ -21,13 +23,24 @@
 
     let { node, uptimeSeconds, maintenanceRemaining, inMaintenance, busy, actions: nodeActions, children }: Props = $props();
 
+    let mastersEnabled = $state<boolean | null>(null);
+
     const items = $derived([
         { label: "Role", text: statusLabel(node.role) },
+        ...(node.role !== "master" || mastersEnabled == null ? [] : [{ label: "Workloads", text: mastersEnabled ? "Accepted" : "Protected" }]),
         { label: "IP", text: node.ip_address ?? "No address" },
         { label: "Agent", text: `v${node.agent_version}` },
         { label: "OS", text: `${node.os_type} ${node.os_version} · ${node.architecture}` },
         ...(uptimeSeconds == null ? [] : [{ label: "Uptime", text: formatUptime(uptimeSeconds) }]),
     ]);
+
+    onMount(async () => {
+        try {
+            mastersEnabled = await getMasterScheduling();
+        } catch {
+            mastersEnabled = null;
+        }
+    });
 </script>
 
 {#snippet iconButton(label: string, Icon: Component, onclick: () => void, tone = "")}

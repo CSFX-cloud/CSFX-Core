@@ -36,7 +36,6 @@
     async function load() {
         loading = true;
         try {
-            mastersEnabled = await getMasterScheduling();
             const vip = await getClusterVip();
             if (vip) {
                 address = vip.address;
@@ -76,6 +75,14 @@
         }
     }
 
+    async function loadMasters() {
+        try {
+            mastersEnabled = await getMasterScheduling();
+        } catch (e) {
+            error = e instanceof Error ? e.message : "failed to load master scheduling";
+        }
+    }
+
     async function toggleMasters(enabled: boolean) {
         mastersBusy = true;
         try {
@@ -88,7 +95,10 @@
         }
     }
 
-    onMount(load);
+    onMount(async () => {
+        await load();
+        await loadMasters();
+    });
 </script>
 
 <SettingsPage title="Cluster" description="High availability for the control plane." {error}>
