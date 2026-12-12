@@ -1,5 +1,5 @@
 use std::net::SocketAddr;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Once};
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -20,14 +20,12 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 fn openbao() -> OpenBao {
-    static OPENBAO: OnceLock<OpenBao> = OnceLock::new();
-    OPENBAO
-        .get_or_init(|| {
-            std::env::set_var("OPENBAO_ADDRS", fake_pki::spawn_openbao());
-            std::env::set_var("CREDENTIALS_DIRECTORY", fake_pki::openbao_credentials());
-            OpenBao::from_environment().expect("fake openbao client")
-        })
-        .clone()
+    static ENVIRONMENT: Once = Once::new();
+    ENVIRONMENT.call_once(|| {
+        std::env::set_var("OPENBAO_ADDRS", fake_pki::spawn_openbao());
+        std::env::set_var("CREDENTIALS_DIRECTORY", fake_pki::openbao_credentials());
+    });
+    OpenBao::from_environment().expect("fake openbao client")
 }
 
 pub fn pki_service(db: DatabaseConnection) -> PkiService {
