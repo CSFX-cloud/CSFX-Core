@@ -3,7 +3,8 @@
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
     import SettingsSection from "$lib/components/settings/settings-section.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
-    import { getClusterVip, updateClusterVip } from "$lib/api/cluster";
+    import Switch from "$lib/components/shell/switch.svelte";
+    import { getClusterVip, getMasterScheduling, updateClusterVip, updateMasterScheduling } from "$lib/api/cluster";
 
     const DEFAULT_PREFIX_LENGTH = 24;
     const DEFAULT_ROUTER_ID = 51;
@@ -17,6 +18,8 @@
     let saving = $state(false);
     let error = $state<string | null>(null);
     let saved = $state(false);
+    let mastersEnabled = $state(false);
+    let mastersBusy = $state(false);
 
     const snapshot = $derived(`${address.trim()}|${prefixLength}|${routerId}`);
 
@@ -33,6 +36,7 @@
     async function load() {
         loading = true;
         try {
+            mastersEnabled = await getMasterScheduling();
             const vip = await getClusterVip();
             if (vip) {
                 address = vip.address;
@@ -72,10 +76,36 @@
         }
     }
 
+    async function toggleMasters(enabled: boolean) {
+        mastersBusy = true;
+        try {
+            mastersEnabled = await updateMasterScheduling(enabled);
+            error = null;
+        } catch (e) {
+            error = e instanceof Error ? e.message : "failed to save master scheduling";
+        } finally {
+            mastersBusy = false;
+        }
+    }
+
     onMount(load);
 </script>
 
 <SettingsPage title="Cluster" description="High availability for the control plane." {error}>
+    <SettingsSection
+        id="st-masters"
+        title="Workloads on masters"
+        description="Masters hold the certificate authority, the secret store, the database and etcd, so they stay free of workloads by default. Allow it on small clusters that have no dedicated workers. Running workloads are not moved when you change this, and site builds never run on masters."
+    >
+        {#if loading}
+            <div class="db-skeleton db-skeleton--row" style="width: 200px" aria-hidden="true"></div>
+        {:else}
+            <div class="st-split">
+                <StatusIndicator tone={mastersEnabled ? "warning" : "success"} label={mastersEnabled ? "Masters accept workloads" : "Masters are protected"} />
+                <Switch checked={mastersEnabled} label="Allow workloads on masters" disabled={mastersBusy} onchange={toggleMasters} />
+            </div>
+        {/if}
+    </SettingsSection>
     <SettingsSection
         id="st-vip"
         title="Floating address"
