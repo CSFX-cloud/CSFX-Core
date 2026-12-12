@@ -4,6 +4,8 @@ mod concurrent_indexes;
 mod runner;
 pub use concurrent_indexes::{build_concurrent_indexes, ConcurrentIndex, CONCURRENT_INDEXES};
 pub use runner::run_pending_migrations;
+mod service_grants;
+pub use service_grants::{apply_service_grants, ServiceRole, SERVICE_ROLES};
 
 mod m20251026_150747_key;
 mod m20251026_150819_invalid_jwt;
