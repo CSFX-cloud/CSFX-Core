@@ -207,7 +207,7 @@ pub fn config(scheduler_url: &str, registry: Option<&str>, preview: Option<&str>
         edge_port: 2,
         callback_url: "http://builder.invalid:8007".to_string(),
         secret: SECRET.to_string(),
-        builder_image: "builder:test".to_string(),
+        builder_image: Some("builder:test".to_string()),
         registry: registry.map(str::to_string),
         registry_insecure: true,
         registry_mirror: None,

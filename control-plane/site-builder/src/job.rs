@@ -225,7 +225,7 @@ mod tests {
             edge_port: 2,
             callback_url: "http://builder:8007".to_string(),
             secret: "s".to_string(),
-            builder_image: "builder:1".to_string(),
+            builder_image: Some("builder:1".to_string()),
             registry: registry.map(str::to_string),
             registry_insecure: true,
             registry_mirror: Some("10.0.0.1:5050".to_string()),

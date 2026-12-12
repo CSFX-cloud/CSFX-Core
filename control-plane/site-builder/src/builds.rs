@@ -17,6 +17,7 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+const NO_BUILDER_IMAGE: &str = "builder image is not pinned by digest";
 const LOG_LIMIT_CHARS: i32 = 2_000_000;
 const READY_CHANNEL_CAPACITY: usize = 64;
 const STALE_STATUSES: [&str; 2] = ["queued", "building"];
@@ -144,6 +145,10 @@ impl Builds {
             return Err(ServiceError::Conflict("deployment is not queued"));
         }
         job.validate(&self.config)?;
+        if self.config.builder_image.is_none() {
+            self.fail(deployment.id, NO_BUILDER_IMAGE).await?;
+            return Err(ServiceError::Conflict(NO_BUILDER_IMAGE));
+        }
         let request = builder_request(&self.config, &job);
         match self.scheduler.create(&request).await {
             Ok(workload_id) => self.mark_building(deployment, workload_id, job.env).await,
