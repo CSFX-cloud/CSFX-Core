@@ -9,6 +9,9 @@ use shared::env_secrets::{self, EnvSecretError};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+pub(crate) use super::workload_env::merged_env;
+pub use super::workload_env::redacted;
+use super::workload_env::{custom_error, masked_env, sealed_env};
 use crate::models::workload::{
     CreateWorkloadRequest, DesiredState, Named, RestartPolicy, RuntimeClass, UpdateWorkloadRequest,
     VolumeUsage, WorkloadResponse, WorkloadStatus,
@@ -586,46 +589,6 @@ fn apply_auto_resources(workload: &workloads::Model, active: &mut workloads::Act
     }
     active.cpu_usage_peak_percent = Set(None);
     active.memory_usage_peak_bytes = Set(None);
-}
-
-fn custom_error(error: EnvSecretError) -> sea_orm::DbErr {
-    sea_orm::DbErr::Custom(error.to_string())
-}
-
-fn sealed_env(
-    id: Uuid,
-    env: &HashMap<String, String>,
-) -> Result<serde_json::Value, sea_orm::DbErr> {
-    env_secrets::seal_map(env, &env_secrets::workload_env(id)).map_err(custom_error)
-}
-
-fn masked_env(id: Uuid, stored: Option<&serde_json::Value>) -> Option<HashMap<String, String>> {
-    let redacted = env_secrets::redact(stored?, &env_secrets::workload_env(id))?;
-    serde_json::from_value(redacted).ok()
-}
-
-pub(crate) fn merged_env(
-    id: Uuid,
-    submitted: &HashMap<String, String>,
-    stored: Option<&serde_json::Value>,
-) -> Result<HashMap<String, String>, sea_orm::DbErr> {
-    if !env_secrets::contains_mask(submitted) {
-        return Ok(submitted.clone());
-    }
-    let current = stored
-        .map(|value| env_secrets::open_map(value, &env_secrets::workload_env(id)))
-        .transpose()
-        .map_err(custom_error)?
-        .unwrap_or_default();
-    Ok(env_secrets::restore_masked(submitted.clone(), &current))
-}
-
-pub fn redacted(mut model: workloads::Model) -> workloads::Model {
-    model.env_vars = model
-        .env_vars
-        .as_ref()
-        .and_then(|stored| env_secrets::redact(stored, &env_secrets::workload_env(model.id)));
-    model
 }
 
 pub async fn seal_legacy_env(db: &DatabaseConnection) -> Result<u64, sea_orm::DbErr> {

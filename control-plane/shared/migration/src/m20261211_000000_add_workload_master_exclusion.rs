@@ -12,7 +12,10 @@ const UP: &[&str] = &[
      ON CONFLICT (key) DO NOTHING",
 ];
 
-const DOWN: &str = "ALTER TABLE workloads DROP COLUMN IF EXISTS exclude_masters";
+const DOWN: &[&str] = &[
+    "ALTER TABLE workloads DROP COLUMN IF EXISTS exclude_masters",
+    "DELETE FROM system_settings WHERE key = 'scheduling.masters_schedulable'",
+];
 
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
@@ -27,7 +30,12 @@ impl MigrationTrait for Migration {
     }
 
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.get_connection().execute_unprepared(DOWN).await?;
+        for statement in DOWN {
+            manager
+                .get_connection()
+                .execute_unprepared(statement)
+                .await?;
+        }
         Ok(())
     }
 }

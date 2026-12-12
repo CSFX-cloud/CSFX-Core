@@ -84,7 +84,9 @@ impl SchedulerService {
         inject_bucket_env(&mut req).await;
         req.image = image_resolver::resolve(req.resource_group_id, &req.image).await;
         req.replaces = replacement;
-        self.ensure_placeable_on_some_node(&req).await?;
+        self.ensure_placeable_on_some_node(req.exclude_masters)
+            .await?;
+        self.ensure_volume_node_accepts(&req).await?;
 
         let workload = self.create_with_guest_ip(&req).await?;
         let workload_id = workload.id;
@@ -216,7 +218,7 @@ impl SchedulerService {
             .map_err(|e| format!("Failed to resolve resource group affinity: {}", e))
     }
 
-    async fn resolve_volume_affinity(
+    pub(crate) async fn resolve_volume_affinity(
         &self,
         req: &CreateWorkloadRequest,
     ) -> Result<Option<Uuid>, String> {

@@ -1,3 +1,4 @@
+use crate::handlers::workloads::scheduling_error;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -17,11 +18,7 @@ pub async fn create_stack(
 ) -> impl IntoResponse {
     match state.scheduler.schedule_stack(req).await {
         Ok(resp) => (StatusCode::CREATED, Json(serde_json::json!(resp))).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e })),
-        )
-            .into_response(),
+        Err(e) => scheduling_error(e),
     }
 }
 

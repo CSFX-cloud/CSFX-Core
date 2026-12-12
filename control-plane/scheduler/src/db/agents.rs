@@ -155,12 +155,25 @@ async fn get_online_agents_with_capacity(
     Ok(result)
 }
 
-pub async fn has_worker_agents(db: &DatabaseConnection) -> Result<bool, sea_orm::DbErr> {
-    let workers = agents::Entity::find()
-        .filter(agents::Column::Role.eq(ROLE_WORKER))
-        .count(db)
-        .await?;
-    Ok(workers > 0)
+pub async fn count_workers(
+    db: &DatabaseConnection,
+    online_only: bool,
+) -> Result<u64, sea_orm::DbErr> {
+    let mut query = agents::Entity::find().filter(agents::Column::Role.eq(ROLE_WORKER));
+    if online_only {
+        query = query
+            .filter(agents::Column::Status.eq("Online"))
+            .filter(agents::Column::Cordoned.eq(false));
+    }
+    query.count(db).await
+}
+
+pub async fn get_role(
+    db: &DatabaseConnection,
+    agent_id: Uuid,
+) -> Result<Option<String>, sea_orm::DbErr> {
+    let agent = agents::Entity::find_by_id(agent_id).one(db).await?;
+    Ok(agent.map(|agent| agent.role))
 }
 
 pub async fn get_agents_hosting_resource_group(

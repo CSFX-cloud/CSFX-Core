@@ -401,6 +401,7 @@ mod tests {
             Some(agents[0].agent_id)
         );
     }
+
     fn master(tainted: bool) -> AgentResources {
         AgentResources {
             role: ROLE_MASTER.to_string(),
