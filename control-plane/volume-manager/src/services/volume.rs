@@ -4,6 +4,8 @@ use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::ceph::storage::pool_spec;
+
 use crate::ceph::ops::CephManager;
 use crate::ceph::storage::rbd::is_not_found;
 use crate::ceph::storage::types::CephVolume;
@@ -36,7 +38,14 @@ impl VolumeService {
         Self { db, ceph }
     }
 
-    pub async fn create_volume(&self, req: CreateVolumeRequest) -> Result<VolumeResponse, String> {
+    pub async fn create_volume(
+        &self,
+        mut req: CreateVolumeRequest,
+    ) -> Result<VolumeResponse, String> {
+        if self.ceph.is_some() {
+            let pool = req.pool.as_deref().unwrap_or(db::DEFAULT_POOL);
+            req.pool = Some(pool_spec::namespaced(pool)?);
+        }
         let model = db::create(&self.db, &req)
             .await
             .map_err(|e| e.to_string())?;
