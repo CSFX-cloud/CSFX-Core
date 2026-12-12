@@ -24,10 +24,19 @@ pub async fn detach_all_for_agent(
         Ok(volume_ids) => volume_ids,
         Err(e) => return failed(e),
     };
-    if let Err(e) = state.volume_service.revoke_node_key(agent_id).await {
-        return failed(e);
-    }
+    revoke_in_background(state, agent_id);
     Json(serde_json::json!({ "detached_volume_ids": volume_ids })).into_response()
+}
+
+fn revoke_in_background(state: AppState, agent_id: Uuid) {
+    tokio::spawn(async move {
+        if let Err(e) = state.volume_service.revoke_node_key(agent_id).await {
+            crate::log_error!(
+                "node_key",
+                &format!("revocation failed agent={agent_id}: {e}")
+            );
+        }
+    });
 }
 
 pub async fn issue_node_key(State(state): State<AppState>, Path(agent_id): Path<Uuid>) -> Response {

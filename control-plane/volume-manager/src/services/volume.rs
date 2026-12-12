@@ -28,6 +28,12 @@ impl From<String> for ServiceError {
 
 pub(crate) const IMAGE_FEATURES: [&str; 2] = ["layering", "exclusive-lock"];
 
+pub(crate) fn place_in_namespace(req: &mut CreateVolumeRequest) -> Result<(), String> {
+    let pool = req.pool.as_deref().unwrap_or(db::DEFAULT_POOL);
+    req.pool = Some(pool_spec::namespaced(pool)?);
+    Ok(())
+}
+
 pub struct VolumeService {
     pub(crate) db: DatabaseConnection,
     pub(crate) ceph: Option<Arc<CephManager>>,
@@ -43,8 +49,7 @@ impl VolumeService {
         mut req: CreateVolumeRequest,
     ) -> Result<VolumeResponse, String> {
         if self.ceph.is_some() {
-            let pool = req.pool.as_deref().unwrap_or(db::DEFAULT_POOL);
-            req.pool = Some(pool_spec::namespaced(pool)?);
+            place_in_namespace(&mut req)?;
         }
         let model = db::create(&self.db, &req)
             .await

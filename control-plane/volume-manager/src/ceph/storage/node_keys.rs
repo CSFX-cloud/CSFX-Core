@@ -28,12 +28,20 @@ pub fn osd_caps<'a>(specs: impl IntoIterator<Item = &'a str>) -> Result<String> 
     Ok(caps.into_iter().collect::<Vec<_>>().join(", "))
 }
 
-fn parse_key(output: &str) -> Result<String> {
+struct Entry {
+    key: String,
+    osd_caps: Option<String>,
+}
+
+fn parse_entry(output: &str) -> Result<Entry> {
     let entries: Value = serde_json::from_str(output).context("Invalid ceph auth output")?;
-    entries[0]["key"]
+    let key = entries[0]["key"]
         .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| anyhow!("ceph returned no key"))
+        .ok_or_else(|| anyhow!("ceph returned no key"))?;
+    Ok(Entry {
+        key: key.to_string(),
+        osd_caps: entries[0]["caps"]["osd"].as_str().map(str::to_string),
+    })
 }
 
 fn auth(action: &str, agent_id: Uuid) -> CephCommand {
@@ -44,13 +52,16 @@ fn auth(action: &str, agent_id: Uuid) -> CephCommand {
 
 pub async fn issue(client: &CephClient, agent_id: Uuid, osd_caps: &str) -> Result<String> {
     client.execute(auth("get-or-create", agent_id)).await?;
-    let caps = auth("caps", agent_id)
-        .arg("mon")
-        .arg(MON_CAPS)
-        .arg("osd")
-        .arg(osd_caps);
-    client.execute(caps).await?;
-    parse_key(&client.execute(auth("get", agent_id)).await?)
+    let entry = parse_entry(&client.execute(auth("get", agent_id)).await?)?;
+    if entry.osd_caps.as_deref() != Some(osd_caps) {
+        let caps = auth("caps", agent_id)
+            .arg("mon")
+            .arg(MON_CAPS)
+            .arg("osd")
+            .arg(osd_caps);
+        client.execute(caps).await?;
+    }
+    Ok(entry.key)
 }
 
 pub async fn revoke(client: &CephClient, agent_id: Uuid) -> Result<()> {
@@ -79,7 +90,7 @@ mod tests {
     #[test]
     fn keys_are_read_from_auth_get() {
         let output = r#"[{"entity":"client.x","key":"QUJD","caps":{}}]"#;
-        assert_eq!(parse_key(output).unwrap(), "QUJD");
-        assert!(parse_key("[]").is_err());
+        assert_eq!(parse_entry(output).unwrap().key, "QUJD");
+        assert!(parse_entry("[]").is_err());
     }
 }

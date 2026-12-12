@@ -11,7 +11,10 @@ use uuid::Uuid;
 
 use crate::{
     auth::rbac::{CanManageSystem, CanViewAgents},
-    routes::proxy::{proxy, ProxyError},
+    routes::{
+        cluster::revoke_ceph_key,
+        proxy::{proxy, ProxyError},
+    },
     service_client::Service,
     AppState,
 };
@@ -87,7 +90,20 @@ async fn manage(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
+    if let Some(agent_id) = removed_agent(&method, uri.path()) {
+        revoke_ceph_key(&state, agent_id).await?;
+    }
     passthrough(&state, method, &uri, params, &headers, body).await
+}
+
+fn removed_agent(method: &Method, path: &str) -> Option<Uuid> {
+    let agent = path.split_once("/admin/agents/")?.1;
+    let id = match *method {
+        Method::DELETE => agent,
+        Method::POST => agent.strip_suffix("/revoke")?,
+        _ => return None,
+    };
+    Uuid::parse_str(id).ok()
 }
 
 async fn view(
@@ -174,6 +190,18 @@ mod tests {
             }
         }
         declared
+    }
+
+    #[test]
+    fn only_agent_removal_revokes_storage_keys() {
+        let id = Uuid::new_v4();
+        let path = format!("/registry/admin/agents/{id}");
+        let revoke = format!("{path}/revoke");
+        assert_eq!(removed_agent(&Method::DELETE, &path), Some(id));
+        assert_eq!(removed_agent(&Method::POST, &revoke), Some(id));
+        assert_eq!(removed_agent(&Method::GET, &path), None);
+        let pending = format!("/registry/admin/agents/pending/{id}");
+        assert_eq!(removed_agent(&Method::DELETE, &pending), None);
     }
 
     #[test]

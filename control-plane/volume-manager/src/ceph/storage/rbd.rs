@@ -40,16 +40,35 @@ impl RbdManager {
         Ok(())
     }
 
-    async fn ensure_namespace(&self, spec: &str) -> Result<()> {
-        let (_, Some(_)) = pool_spec::split(spec) else {
+    pub async fn ensure_namespace(&self, spec: &str) -> Result<()> {
+        let (pool, Some(namespace)) = pool_spec::split(spec) else {
             return Ok(());
         };
+        if self.namespace_exists(pool, namespace).await? {
+            return Ok(());
+        }
         let cmd = CephCommand::new("namespace").arg("create").arg(spec);
         match self.client.execute_rbd(cmd).await {
             Ok(_) => Ok(()),
             Err(error) if is_already_present(&error) => Ok(()),
             Err(error) => Err(error.context("Failed to create RBD namespace")),
         }
+    }
+
+    async fn namespace_exists(&self, pool: &str, namespace: &str) -> Result<bool> {
+        let cmd = CephCommand::new("namespace")
+            .arg("list")
+            .arg(pool)
+            .arg("--format")
+            .arg("json");
+        let output = self
+            .client
+            .execute_rbd(cmd)
+            .await
+            .context("Failed to list RBD namespaces")?;
+        let namespaces: Vec<Value> =
+            serde_json::from_str(&output).context("Invalid RBD namespace list output")?;
+        Ok(namespaces.iter().any(|entry| entry["name"] == namespace))
     }
 
     pub async fn delete_image(&self, pool: &str, name: &str) -> Result<()> {

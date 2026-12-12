@@ -111,7 +111,7 @@ async fn forward_to_registry(
     ))
 }
 
-async fn revoke_ceph_key(state: &AppState, agent_id: Uuid) -> Result<(), ApiError> {
+pub(super) async fn revoke_ceph_key(state: &AppState, agent_id: Uuid) -> Result<(), ApiError> {
     let path = format!("/internal/agents/{agent_id}/ceph-key");
     let revoked = state
         .service_client
