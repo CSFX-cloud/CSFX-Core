@@ -21,6 +21,11 @@ struct HelperMember {
 }
 
 #[derive(Deserialize)]
+struct ListReply {
+    members: Vec<HelperMember>,
+}
+
+#[derive(Deserialize)]
 struct AddReply {
     member: HelperMember,
     members: Vec<HelperMember>,
@@ -61,6 +66,13 @@ fn parse_add_reply(reply: &str) -> Result<(u64, Vec<EtcdMember>), MembershipErro
         serde_json::from_str(reply).map_err(|_| MembershipError::MissingMember)?;
     let members = reply.members.into_iter().map(EtcdMember::from).collect();
     Ok((reply.member.id, members))
+}
+
+pub async fn list(socket: &str) -> Result<Vec<EtcdMember>, MembershipError> {
+    let reply = request(socket, "list").await?;
+    let reply: ListReply =
+        serde_json::from_str(&reply).map_err(|_| MembershipError::MissingMember)?;
+    Ok(reply.members.into_iter().map(EtcdMember::from).collect())
 }
 
 pub async fn add_learner(

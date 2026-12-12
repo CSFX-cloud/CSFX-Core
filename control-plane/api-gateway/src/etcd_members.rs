@@ -121,6 +121,9 @@ pub fn initial_cluster(members: &[EtcdMember], new_id: u64, new_name: &str) -> S
 }
 
 pub async fn list_members(client: &mut Client) -> Result<Vec<EtcdMember>, MembershipError> {
+    if let Some(socket) = etcd_member_helper::socket() {
+        return etcd_member_helper::list(&socket).await;
+    }
     let response = client.member_list().await?;
     Ok(response.members().iter().map(EtcdMember::from).collect())
 }
