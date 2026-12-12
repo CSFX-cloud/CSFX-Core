@@ -82,6 +82,7 @@ mod m20261120_000000_add_workload_vm_config;
 mod m20261128_000000_add_resource_group_access;
 mod m20261210_000000_replace_ssh_keys_with_certificates;
 mod m20261211_000000_add_workload_master_exclusion;
+mod m20261212_000000_add_privileged_maintenance_functions;
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -165,6 +166,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261128_000000_add_resource_group_access::Migration),
             Box::new(m20261210_000000_replace_ssh_keys_with_certificates::Migration),
             Box::new(m20261211_000000_add_workload_master_exclusion::Migration),
+            Box::new(m20261212_000000_add_privileged_maintenance_functions::Migration),
         ]
     }
 }

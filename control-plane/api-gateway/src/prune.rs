@@ -17,10 +17,7 @@ DELETE FROM logs WHERE ctid IN (
     SELECT ctid FROM logs WHERE last_seen_at < $1 LIMIT 10000
 )";
 
-const PRUNE_AUDIT: &str = "
-DELETE FROM audit_log WHERE ctid IN (
-    SELECT ctid FROM audit_log WHERE last_seen_at < $1 LIMIT 10000
-)";
+const PRUNE_AUDIT: &str = "SELECT prune_audit_log($1) AS removed";
 
 const PRUNE_SSH_REQUESTS: &str = "
 DELETE FROM ssh_certificate_requests WHERE ctid IN (
@@ -86,7 +83,19 @@ pub async fn prune_logs(db: &DbConn, cutoff: DateTime<Utc>) -> Result<u64, DbErr
 }
 
 pub async fn prune_audit(db: &DbConn, cutoff: DateTime<Utc>) -> Result<u64, DbErr> {
-    delete_batched(db, PRUNE_AUDIT, cutoff).await
+    let mut total = 0;
+    loop {
+        let statement =
+            Statement::from_sql_and_values(DbBackend::Postgres, PRUNE_AUDIT, [cutoff.into()]);
+        let removed = match db.query_one(statement).await? {
+            Some(row) => row.try_get::<i64>("", "removed")? as u64,
+            None => 0,
+        };
+        total += removed;
+        if removed < BATCH_ROWS {
+            return Ok(total);
+        }
+    }
 }
 
 pub async fn prune_ssh_requests(db: &DbConn, cutoff: DateTime<Utc>) -> Result<u64, DbErr> {
