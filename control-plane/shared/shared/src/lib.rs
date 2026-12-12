@@ -12,6 +12,7 @@ pub mod images;
 pub mod internal_auth;
 pub mod leader;
 pub mod log_writer;
+pub mod master_scheduling;
 pub mod ntfy;
 pub mod observability;
 pub mod openbao;

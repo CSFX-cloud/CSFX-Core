@@ -103,6 +103,7 @@ fn sample_workload() -> workloads::Model {
         observed_status: None,
         topology_spread: "none".to_string(),
         vm_config: None,
+        exclude_masters: false,
     }
 }
 

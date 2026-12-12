@@ -59,6 +59,8 @@ pub struct Model {
     pub topology_spread: String,
     #[serde(default)]
     pub vm_config: Option<Json>,
+    #[serde(default)]
+    pub exclude_masters: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
