@@ -1,3 +1,4 @@
+use crate::etcd_member_helper;
 use etcd_client::{Client, Member, MemberAddOptions};
 use std::collections::HashSet;
 
@@ -26,6 +27,10 @@ pub enum MembershipError {
     InvalidQuorum(usize),
     #[error("etcd returned no member for the added learner")]
     MissingMember,
+    #[error("etcd member helper unreachable: {0}")]
+    HelperUnreachable(#[from] std::io::Error),
+    #[error("etcd member helper refused the request: {0}")]
+    HelperRefused(String),
 }
 
 impl From<&Member> for EtcdMember {
@@ -136,6 +141,21 @@ pub async fn add_learner(
         });
     }
 
+    let (added, members) = match etcd_member_helper::socket() {
+        Some(socket) => etcd_member_helper::add_learner(&socket, name, peer_url).await?,
+        None => add_learner_directly(client, peer_url).await?,
+    };
+
+    Ok(JoinPlan {
+        member_id: added,
+        initial_cluster: initial_cluster(&members, added, name),
+    })
+}
+
+async fn add_learner_directly(
+    client: &mut Client,
+    peer_url: &str,
+) -> Result<(u64, Vec<EtcdMember>), MembershipError> {
     let response = client
         .member_add(
             [peer_url.to_string()],
@@ -146,27 +166,33 @@ pub async fn add_learner(
         .member()
         .ok_or(MembershipError::MissingMember)?
         .id();
-    let members: Vec<EtcdMember> = response
+    let members = response
         .member_list()
         .iter()
         .map(EtcdMember::from)
         .collect();
-
-    Ok(JoinPlan {
-        member_id: added,
-        initial_cluster: initial_cluster(&members, added, name),
-    })
+    Ok((added, members))
 }
 
 pub async fn promote(client: &mut Client, id: u64) -> Result<(), MembershipError> {
-    client.member_promote(id).await?;
+    match etcd_member_helper::socket() {
+        Some(socket) => etcd_member_helper::promote(&socket, id).await?,
+        None => {
+            client.member_promote(id).await?;
+        }
+    }
     Ok(())
 }
 
 pub async fn remove(client: &mut Client, id: u64) -> Result<(), MembershipError> {
     let members = list_members(client).await?;
     check_removal(&members, id)?;
-    client.member_remove(id).await?;
+    match etcd_member_helper::socket() {
+        Some(socket) => etcd_member_helper::remove(&socket, id).await?,
+        None => {
+            client.member_remove(id).await?;
+        }
+    }
     Ok(())
 }
 
