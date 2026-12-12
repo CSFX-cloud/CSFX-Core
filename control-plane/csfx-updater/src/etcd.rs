@@ -59,8 +59,7 @@ impl Lock {
 
 impl Client {
     pub async fn connect(cfg: &Config) -> Result<Self> {
-        let endpoints: Vec<&str> = cfg.etcd_endpoints.iter().map(|s| s.as_str()).collect();
-        let inner = etcd_client::Client::connect(endpoints, None).await?;
+        let inner = shared::etcd::connect(&cfg.etcd_endpoints).await?;
         Ok(Self { inner })
     }
 
