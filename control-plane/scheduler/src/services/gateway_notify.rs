@@ -19,7 +19,7 @@ pub async fn notify_assignment(agent_id: Uuid) {
 
     let result = http_client()
         .post(&url)
-        .signed()
+        .signed("api-gateway")
         .send()
         .await
         .and_then(|response| response.error_for_status());

@@ -196,7 +196,8 @@ async fn flush_audit(db: &DbConn, buffer: &mut Vec<LogRecord>) {
         return;
     }
     let models = buffer.iter().map(to_audit_model);
-    match audit_log::Entity::insert_many(models).exec(db).await {
+    let insert = audit_log::Entity::insert_many(models);
+    match insert.exec_without_returning(db).await {
         Ok(_) => buffer.clear(),
         Err(error) => {
             tracing::warn!(target: "shared::log_writer", error = %error, pending = buffer.len(), "failed to flush audit log, retrying");

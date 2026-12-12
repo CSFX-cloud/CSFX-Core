@@ -1,6 +1,6 @@
 use crate::etcd_member_helper;
 use etcd_client::{Client, Member, MemberAddOptions};
-use shared::etcd_member_socket::{self, SocketError};
+use shared::helper_socket::{self, SocketError};
 use std::collections::HashSet;
 
 const PATRONI_MEMBER_KEY_PREFIX: &str = "/service/csfx/members/";
@@ -122,7 +122,7 @@ pub fn initial_cluster(members: &[EtcdMember], new_id: u64, new_name: &str) -> S
 }
 
 pub async fn list_members(client: &mut Client) -> Result<Vec<EtcdMember>, MembershipError> {
-    if let Some(socket) = etcd_member_socket::path() {
+    if let Some(socket) = helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
         return etcd_member_helper::list(&socket).await;
     }
     let response = client.member_list().await?;
@@ -145,7 +145,7 @@ pub async fn add_learner(
         });
     }
 
-    let (added, members) = match etcd_member_socket::path() {
+    let (added, members) = match helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
         Some(socket) => etcd_member_helper::add_learner(&socket, name, peer_url).await?,
         None => add_learner_directly(client, peer_url).await?,
     };
@@ -179,7 +179,7 @@ async fn add_learner_directly(
 }
 
 pub async fn promote(client: &mut Client, id: u64) -> Result<(), MembershipError> {
-    match etcd_member_socket::path() {
+    match helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
         Some(socket) => etcd_member_helper::promote(&socket, id).await?,
         None => {
             client.member_promote(id).await?;
@@ -191,7 +191,7 @@ pub async fn promote(client: &mut Client, id: u64) -> Result<(), MembershipError
 pub async fn remove(client: &mut Client, id: u64) -> Result<(), MembershipError> {
     let members = list_members(client).await?;
     check_removal(&members, id)?;
-    match etcd_member_socket::path() {
+    match helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
         Some(socket) => etcd_member_helper::remove(&socket, id).await?,
         None => {
             client.member_remove(id).await?;
@@ -201,7 +201,7 @@ pub async fn remove(client: &mut Client, id: u64) -> Result<(), MembershipError>
 }
 
 pub async fn forget_patroni_member(client: &mut Client, name: &str) -> Result<(), MembershipError> {
-    match etcd_member_socket::path() {
+    match helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
         Some(socket) => etcd_member_helper::forget_patroni_member(&socket, name).await,
         None => {
             let key = format!("{PATRONI_MEMBER_KEY_PREFIX}{name}");

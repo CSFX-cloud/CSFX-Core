@@ -183,7 +183,7 @@ fn statements(role: &ServiceRole) -> Vec<String> {
     let write = [role.write, &[SHARED_WRITE]].concat();
     let append = [role.append, &[SHARED_APPEND]].concat();
     statements.extend(grant_tables("SELECT, INSERT, UPDATE, DELETE", &write, name));
-    statements.extend(grant_tables("SELECT, INSERT", &append, name));
+    statements.extend(grant_tables("INSERT", &append, name));
     statements.extend(grant_tables("SELECT", role.read, name));
     if role.reads_everything {
         statements.push(format!(

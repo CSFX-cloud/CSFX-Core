@@ -55,7 +55,7 @@ async fn create_volume(resource_group_id: Uuid, name: &str) -> Result<Uuid, Stri
 
     let response = http_client()
         .post(format!("{}/volumes", base_url))
-        .signed()
+        .signed("volume-manager")
         .json(&serde_json::json!({
             "name": name,
             "size_gb": DEFAULT_VOLUME_SIZE_GB,

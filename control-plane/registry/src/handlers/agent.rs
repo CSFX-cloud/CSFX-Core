@@ -491,7 +491,7 @@ async fn forward_container_statuses(
     if let Err(e) = state
         .http_client
         .post(&url)
-        .signed()
+        .signed("scheduler")
         .json(&payload)
         .send()
         .await

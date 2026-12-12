@@ -103,6 +103,12 @@ async fn no_service_role_can_change_audit_records() {
             "{}",
             role.name
         );
+        assert_eq!(
+            allowed(&db, role.name, "audit_log", "SELECT").await,
+            role.reads_everything,
+            "{}",
+            role.name
+        );
     }
 }
 

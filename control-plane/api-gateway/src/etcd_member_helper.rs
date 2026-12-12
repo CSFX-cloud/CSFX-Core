@@ -1,6 +1,6 @@
 use crate::etcd_members::{EtcdMember, MembershipError};
 use serde::Deserialize;
-use shared::etcd_member_socket::request;
+use shared::helper_socket::request;
 
 #[derive(Deserialize)]
 struct HelperMember {
@@ -79,7 +79,7 @@ pub async fn remove(socket: &str, id: u64) -> Result<(), MembershipError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::etcd_member_socket::SocketError;
+    use shared::helper_socket::SocketError;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]

@@ -1,21 +1,21 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-const SOCKET_VARIABLE: &str = "CSFX_ETCD_MEMBER_SOCKET";
 const REFUSAL_PREFIX: &str = "error";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SocketError {
-    #[error("etcd member helper unreachable: {0}")]
+    #[error("privileged helper unreachable: {0}")]
     Unreachable(#[from] std::io::Error),
-    #[error("etcd member helper refused the request: {0}")]
+    #[error("privileged helper refused the request: {0}")]
     Refused(String),
 }
 
-pub fn path() -> Option<String> {
-    std::env::var(SOCKET_VARIABLE)
-        .ok()
-        .filter(|path| !path.is_empty())
+pub const ETCD_MEMBER_SOCKET: &str = "CSFX_ETCD_MEMBER_SOCKET";
+pub const CEPH_KEY_SOCKET: &str = "CSFX_CEPH_KEY_SOCKET";
+
+pub fn path(variable: &str) -> Option<String> {
+    std::env::var(variable).ok().filter(|path| !path.is_empty())
 }
 
 pub async fn request(path: &str, command: &str) -> Result<String, SocketError> {
