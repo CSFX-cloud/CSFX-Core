@@ -1,10 +1,6 @@
 use crate::etcd_members::{EtcdMember, MembershipError};
 use serde::Deserialize;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
-
-const SOCKET_VARIABLE: &str = "CSFX_ETCD_MEMBER_SOCKET";
-const REFUSAL_PREFIX: &str = "error";
+use shared::etcd_member_socket::request;
 
 #[derive(Deserialize)]
 struct HelperMember {
@@ -43,24 +39,6 @@ impl From<HelperMember> for EtcdMember {
     }
 }
 
-pub fn socket() -> Option<String> {
-    std::env::var(SOCKET_VARIABLE)
-        .ok()
-        .filter(|path| !path.is_empty())
-}
-
-async fn request(socket: &str, command: &str) -> Result<String, MembershipError> {
-    let mut stream = UnixStream::connect(socket).await?;
-    stream.write_all(format!("{command}\n").as_bytes()).await?;
-    stream.shutdown().await?;
-    let mut reply = String::new();
-    stream.read_to_string(&mut reply).await?;
-    if reply.starts_with(REFUSAL_PREFIX) {
-        return Err(MembershipError::HelperRefused(reply.trim().to_string()));
-    }
-    Ok(reply)
-}
-
 fn parse_add_reply(reply: &str) -> Result<(u64, Vec<EtcdMember>), MembershipError> {
     let reply: AddReply =
         serde_json::from_str(reply).map_err(|_| MembershipError::MissingMember)?;
@@ -84,16 +62,25 @@ pub async fn add_learner(
 }
 
 pub async fn promote(socket: &str, id: u64) -> Result<(), MembershipError> {
-    request(socket, &format!("promote {id}")).await.map(|_| ())
+    request(socket, &format!("promote {id}")).await?;
+    Ok(())
+}
+
+pub async fn forget_patroni_member(socket: &str, name: &str) -> Result<(), MembershipError> {
+    request(socket, &format!("forget {name}")).await?;
+    Ok(())
 }
 
 pub async fn remove(socket: &str, id: u64) -> Result<(), MembershipError> {
-    request(socket, &format!("remove {id}")).await.map(|_| ())
+    request(socket, &format!("remove {id}")).await?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::etcd_member_socket::SocketError;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
     fn add_replies_from_etcdctl_are_understood() {
@@ -118,7 +105,10 @@ mod tests {
             command
         });
         let result = promote(path.to_str().unwrap(), 7).await;
-        assert!(matches!(result, Err(MembershipError::HelperRefused(_))));
+        assert!(matches!(
+            result,
+            Err(MembershipError::Helper(SocketError::Refused(_)))
+        ));
         assert_eq!(server.await.unwrap(), "promote 7\n");
         std::fs::remove_file(path).unwrap();
     }
