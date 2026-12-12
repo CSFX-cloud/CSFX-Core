@@ -218,6 +218,7 @@ mod tests {
             observed_generation: 0,
             observed_status: None,
             topology_spread: "none".to_string(),
+            exclude_masters: false,
             vm_config: None,
         }
     }

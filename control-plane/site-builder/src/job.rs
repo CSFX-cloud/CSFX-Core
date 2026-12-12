@@ -184,6 +184,7 @@ pub fn builder_request(config: &Config, job: &BuildJob) -> Value {
         "resource_group_id": job.resource_group_id,
         "restart_policy": "never",
         "runtime_class": "firecracker",
+        "exclude_masters": true,
     })
 }
 
@@ -224,7 +225,7 @@ mod tests {
             edge_port: 2,
             callback_url: "http://builder:8007".to_string(),
             secret: "s".to_string(),
-            builder_image: "builder:1".to_string(),
+            builder_image: Some("builder:1".to_string()),
             registry: registry.map(str::to_string),
             registry_insecure: true,
             registry_mirror: Some("10.0.0.1:5050".to_string()),
@@ -316,6 +317,7 @@ mod tests {
         assert_eq!(env["CSFX_REGISTRY_INSECURE"], "1");
         assert_eq!(env["CSFX_REGISTRY_MIRROR"], "10.0.0.1:5050");
         assert_eq!(request["restart_policy"], "never");
+        assert_eq!(request["exclude_masters"], true);
     }
 
     #[test]

@@ -32,6 +32,7 @@ pub mod image_resolution;
 pub mod ingress;
 pub mod ingress_gateways;
 pub mod logs;
+pub mod master_scheduling;
 pub mod masters;
 pub mod networks;
 pub mod organizations;
@@ -216,6 +217,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(logs::logs_routes())
         .merge(topology::topology_routes())
         .merge(settings::settings_routes())
+        .merge(master_scheduling::master_scheduling_routes())
         .merge(exports::exports_routes())
         .merge(s3_proxy::s3_proxy_routes())
         .layer(axum::middleware::from_fn(crate::audit::audit_user_actions))

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::models::workload::{AgentResources, TopologySpread};
+use shared::bootstrap_tokens::ROLE_MASTER;
 
 const SPREAD_PENALTY: f64 = 30.0;
 const PREFERRED_BONUS: f64 = 10.0;
@@ -34,6 +35,7 @@ pub struct Demand<'a> {
     pub replaces: Option<Uuid>,
     pub node_ports: Vec<u16>,
     pub architecture: Option<&'a str>,
+    pub exclude_masters: bool,
 }
 
 pub fn pick(demand: &Demand, agents: &[AgentResources], strategy: Strategy) -> Option<Uuid> {
@@ -89,8 +91,13 @@ fn fits(demand: &Demand, agent: &AgentResources) -> bool {
         && agent.free_memory_bytes >= demand.memory_bytes
         && agent.free_disk_bytes >= demand.disk_bytes
         && agent.kvm_capable
+        && master_allowed(demand, agent)
         && architecture_matches(demand, agent)
         && node_ports_free(demand, agent)
+}
+
+fn master_allowed(demand: &Demand, agent: &AgentResources) -> bool {
+    !agent.tainted && !(demand.exclude_masters && agent.role == ROLE_MASTER)
 }
 
 fn architecture_matches(demand: &Demand, agent: &AgentResources) -> bool {
@@ -159,6 +166,7 @@ fn score(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::bootstrap_tokens::ROLE_WORKER;
     use std::collections::HashMap;
 
     const GIB: i64 = 1024 * 1024 * 1024;
@@ -176,6 +184,8 @@ mod tests {
             spread_counts: HashMap::new(),
             used_node_ports: HashMap::new(),
             architecture: "x86_64".to_string(),
+            role: ROLE_WORKER.to_string(),
+            tainted: false,
         }
     }
 
@@ -191,6 +201,7 @@ mod tests {
             replaces: None,
             node_ports: Vec::new(),
             architecture: None,
+            exclude_masters: false,
         }
     }
 
@@ -389,5 +400,48 @@ mod tests {
             pick(&demand, &agents, Strategy::Spread),
             Some(agents[0].agent_id)
         );
+    }
+
+    fn master(tainted: bool) -> AgentResources {
+        AgentResources {
+            role: ROLE_MASTER.to_string(),
+            tainted,
+            ..agent(4000, 8, true)
+        }
+    }
+
+    #[test]
+    fn tainted_masters_never_receive_workloads() {
+        let agents = vec![master(true)];
+        assert_eq!(pick(&demand(None), &agents, Strategy::Spread), None);
+    }
+
+    #[test]
+    fn tainted_masters_are_skipped_in_favour_of_workers() {
+        let worker = agent(1500, 2, true);
+        let agents = vec![master(true), worker.clone()];
+        assert_eq!(
+            pick(&demand(None), &agents, Strategy::Spread),
+            Some(worker.agent_id)
+        );
+    }
+
+    #[test]
+    fn untainted_masters_accept_workloads() {
+        let agents = vec![master(false)];
+        assert_eq!(
+            pick(&demand(None), &agents, Strategy::Spread),
+            Some(agents[0].agent_id)
+        );
+    }
+
+    #[test]
+    fn excluded_workloads_stay_off_untainted_masters() {
+        let agents = vec![master(false)];
+        let excluded = Demand {
+            exclude_masters: true,
+            ..demand(None)
+        };
+        assert_eq!(pick(&excluded, &agents, Strategy::Spread), None);
     }
 }

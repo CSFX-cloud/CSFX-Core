@@ -16,6 +16,7 @@ impl SchedulerService {
         &self,
         req: CreateStackRequest,
     ) -> Result<CreateStackResponse, String> {
+        self.ensure_placeable_on_some_node(false).await?;
         let mut services = compose_parser::parse_compose(&req.compose_yaml)
             .map_err(|e| format_compose_error(&e))?;
         resolve_service_images(req.resource_group_id, &mut services).await;
@@ -247,6 +248,7 @@ fn stack_service_request(
         spread_key: Some(stack_id.to_string()),
         topology_spread: TopologySpread::None,
         vm_config: None,
+        exclude_masters: false,
         replaces: None,
     }
 }

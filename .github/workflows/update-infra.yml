@@ -78,6 +78,9 @@ jobs:
 
           FRONTEND_SHA256=$(awk '{print $1}' /tmp/frontend/csfx-frontend.tar.gz.sha256 2>/dev/null)
 
+          SITE_BUILDER_REPOSITORY="ghcr.io/csfx-cloud/csfx-site-builder"
+          SITE_BUILDER_DIGEST=$(docker buildx imagetools inspect "${SITE_BUILDER_REPOSITORY}:latest" --format '{{.Manifest.Digest}}')
+
           cat > infra/versions.nix <<EOF
           {
             firecrackerGuestKernel = {
@@ -100,6 +103,7 @@ jobs:
                 hash = "sha256-pkwLkTspuOpLWZDsuUqSy3y064UAFbaaoWgNJdnLQb8=";
               };
             };
+            siteBuilderImage = "${SITE_BUILDER_REPOSITORY}@${SITE_BUILDER_DIGEST}";
             csfx = {
               version = "${VERSION}";
               agent = {
