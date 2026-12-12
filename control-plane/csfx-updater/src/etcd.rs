@@ -1,5 +1,6 @@
 use anyhow::{bail, Result};
 use etcd_client::{Compare, CompareOp, GetOptions, PutOptions, Txn, TxnOp};
+use shared::helper_socket;
 use std::future::Future;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -23,6 +24,14 @@ pub const ROLLOUT_LOCK_KEY: &str = "/csfx/updater/rollout/lock";
 pub const ROLLOUT_STATE_KEY: &str = "/csfx/updater/rollout/state";
 pub const ROLLOUT_HOSTS_KEY: &str = "/csfx/updater/rollout/hosts";
 pub const FLEET_PREFIX: &str = "/csfx/updater/fleet/";
+
+fn count_members(reply: &str) -> Result<usize> {
+    let reply: serde_json::Value = serde_json::from_str(reply)?;
+    match reply["members"].as_array() {
+        Some(members) if !members.is_empty() => Ok(members.len()),
+        _ => bail!("etcd member helper returned no members"),
+    }
+}
 
 pub struct Client {
     inner: etcd_client::Client,
@@ -59,8 +68,7 @@ impl Lock {
 
 impl Client {
     pub async fn connect(cfg: &Config) -> Result<Self> {
-        let endpoints: Vec<&str> = cfg.etcd_endpoints.iter().map(|s| s.as_str()).collect();
-        let inner = etcd_client::Client::connect(endpoints, None).await?;
+        let inner = shared::etcd::connect(&cfg.etcd_endpoints).await?;
         Ok(Self { inner })
     }
 
@@ -114,7 +122,10 @@ impl Client {
     }
 
     pub async fn member_count(&mut self) -> Result<usize> {
-        Ok(self.inner.member_list().await?.members().len())
+        let Some(socket) = helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) else {
+            return Ok(self.inner.member_list().await?.members().len());
+        };
+        count_members(&helper_socket::request(&socket, "list").await?)
     }
 
     pub async fn acquire_lock(

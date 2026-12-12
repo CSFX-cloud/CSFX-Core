@@ -28,6 +28,19 @@ pub enum Service {
     ObjectStorage,
 }
 
+impl Service {
+    fn name(self) -> &'static str {
+        match self {
+            Service::Registry => "registry",
+            Service::Scheduler => "scheduler",
+            Service::VolumeManager => "volume-manager",
+            Service::FailoverController => "failover-controller",
+            Service::SdnController => "sdn-controller",
+            Service::ObjectStorage => "object-storage",
+        }
+    }
+}
+
 pub struct Upstream {
     pub status: StatusCode,
     pub headers: HeaderMap,
@@ -46,7 +59,7 @@ impl IntoResponse for Upstream {
     }
 }
 
-fn request_headers(source: &HeaderMap, has_body: bool) -> HeaderMap {
+fn request_headers(service: Service, source: &HeaderMap, has_body: bool) -> HeaderMap {
     let mut headers = HeaderMap::new();
     for name in FORWARDED_REQUEST_HEADERS {
         if let Some(value) = source.get(&name) {
@@ -62,7 +75,7 @@ fn request_headers(source: &HeaderMap, has_body: bool) -> HeaderMap {
     if let Some(id) = current_request_id() {
         headers.insert(REQUEST_ID_HEADER.clone(), id);
     }
-    headers.extend(shared::internal_auth::token_headers());
+    headers.extend(shared::internal_auth::token_headers(service.name()));
     headers
 }
 
@@ -165,7 +178,7 @@ impl ServiceClient {
         let mut request = self
             .stream_client
             .request(method, &url)
-            .headers(request_headers(&HeaderMap::new(), false));
+            .headers(request_headers(service, &HeaderMap::new(), false));
         if let Some(body) = body {
             request = request.body(body);
         }
@@ -213,10 +226,11 @@ impl ServiceClient {
         let body = body.into();
         let url = format!("{}{path}", self.base_url(service));
         tracing::debug!(service = ?service, method = %method, url = %url, "forwarding request");
-        let mut request = self
-            .client
-            .request(method, &url)
-            .headers(request_headers(headers, !body.is_empty()));
+        let mut request = self.client.request(method, &url).headers(request_headers(
+            service,
+            headers,
+            !body.is_empty(),
+        ));
         if !body.is_empty() {
             request = request.body(body);
         }

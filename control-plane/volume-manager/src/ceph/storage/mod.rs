@@ -1,4 +1,6 @@
+pub mod node_keys;
 pub mod pool;
+pub mod pool_spec;
 pub mod rbd;
 pub mod types;
 

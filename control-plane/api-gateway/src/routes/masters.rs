@@ -27,7 +27,6 @@ use crate::{
 
 pub use shared::bootstrap_tokens::ROLE_MASTER;
 const JOIN_WINDOW_MINUTES: i64 = 30;
-const PATRONI_MEMBER_KEY_PREFIX: &str = "/service/csfx/members/";
 
 #[derive(Serialize)]
 pub struct JoinPlan {
@@ -250,7 +249,7 @@ pub async fn finish_removal(member_id: u64, node: &agents::Model) -> Result<(), 
         .await
         .map_err(internal)?;
     for name in [node.hostname.clone(), member_name(node.id)] {
-        etcd.delete(format!("{PATRONI_MEMBER_KEY_PREFIX}{name}"), None)
+        etcd_members::forget_patroni_member(&mut etcd, &name)
             .await
             .map_err(internal)?;
     }

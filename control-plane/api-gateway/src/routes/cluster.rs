@@ -111,6 +111,24 @@ async fn forward_to_registry(
     ))
 }
 
+pub(super) async fn revoke_ceph_key(state: &AppState, agent_id: Uuid) -> Result<(), ApiError> {
+    let path = format!("/internal/agents/{agent_id}/ceph-key");
+    let revoked = state
+        .service_client
+        .call_json(Service::VolumeManager, reqwest::Method::DELETE, &path, None)
+        .await;
+    match revoked {
+        Ok((status, _)) if status.is_success() => Ok(()),
+        outcome => {
+            tracing::error!(agent_id = %agent_id, outcome = ?outcome, "failed to revoke ceph key");
+            Err(error(
+                StatusCode::BAD_GATEWAY,
+                "could not revoke the storage key of the node",
+            ))
+        }
+    }
+}
+
 pub async fn create_join_token(
     CanManageSystem(claims): CanManageSystem,
     State(state): State<AppState>,
@@ -191,6 +209,7 @@ pub async fn remove_node(
     }
 
     let etcd_member = masters::plan_removal(&agent).await?;
+    revoke_ceph_key(&state, agent_id).await?;
 
     forward_to_registry(
         &state,

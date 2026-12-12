@@ -99,7 +99,7 @@ impl EvictionService {
         let response = self
             .http
             .post(&url)
-            .signed()
+            .signed("scheduler")
             .json(&serde_json::json!({ "workload_ids": [workload_id] }))
             .send()
             .await

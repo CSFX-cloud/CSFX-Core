@@ -1,5 +1,6 @@
 mod agent_proxy_api;
 mod agents_api;
+mod audit_forward_api;
 mod auth_api;
 mod buckets_api;
 mod cluster_api;

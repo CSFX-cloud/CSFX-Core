@@ -127,6 +127,7 @@ async fn main() {
     ingress_sync::spawn(state.db_conn.clone());
     gateway_reconciler::spawn(state.clone());
     api_gateway::secret_rotation::spawn(state.clone());
+    api_gateway::audit_forward::spawn(state.db_conn.clone());
 
     let router = routes::create_router(state.clone());
     #[cfg(debug_assertions)]

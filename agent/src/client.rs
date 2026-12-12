@@ -1,3 +1,4 @@
+use crate::rbd;
 use anyhow::{Context, Result};
 use reqwest::header::{ETAG, IF_NONE_MATCH};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
@@ -540,6 +541,13 @@ impl ApiClient {
         self.send_checked(self.request(Method::POST, &path), "ack workload restart")
             .await
             .map(drop)
+    }
+
+    pub async fn fetch_ceph_key(&self) -> Result<rbd::NodeKey> {
+        let action = "fetch ceph key";
+        let request = self.request(Method::POST, "/api/agents/self/ceph-key");
+        let response = self.send_checked(request, action).await?;
+        response.json().await.context("Invalid ceph key reply")
     }
 
     pub async fn fetch_assigned_volumes(&self) -> Result<Vec<AssignedVolume>> {

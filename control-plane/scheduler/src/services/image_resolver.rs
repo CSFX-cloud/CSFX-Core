@@ -19,7 +19,7 @@ async fn request_resolution(resource_group_id: Uuid, image: &str) -> Result<Stri
 
     let response = http_client()
         .post(&url)
-        .signed()
+        .signed("api-gateway")
         .json(&serde_json::json!({ "image": image }))
         .send()
         .await

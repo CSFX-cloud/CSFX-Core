@@ -334,6 +334,42 @@ pub async fn get_self_volumes(
     Ok(Json(rows))
 }
 
+pub async fn get_self_ceph_key(
+    agent: AgentApiKey,
+    State(state): State<AppState>,
+) -> Result<(StatusCode, Json<Option<serde_json::Value>>), StatusCode> {
+    let attached = volumes::Entity::find()
+        .filter(volumes::Column::AttachedToAgent.eq(agent.agent_id))
+        .count(&state.agent_db)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to count attached volumes for ceph key");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    if attached == 0 {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let path = format!("/internal/agents/{}/ceph-key", agent.agent_id);
+    match state
+        .service_client
+        .call_json(Service::VolumeManager, reqwest::Method::POST, &path, None)
+        .await
+    {
+        Ok((status, key)) if status.is_success() && key.is_some() => {
+            Ok((StatusCode::OK, Json(key)))
+        }
+        Ok((status, _)) => {
+            tracing::error!(agent_id = %agent.agent_id, status = %status, "no ceph key issued");
+            Err(StatusCode::BAD_GATEWAY)
+        }
+        Err(e) => {
+            tracing::error!(agent_id = %agent.agent_id, error = %e, "failed to request ceph key");
+            Err(StatusCode::BAD_GATEWAY)
+        }
+    }
+}
+
 pub async fn drain_agent(
     CanManageSystem(claims): CanManageSystem,
     State(state): State<AppState>,
@@ -603,4 +639,5 @@ pub fn agents_unmetered_routes() -> Router<AppState> {
             post(push_self_workload_stats),
         )
         .route("/agents/self/volumes", get(get_self_volumes))
+        .route("/agents/self/ceph-key", post(get_self_ceph_key))
 }

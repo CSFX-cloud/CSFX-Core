@@ -63,10 +63,10 @@ async fn mapped_device_of(pool: &str, image: &str) -> Result<Option<String>> {
 
 fn parse_image_spec(spec: &str) -> Result<(&str, &str)> {
     let (pool, image) = spec
-        .split_once('/')
+        .rsplit_once('/')
         .with_context(|| format!("invalid rbd image {spec}"))?;
     ensure!(
-        is_image_name(pool) && is_image_name(image),
+        pool.splitn(2, '/').all(is_image_name) && is_image_name(image),
         "invalid rbd image {spec}"
     );
     Ok((pool, image))
@@ -153,7 +153,13 @@ mod tests {
     #[test]
     fn image_specs_only_allow_plain_pool_and_image_names() {
         assert_eq!(parse_image_spec("csfx/vol-1").unwrap(), ("csfx", "vol-1"));
-        for invalid in ["csfx", "csfx/-o", "-m/x", "a/b/c", "a/b c", "/x"] {
+        assert_eq!(
+            parse_image_spec("csfx/csfx/vol-1").unwrap(),
+            ("csfx/csfx", "vol-1")
+        );
+        for invalid in [
+            "csfx", "csfx/-o", "-m/x", "a/b/c/d", "a/-n/c", "a/b c", "/x",
+        ] {
             assert!(parse_image_spec(invalid).is_err(), "{invalid}");
         }
     }

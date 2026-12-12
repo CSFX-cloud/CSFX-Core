@@ -1,6 +1,6 @@
+use crate::settings_store;
 use chrono::{DateTime, Utc};
-use entity::{entities::system_settings, SystemSettings};
-use sea_orm::{sea_query::OnConflict, ActiveValue, ConnectionTrait, DbErr, EntityTrait};
+use sea_orm::{ConnectionTrait, DbErr};
 use serde::{Deserialize, Serialize};
 
 pub const SSH_ACCESS_KEY: &str = "ssh.access";
@@ -22,33 +22,17 @@ impl SshAccess {
 }
 
 pub async fn load(db: &impl ConnectionTrait) -> Result<SshAccess, DbErr> {
-    let Some(setting) = SystemSettings::find_by_id(SSH_ACCESS_KEY).one(db).await? else {
+    let Some(value) = settings_store::read(db, SSH_ACCESS_KEY).await? else {
         return Ok(SshAccess::default());
     };
-    serde_json::from_value(setting.value)
+    serde_json::from_value(value)
         .map_err(|err| DbErr::Custom(format!("invalid ssh access setting: {err}")))
 }
 
 pub async fn save(db: &impl ConnectionTrait, access: &SshAccess) -> Result<(), DbErr> {
     let value = serde_json::to_value(access)
         .map_err(|err| DbErr::Custom(format!("unserializable ssh access setting: {err}")))?;
-    let setting = system_settings::ActiveModel {
-        key: ActiveValue::Set(SSH_ACCESS_KEY.to_string()),
-        value: ActiveValue::Set(value),
-        updated_at: ActiveValue::Set(Utc::now().fixed_offset()),
-    };
-    SystemSettings::insert(setting)
-        .on_conflict(
-            OnConflict::column(system_settings::Column::Key)
-                .update_columns([
-                    system_settings::Column::Value,
-                    system_settings::Column::UpdatedAt,
-                ])
-                .to_owned(),
-        )
-        .exec_without_returning(db)
-        .await?;
-    Ok(())
+    settings_store::write(db, SSH_ACCESS_KEY, value).await
 }
 
 #[cfg(test)]

@@ -289,6 +289,7 @@ async fn self_routes_require_an_agent_key() {
             format!("/api/agents/self/workloads/{id}/restart-ack"),
         ),
         (Method::POST, "/api/agents/self/logs".to_string()),
+        (Method::POST, "/api/agents/self/ceph-key".to_string()),
     ] {
         let (status, _) = harness
             .send(method.clone(), &uri, None, Some(json!({})))
@@ -356,6 +357,26 @@ async fn self_volumes_list_attached_volumes() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(rows.as_array().unwrap().len(), 1);
     assert_eq!(rows[0]["id"], volume.id.to_string());
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn ceph_keys_are_only_requested_for_nodes_with_volumes() {
+    let harness = harness().await;
+    let agent = worker(&harness).await;
+    let key = insert_api_key(&harness.db, agent.id).await;
+    let uri = "/api/agents/self/ceph-key";
+
+    let (status, _) = keyed(&harness, Method::POST, uri, &key, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(recorded_requests(&agent.id.to_string()).is_empty());
+
+    insert_volume(&harness.db, Some(agent.id), None).await;
+    keyed(&harness, Method::POST, uri, &key, None).await;
+    assert_eq!(
+        recorded_requests(&agent.id.to_string()),
+        vec![format!("POST /internal/agents/{}/ceph-key", agent.id)]
+    );
 }
 
 #[tokio::test]
@@ -433,7 +454,7 @@ async fn agent_logs_are_validated_normalized_and_stored() {
 async fn notify_assignment_requires_the_service_token() {
     unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     let harness = harness().await;
-    let valid = shared::internal_auth::signed_token().unwrap();
+    let valid = shared::internal_auth::signed_token("api-gateway").unwrap();
     let uri = format!("/internal/agents/{}/notify-assignment", Uuid::new_v4());
     for (token, expected) in [
         (None, StatusCode::FORBIDDEN),
@@ -480,7 +501,7 @@ async fn connected_agent_streams_receive_assignment_signals() {
     let notify = format!("/internal/agents/{}/notify-assignment", agent.id);
     unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     for _ in 0..50 {
-        let valid = shared::internal_auth::signed_token().unwrap();
+        let valid = shared::internal_auth::signed_token("api-gateway").unwrap();
         harness
             .send_internal(Method::POST, &notify, Some(&valid))
             .await;

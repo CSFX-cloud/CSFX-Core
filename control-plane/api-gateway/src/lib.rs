@@ -3,6 +3,7 @@ use utoipa::OpenApi;
 
 pub mod admins;
 pub mod audit;
+pub mod audit_forward;
 pub mod auth;
 pub mod auth_service;
 pub mod cache_sync;
@@ -10,6 +11,7 @@ pub mod cef;
 pub mod console_pin;
 pub mod db;
 pub mod dns_sync;
+pub mod etcd_member_helper;
 pub mod etcd_members;
 pub mod export;
 pub mod gateway_reconciler;

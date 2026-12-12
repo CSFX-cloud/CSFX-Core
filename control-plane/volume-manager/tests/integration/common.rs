@@ -30,6 +30,7 @@ const FAKE_RBD: &str = r#"#!/bin/sh
 [ -n "$FAKE_RBD_LOG" ] && echo "$*" >> "$FAKE_RBD_LOG"
 case "$*" in
 *failcmd*) echo "boom" >&2; exit 1;;
+*" namespace list "*) echo '[]';;
 *" export "*failexport*) echo "export broke" >&2; exit 1;;
 *" export "*) yes csfx | head -c 2500000;;
 *" import "*failimport*) cat >/dev/null; echo "import broke" >&2; exit 1;;
