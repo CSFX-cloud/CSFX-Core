@@ -19,6 +19,7 @@ pub mod openbao;
 pub mod pagination;
 pub mod qos;
 pub mod rollout;
+pub mod settings_store;
 pub mod ssh_access;
 pub mod ssh_public_key;
 pub mod ttl_cache;
