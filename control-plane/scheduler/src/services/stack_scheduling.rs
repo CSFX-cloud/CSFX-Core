@@ -247,6 +247,7 @@ fn stack_service_request(
         spread_key: Some(stack_id.to_string()),
         topology_spread: TopologySpread::None,
         vm_config: None,
+        exclude_masters: false,
         replaces: None,
     }
 }

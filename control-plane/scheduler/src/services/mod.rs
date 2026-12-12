@@ -6,6 +6,7 @@ pub mod gateway_notify;
 pub mod guest_ip;
 pub mod guest_ip_allocation;
 pub mod image_resolver;
+pub mod master_placement;
 pub mod placement;
 pub mod port_allocator;
 pub mod rightsizing;

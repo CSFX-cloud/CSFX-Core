@@ -106,6 +106,10 @@ pub async fn placing_exclusive() -> Placing {
 }
 
 pub async fn insert_agent(db: &DatabaseConnection) -> Uuid {
+    insert_agent_with_role(db, "worker").await
+}
+
+pub async fn insert_agent_with_role(db: &DatabaseConnection, role: &str) -> Uuid {
     let id = Uuid::new_v4();
     let now = chrono::Utc::now().naive_utc();
     entity::entities::agents::ActiveModel {
@@ -132,7 +136,7 @@ pub async fn insert_agent(db: &DatabaseConnection) -> Uuid {
         ssh_host_key: Set(None),
         cordoned: Set(false),
         maintenance_until: Set(None),
-        role: Set("worker".to_string()),
+        role: Set(role.to_string()),
         machine_id: Set(None),
         cpu_overcommit_ratio: Set(1.0),
         memory_overcommit_ratio: Set(1.0),

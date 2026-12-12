@@ -84,6 +84,7 @@ impl SchedulerService {
         inject_bucket_env(&mut req).await;
         req.image = image_resolver::resolve(req.resource_group_id, &req.image).await;
         req.replaces = replacement;
+        self.ensure_placeable_on_some_node(&req).await?;
 
         let workload = self.create_with_guest_ip(&req).await?;
         let workload_id = workload.id;
@@ -443,6 +444,7 @@ fn demand_for<'a>(
             .vm_config
             .as_ref()
             .and_then(|config| config["architecture"].as_str()),
+        exclude_masters: workload.exclude_masters,
     }
 }
 
@@ -498,13 +500,14 @@ fn describe_agents(agents: &[AgentResources]) -> String {
         .iter()
         .map(|agent| {
             format!(
-                "agent={}(free_cpu={} free_memory={} free_disk={} kvm={} arch={})",
+                "agent={}(free_cpu={} free_memory={} free_disk={} kvm={} arch={} role={})",
                 agent.agent_id,
                 agent.free_cpu_millicores,
                 agent.free_memory_bytes,
                 agent.free_disk_bytes,
                 agent.kvm_capable,
-                agent.architecture
+                agent.architecture,
+                agent.role
             )
         })
         .collect();

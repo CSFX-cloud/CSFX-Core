@@ -54,6 +54,7 @@ pub async fn create(
         spread_key: Set(req.spread_key.clone()),
         topology_spread: Set(req.topology_spread.name().to_string()),
         vm_config: Set(vm_config),
+        exclude_masters: Set(req.exclude_masters),
         guest_ip: Set(guest_ip),
         auto_resources: Set(req.auto_resources),
         cpu_usage_peak_percent: Set(None),

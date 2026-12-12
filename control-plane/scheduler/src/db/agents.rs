@@ -1,11 +1,14 @@
 use entity::entities::{agent_metrics, agents, volumes, workloads};
 use sea_orm::{
-    ColumnTrait, DatabaseBackend, DatabaseConnection, EntityTrait, QueryFilter, Statement,
+    ColumnTrait, DatabaseBackend, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
+    Statement,
 };
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::models::workload::{node_ports_of, AgentResources};
+use shared::bootstrap_tokens::{ROLE_MASTER, ROLE_WORKER};
+use shared::master_scheduling::masters_schedulable;
 use shared::workload_status::ACTIVE_STATUSES;
 
 const MILLICORES_PER_CORE: i32 = 1000;
@@ -14,7 +17,8 @@ const SYSTEM_RESERVE_FRACTION: f64 = 0.1;
 pub async fn get_schedulable_agents(
     db: &DatabaseConnection,
 ) -> Result<Vec<AgentResources>, sea_orm::DbErr> {
-    let mut agents = get_online_agents_with_capacity(db).await?;
+    let masters_open = masters_schedulable(db).await?;
+    let mut agents = get_online_agents_with_capacity(db, masters_open).await?;
     let mut reserved = get_reserved_by_agent(db).await?;
 
     for agent in agents.iter_mut() {
@@ -102,6 +106,7 @@ async fn latest_metrics_by_agent(
 
 async fn get_online_agents_with_capacity(
     db: &DatabaseConnection,
+    masters_open: bool,
 ) -> Result<Vec<AgentResources>, sea_orm::DbErr> {
     let online_agents = agents::Entity::find()
         .filter(agents::Column::Status.eq("Online"))
@@ -139,6 +144,8 @@ async fn get_online_agents_with_capacity(
             free_disk_bytes: disk_bytes,
             kvm_capable: agent.kvm_capable,
             architecture: agent.architecture,
+            tainted: agent.role == ROLE_MASTER && !masters_open,
+            role: agent.role,
             zone: agent.zone,
             spread_counts: HashMap::new(),
             used_node_ports: HashMap::new(),
@@ -146,6 +153,14 @@ async fn get_online_agents_with_capacity(
     }
 
     Ok(result)
+}
+
+pub async fn has_worker_agents(db: &DatabaseConnection) -> Result<bool, sea_orm::DbErr> {
+    let workers = agents::Entity::find()
+        .filter(agents::Column::Role.eq(ROLE_WORKER))
+        .count(db)
+        .await?;
+    Ok(workers > 0)
 }
 
 pub async fn get_agents_hosting_resource_group(
