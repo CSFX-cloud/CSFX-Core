@@ -5,8 +5,8 @@ use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection,
     DbBackend, DbErr, EntityTrait, QueryFilter, Statement,
 };
-use shared::env_secrets::{self, EnvSecretError};
-use std::collections::{HashMap, HashSet};
+use shared::env_secrets;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 pub(crate) use super::workload_env::merged_env;
