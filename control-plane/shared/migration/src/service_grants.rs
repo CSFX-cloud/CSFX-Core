@@ -192,6 +192,9 @@ fn statements(role: &ServiceRole) -> Vec<String> {
         statements.push(format!(
             "GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO {name}"
         ));
+        statements.push(format!(
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {name}"
+        ));
     }
     statements.extend(
         role.execute

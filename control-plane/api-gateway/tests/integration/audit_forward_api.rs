@@ -41,17 +41,13 @@ async fn audit_records_reach_the_syslog_server_once() {
     .await
     .unwrap();
 
-    let unreachable = forward_pending(&harness.db, "127.0.0.1:1", Duration::ZERO).await;
+    let unreachable = forward_pending(&harness.db, "127.0.0.1:1").await;
     assert!(unreachable.is_err());
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let server = tokio::spawn(collect(listener));
-    forward_pending(&harness.db, &address, Duration::ZERO)
-        .await
-        .unwrap();
-    forward_pending(&harness.db, &address, Duration::ZERO)
-        .await
-        .unwrap();
+    forward_pending(&harness.db, &address).await.unwrap();
+    forward_pending(&harness.db, &address).await.unwrap();
     assert_eq!(server.await.unwrap().matches(&message).count(), 1);
 }

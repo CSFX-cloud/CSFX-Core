@@ -1,5 +1,5 @@
 use chrono::{SecondsFormat, Utc};
-use sea_orm::{ConnectionTrait, DbBackend, DbConn, DbErr, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, DbConn, DbErr, Statement, TransactionTrait};
 use shared::leader::LeaderLease;
 use shared::settings_store;
 use std::time::Duration;
@@ -8,12 +8,13 @@ use tokio::net::TcpStream;
 use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
 
 const ADDRESS_VARIABLE: &str = "CSFX_AUDIT_SYSLOG_ADDR";
+const WAIT_FOR_INSERTS: &str =
+    "SET LOCAL lock_timeout = '5s'; SELECT pg_advisory_xact_lock(hashtext('csfx.audit_forward'))";
 const LEADER_KEY: &str = "/csfx/leaders/audit-forward";
 const SOURCES: [&str; 2] = ["audit_log", "vault_audit"];
 const FORWARD_INTERVAL: Duration = Duration::from_secs(5);
 const CONNECT_RETRY: Duration = Duration::from_secs(10);
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
-const SETTLE: Duration = Duration::from_secs(5);
 const BATCH_ROWS: usize = 500;
 const PRIORITY_LOG_AUDIT_INFO: u8 = 110;
 
@@ -43,22 +44,17 @@ fn cursor_key(source: &str) -> String {
     format!("audit.syslog_cursor.{source}")
 }
 
-async fn pending(
-    db: &DbConn,
-    source: &str,
-    after: i64,
-    settle: Duration,
-) -> Result<Vec<Record>, DbErr> {
+async fn pending(db: &DbConn, source: &str, after: i64) -> Result<Vec<Record>, DbErr> {
     let sql = format!(
-        "SELECT seq, (to_jsonb(t) - 'seq' - 'recorded_at')::text AS body FROM {source} t \
-         WHERE seq > $1 AND recorded_at <= now() - make_interval(secs => $2) \
-         ORDER BY seq LIMIT {BATCH_ROWS}"
+        "SELECT seq, (to_jsonb(t) - 'seq')::text AS body FROM {source} t \
+         WHERE seq > $1 ORDER BY seq LIMIT {BATCH_ROWS}"
     );
-    let values = [after.into(), settle.as_secs_f64().into()];
-    let statement = Statement::from_sql_and_values(DbBackend::Postgres, sql, values);
-    db.query_all(statement)
-        .await?
-        .iter()
+    let statement = Statement::from_sql_and_values(DbBackend::Postgres, sql, [after.into()]);
+    let transaction = db.begin().await?;
+    transaction.execute_unprepared(WAIT_FOR_INSERTS).await?;
+    let rows = transaction.query_all(statement).await?;
+    transaction.commit().await?;
+    rows.iter()
         .map(|row| {
             Ok(Record {
                 seq: row.try_get("", "seq")?,
@@ -81,18 +77,13 @@ async fn send(
     writer.flush().await
 }
 
-async fn forward_source(
-    db: &DbConn,
-    address: &str,
-    source: &str,
-    settle: Duration,
-) -> Result<usize, ForwardError> {
+async fn forward_source(db: &DbConn, address: &str, source: &str) -> Result<usize, ForwardError> {
     let key = cursor_key(source);
     let after = settings_store::read(db, &key)
         .await?
         .and_then(|value| value.as_i64())
         .unwrap_or(0);
-    let records = pending(db, source, after, settle).await?;
+    let records = pending(db, source, after).await?;
     let Some(last) = records.last() else {
         return Ok(0);
     };
@@ -103,13 +94,9 @@ async fn forward_source(
     Ok(records.len())
 }
 
-pub async fn forward_pending(
-    db: &DbConn,
-    address: &str,
-    settle: Duration,
-) -> Result<(), ForwardError> {
+pub async fn forward_pending(db: &DbConn, address: &str) -> Result<(), ForwardError> {
     for source in SOURCES {
-        while forward_source(db, address, source, settle).await? == BATCH_ROWS {}
+        while forward_source(db, address, source).await? == BATCH_ROWS {}
     }
     Ok(())
 }
@@ -135,7 +122,7 @@ async fn run(db: DbConn, address: String) {
         if !leader.is_leader() {
             continue;
         }
-        if let Err(error) = forward_pending(&db, &address, SETTLE).await {
+        if let Err(error) = forward_pending(&db, &address).await {
             tracing::error!(error = %error, address = %address, "audit forwarding failed");
         }
     }
