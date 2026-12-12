@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use etcd_client::{Compare, CompareOp, GetOptions, PutOptions, Txn, TxnOp};
-use shared::etcd_member_socket;
+use shared::helper_socket;
 use std::future::Future;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -122,10 +122,10 @@ impl Client {
     }
 
     pub async fn member_count(&mut self) -> Result<usize> {
-        let Some(socket) = etcd_member_socket::path() else {
+        let Some(socket) = helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) else {
             return Ok(self.inner.member_list().await?.members().len());
         };
-        count_members(&etcd_member_socket::request(&socket, "list").await?)
+        count_members(&helper_socket::request(&socket, "list").await?)
     }
 
     pub async fn acquire_lock(

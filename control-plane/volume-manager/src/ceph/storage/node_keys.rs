@@ -1,71 +1,48 @@
 use super::pool_spec;
-use super::types::CephCommand;
-use crate::ceph::core::CephClient;
 use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
+use shared::helper_socket;
 use std::collections::BTreeSet;
 use uuid::Uuid;
-
-const MON_CAPS: &str = "profile rbd";
 
 pub fn client_name(agent_id: Uuid) -> String {
     format!("csfx-node-{}", agent_id.simple())
 }
 
-pub fn osd_caps<'a>(specs: impl IntoIterator<Item = &'a str>) -> Result<String> {
-    let mut caps = BTreeSet::new();
+pub fn pool_list<'a>(specs: impl IntoIterator<Item = &'a str>) -> Result<String> {
+    let mut pools = BTreeSet::new();
     for spec in specs {
-        let (pool, namespace) = pool_spec::split(spec);
         pool_spec::namespaced(spec).map_err(|e| anyhow!(e))?;
-        caps.insert(match namespace {
-            Some(namespace) => format!("profile rbd pool={pool} namespace={namespace}"),
-            None => format!("profile rbd pool={pool}"),
-        });
+        pools.insert(spec);
     }
-    if caps.is_empty() {
+    if pools.is_empty() {
         return Err(anyhow!("a node key needs at least one pool"));
     }
-    Ok(caps.into_iter().collect::<Vec<_>>().join(", "))
+    Ok(pools.into_iter().collect::<Vec<_>>().join(","))
 }
 
-struct Entry {
-    key: String,
-    osd_caps: Option<String>,
-}
-
-fn parse_entry(output: &str) -> Result<Entry> {
+fn parse_key(output: &str) -> Result<String> {
     let entries: Value = serde_json::from_str(output).context("Invalid ceph auth output")?;
-    let key = entries[0]["key"]
+    entries[0]["key"]
         .as_str()
-        .ok_or_else(|| anyhow!("ceph returned no key"))?;
-    Ok(Entry {
-        key: key.to_string(),
-        osd_caps: entries[0]["caps"]["osd"].as_str().map(str::to_string),
-    })
+        .map(str::to_string)
+        .ok_or_else(|| anyhow!("ceph returned no key"))
 }
 
-fn auth(action: &str, agent_id: Uuid) -> CephCommand {
-    CephCommand::new("auth")
-        .arg(action)
-        .arg(format!("client.{}", client_name(agent_id)))
+async fn request(command: String) -> Result<String> {
+    let socket = helper_socket::path(helper_socket::CEPH_KEY_SOCKET)
+        .ok_or_else(|| anyhow!("ceph key helper is not configured"))?;
+    Ok(helper_socket::request(&socket, &command).await?)
 }
 
-pub async fn issue(client: &CephClient, agent_id: Uuid, osd_caps: &str) -> Result<String> {
-    client.execute(auth("get-or-create", agent_id)).await?;
-    let entry = parse_entry(&client.execute(auth("get", agent_id)).await?)?;
-    if entry.osd_caps.as_deref() != Some(osd_caps) {
-        let caps = auth("caps", agent_id)
-            .arg("mon")
-            .arg(MON_CAPS)
-            .arg("osd")
-            .arg(osd_caps);
-        client.execute(caps).await?;
-    }
-    Ok(entry.key)
+pub async fn issue(agent_id: Uuid, pools: &str) -> Result<String> {
+    parse_key(&request(format!("issue {} {pools}", agent_id.simple())).await?)
 }
 
-pub async fn revoke(client: &CephClient, agent_id: Uuid) -> Result<()> {
-    client.execute(auth("rm", agent_id)).await.map(drop)
+pub async fn revoke(agent_id: Uuid) -> Result<()> {
+    request(format!("revoke {}", agent_id.simple()))
+        .await
+        .map(drop)
 }
 
 #[cfg(test)]
@@ -73,24 +50,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn caps_cover_exactly_the_used_pools_and_namespaces() {
-        let caps = osd_caps(["a/csfx", "a/csfx", "legacy"]).unwrap();
-        assert_eq!(
-            caps,
-            "profile rbd pool=a namespace=csfx, profile rbd pool=legacy"
-        );
+    fn pools_are_listed_once_in_order() {
+        let pools = pool_list(["b/csfx", "a", "b/csfx"]).unwrap();
+        assert_eq!(pools, "a,b/csfx");
     }
 
     #[test]
-    fn hostile_or_missing_pools_yield_no_caps() {
-        assert!(osd_caps(["a, allow *"]).is_err());
-        assert!(osd_caps([]).is_err());
+    fn hostile_or_missing_pools_are_refused() {
+        assert!(pool_list(["a, allow *"]).is_err());
+        assert!(pool_list([]).is_err());
     }
 
     #[test]
     fn keys_are_read_from_auth_get() {
         let output = r#"[{"entity":"client.x","key":"QUJD","caps":{}}]"#;
-        assert_eq!(parse_entry(output).unwrap().key, "QUJD");
-        assert!(parse_entry("[]").is_err());
+        assert_eq!(parse_key(output).unwrap(), "QUJD");
+        assert!(parse_key("[]").is_err());
     }
 }

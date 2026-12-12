@@ -5,7 +5,7 @@ use entity::entities::volumes;
 use serde::Serialize;
 use uuid::Uuid;
 
-fn node_caps(volumes: &[volumes::Model], agent_id: Uuid) -> Result<Option<String>, String> {
+fn node_pools(volumes: &[volumes::Model], agent_id: Uuid) -> Result<Option<String>, String> {
     if !volumes
         .iter()
         .any(|volume| volume.attached_to_agent == Some(agent_id))
@@ -16,9 +16,9 @@ fn node_caps(volumes: &[volumes::Model], agent_id: Uuid) -> Result<Option<String
     let pools = volumes
         .iter()
         .map(|volume| volume.pool.as_str())
-        .filter(|pool| node_keys::osd_caps([*pool]).is_ok())
+        .filter(|pool| node_keys::pool_list([*pool]).is_ok())
         .chain([default_pool.as_str()]);
-    node_keys::osd_caps(pools)
+    node_keys::pool_list(pools)
         .map(Some)
         .map_err(|e| format!("{e:#}"))
 }
@@ -31,14 +31,14 @@ pub struct NodeKey {
 
 impl VolumeService {
     pub async fn issue_node_key(&self, agent_id: Uuid) -> Result<Option<NodeKey>, String> {
-        let Some(ceph) = &self.ceph else {
+        if self.ceph.is_none() {
             return Ok(None);
-        };
+        }
         let volumes = db::list_models(&self.db).await.map_err(|e| e.to_string())?;
-        let Some(caps) = node_caps(&volumes, agent_id)? else {
+        let Some(pools) = node_pools(&volumes, agent_id)? else {
             return Ok(None);
         };
-        let key = node_keys::issue(&ceph.client, agent_id, &caps)
+        let key = node_keys::issue(agent_id, &pools)
             .await
             .map_err(|e| format!("{e:#}"))?;
         Ok(Some(NodeKey {
@@ -48,10 +48,10 @@ impl VolumeService {
     }
 
     pub async fn revoke_node_key(&self, agent_id: Uuid) -> Result<(), String> {
-        let Some(ceph) = &self.ceph else {
+        if self.ceph.is_none() {
             return Ok(());
-        };
-        node_keys::revoke(&ceph.client, agent_id)
+        }
+        node_keys::revoke(agent_id)
             .await
             .map_err(|e| format!("{e:#}"))
     }
@@ -84,13 +84,13 @@ mod tests {
     }
 
     #[test]
-    fn only_nodes_with_attached_volumes_get_capabilities() {
+    fn only_nodes_with_attached_volumes_get_pools() {
         let node = Uuid::new_v4();
         let volumes = [volume("fast/csfx", Some(node)), volume("a b", None)];
-        assert_eq!(node_caps(&volumes, Uuid::new_v4()).unwrap(), None);
+        assert_eq!(node_pools(&volumes, Uuid::new_v4()).unwrap(), None);
         assert_eq!(
-            node_caps(&volumes, node).unwrap().unwrap(),
-            "profile rbd pool=csfx-volumes namespace=csfx, profile rbd pool=fast namespace=csfx"
+            node_pools(&volumes, node).unwrap().unwrap(),
+            "csfx-volumes/csfx,fast/csfx"
         );
     }
 }
