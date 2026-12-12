@@ -5,7 +5,7 @@ const DEFAULT_KEEP_DEPLOYMENTS: usize = 5;
 const DEFAULT_PORT: u16 = 8007;
 const DEFAULT_EDGE_PORT: u16 = 8008;
 const DEFAULT_BUILD_TIMEOUT_SECS: u64 = 900;
-const DEFAULT_BUILDER_IMAGE: &str = "ghcr.io/csfx-cloud/csfx-site-builder:latest";
+const DIGEST_MARKER: &str = "@sha256:";
 const DEFAULT_SCHEDULER_URL: &str = "http://localhost:8002";
 
 pub struct Config {
@@ -40,6 +40,13 @@ fn parsed<T: std::str::FromStr>(name: &str, default: T) -> Result<T> {
     }
 }
 
+fn pinned_image(image: String) -> Result<String> {
+    if image.contains(DIGEST_MARKER) {
+        return Ok(image);
+    }
+    anyhow::bail!("CSFX_SITE_BUILDER_IMAGE must be pinned by digest")
+}
+
 impl Config {
     pub fn from_environment() -> Result<Self> {
         Ok(Self {
@@ -50,8 +57,10 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             secret: optional("CSFX_SITE_SECRET").context("CSFX_SITE_SECRET must be set")?,
-            builder_image: optional("CSFX_SITE_BUILDER_IMAGE")
-                .unwrap_or_else(|| DEFAULT_BUILDER_IMAGE.to_string()),
+            builder_image: pinned_image(
+                optional("CSFX_SITE_BUILDER_IMAGE")
+                    .context("CSFX_SITE_BUILDER_IMAGE must be set")?,
+            )?,
             registry: optional("CSFX_SITE_REGISTRY"),
             registry_insecure: flag("CSFX_SITE_REGISTRY_INSECURE"),
             registry_mirror: optional("CSFX_REGISTRY_MIRROR"),
@@ -64,5 +73,22 @@ impl Config {
                 DEFAULT_BUILD_TIMEOUT_SECS,
             )?),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digest_pinned_images_are_accepted() {
+        let image = "ghcr.io/csfx-cloud/csfx-site-builder@sha256:abc".to_string();
+        assert_eq!(pinned_image(image.clone()).unwrap(), image);
+    }
+
+    #[test]
+    fn mutable_tags_are_rejected() {
+        let error = pinned_image("ghcr.io/csfx-cloud/csfx-site-builder:latest".to_string());
+        assert!(error.is_err());
     }
 }

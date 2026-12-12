@@ -184,6 +184,7 @@ pub fn builder_request(config: &Config, job: &BuildJob) -> Value {
         "resource_group_id": job.resource_group_id,
         "restart_policy": "never",
         "runtime_class": "firecracker",
+        "exclude_masters": true,
     })
 }
 
@@ -316,6 +317,7 @@ mod tests {
         assert_eq!(env["CSFX_REGISTRY_INSECURE"], "1");
         assert_eq!(env["CSFX_REGISTRY_MIRROR"], "10.0.0.1:5050");
         assert_eq!(request["restart_policy"], "never");
+        assert_eq!(request["exclude_masters"], true);
     }
 
     #[test]
