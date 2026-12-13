@@ -151,6 +151,19 @@ impl Bridge {
     }
 }
 
+pub async fn gateway_addresses() -> Vec<std::net::IpAddr> {
+    match list_bridges(Path::new(RG_REGISTRY_DIR)).await {
+        Ok(bridges) => bridges
+            .iter()
+            .filter_map(|bridge| bridge.gateway()?.0.parse().ok())
+            .collect(),
+        Err(e) => {
+            warn!(error = %e, "Failed to list resource group gateways");
+            Vec::new()
+        }
+    }
+}
+
 pub async fn reconcile_bridges() -> Result<()> {
     reconcile_in(Path::new(RG_REGISTRY_DIR)).await
 }

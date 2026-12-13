@@ -374,6 +374,7 @@ services:
       CSFX_SIMULATE_LOAD: "1"
       CSFX_FAKE_DISKS: "1"
       CSFX_AGENT_PORT: "7443"
+      CSFX_AGENT_LISTEN_ADDRESS: 0.0.0.0
       RUST_LOG: ${RUST_LOG:-debug}
     depends_on:
       api-gateway:
@@ -397,6 +398,7 @@ services:
       CSFX_SIMULATE_LOAD: "1"
       CSFX_FAKE_DISKS: "1"
       CSFX_AGENT_PORT: "7443"
+      CSFX_AGENT_LISTEN_ADDRESS: 0.0.0.0
       RUST_LOG: ${RUST_LOG:-debug}
     depends_on:
       api-gateway:
@@ -420,6 +422,7 @@ services:
       CSFX_SIMULATE_LOAD: "1"
       CSFX_FAKE_DISKS: "1"
       CSFX_AGENT_PORT: "7443"
+      CSFX_AGENT_LISTEN_ADDRESS: 0.0.0.0
       RUST_LOG: ${RUST_LOG:-debug}
     depends_on:
       api-gateway:

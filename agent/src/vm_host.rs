@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tracing::{info, warn};
 
 use crate::cmd;
+use crate::guest_guard::{self, GuestSource};
 use crate::runtime::Runtime;
 
 const SIDECAR_FILE: &str = "csfx-meta.json";
@@ -14,6 +15,7 @@ pub async fn create_tap(
     tap_device: &str,
     bridge_iface: Option<&str>,
     owner_uid: u32,
+    source: Option<&GuestSource>,
 ) -> Result<()> {
     let uid = owner_uid.to_string();
     cmd::ip(&[
@@ -23,6 +25,9 @@ pub async fn create_tap(
     .with_context(|| format!("failed to create tap device {tap_device}"))?;
 
     if let Some(bridge) = bridge_iface {
+        if let Some(source) = source {
+            guest_guard::bind_source(tap_device, source).await?;
+        }
         cmd::ip(&["link", "set", "dev", tap_device, "master", bridge])
             .await
             .with_context(|| {
@@ -36,6 +41,9 @@ pub async fn create_tap(
 }
 
 pub async fn remove_tap(tap_device: &str) -> Result<()> {
+    if let Err(e) = guest_guard::release_source(tap_device).await {
+        warn!(tap_device, error = %e, "Failed to release guest source binding");
+    }
     cmd::delete_link(tap_device)
         .await
         .with_context(|| format!("failed to delete tap device {tap_device}"))
@@ -94,7 +102,7 @@ mod tests {
     async fn tap_devices_are_created_attached_and_raised() {
         let tools = FakeTools::install(&[("ip", "exit 0")]);
 
-        create_tap("tap1", Some("br0"), 77).await.unwrap();
+        create_tap("tap1", Some("br0"), 77, None).await.unwrap();
 
         assert_eq!(
             tools.calls("ip"),
@@ -107,10 +115,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_tap_is_not_attached_without_its_source_binding() {
+        let tools = FakeTools::install(&[("ip", "exit 0"), ("nft", "exit 1")]);
+        let source = GuestSource {
+            mac_address: "52:54:00:00:00:01".to_string(),
+            ip: None,
+        };
+
+        let result = create_tap("tap1", Some("br0"), 0, Some(&source)).await;
+
+        assert!(result.is_err());
+        assert_eq!(tools.calls("ip").len(), 1);
+    }
+
+    #[tokio::test]
     async fn tap_devices_without_a_bridge_skip_attachment() {
         let tools = FakeTools::install(&[("ip", "exit 0")]);
 
-        create_tap("tap1", None, 0).await.unwrap();
+        create_tap("tap1", None, 0, None).await.unwrap();
 
         assert_eq!(tools.calls("ip").len(), 2);
     }
@@ -122,7 +144,7 @@ mod tests {
             r#"case "$*" in tuntap*) echo 'ioctl: File exists' >&2; exit 1;; esac"#,
         )]);
 
-        create_tap("tap1", None, 0).await.unwrap();
+        create_tap("tap1", None, 0, None).await.unwrap();
     }
 
     #[tokio::test]
@@ -132,19 +154,25 @@ mod tests {
                 "ip",
                 r#"case "$*" in tuntap*) echo 'Operation not permitted' >&2; exit 1;; esac"#,
             )]);
-            let error = create_tap("tap1", None, 0).await.unwrap_err().to_string();
+            let error = create_tap("tap1", None, 0, None)
+                .await
+                .unwrap_err()
+                .to_string();
             assert!(error.contains("failed to create tap device tap1"));
         }
         {
             let _tools = FakeTools::install(&[("ip", r#"case "$*" in *master*) exit 1;; esac"#)]);
-            let error = create_tap("tap1", Some("br0"), 0)
+            let error = create_tap("tap1", Some("br0"), 0, None)
                 .await
                 .unwrap_err()
                 .to_string();
             assert!(error.contains("failed to attach tap device tap1 to bridge br0"));
         }
         let _tools = FakeTools::install(&[("ip", r#"case "$*" in *" up") exit 1;; esac"#)]);
-        let error = create_tap("tap1", None, 0).await.unwrap_err().to_string();
+        let error = create_tap("tap1", None, 0, None)
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("failed to bring up tap device tap1"));
     }
 

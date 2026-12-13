@@ -16,6 +16,8 @@ const LOGIN_PATH: &str = "v1/auth/cert/login";
 const LOGIN_ROLE: &str = "csfx-master-join";
 const BUNDLE_PATH: &str = "v1/csfx-cluster/data/bundle";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const FETCH_ATTEMPTS: u32 = 4;
+const FETCH_RETRY_DELAY: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Deserialize)]
 pub struct ClusterSecrets {
@@ -130,12 +132,17 @@ pub async fn fetch(plan: &JoinPlan) -> Result<ClusterSecrets> {
         AgentPki::load_key_pem()?
     );
     let identity = Identity::from_pem(identity_pem.as_bytes()).context("Invalid agent identity")?;
-    for address in addresses {
-        match read_bundle(&client(&ca, &identity, address)?).await {
-            Ok(secrets) => return Ok(secrets),
-            Err(error) => {
-                warn!(node = %address, error = %error, "OpenBao refused the cluster bundle")
+    for attempt in 1..=FETCH_ATTEMPTS {
+        for address in &addresses {
+            match read_bundle(&client(&ca, &identity, *address)?).await {
+                Ok(secrets) => return Ok(secrets),
+                Err(error) => {
+                    warn!(node = %address, attempt, error = %error, "OpenBao refused the cluster bundle")
+                }
             }
+        }
+        if attempt < FETCH_ATTEMPTS {
+            tokio::time::sleep(FETCH_RETRY_DELAY).await;
         }
     }
     bail!("no OpenBao node released the cluster bundle")
