@@ -12,6 +12,7 @@ mod disks;
 mod endpoint;
 mod fence;
 mod firecracker;
+mod guest_guard;
 mod heartbeat;
 mod isolation;
 mod join;

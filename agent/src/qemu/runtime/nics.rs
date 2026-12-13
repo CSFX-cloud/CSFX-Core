@@ -1,3 +1,4 @@
+use crate::guest_guard::GuestSource;
 use anyhow::{Context, Result};
 use std::path::Path;
 use tracing::warn;
@@ -92,7 +93,11 @@ async fn create_taps(
 ) -> Result<()> {
     let mut created = Vec::with_capacity(nics.len());
     for nic in nics {
-        if let Err(e) = vm_host::create_tap(&nic.tap_device, bridge, vm_uid).await {
+        let source = GuestSource {
+            mac_address: nic.mac_address.clone(),
+            ip: nic.ip.clone(),
+        };
+        if let Err(e) = vm_host::create_tap(&nic.tap_device, bridge, vm_uid, Some(&source)).await {
             remove_taps(workload_id, &created).await;
             return Err(e);
         }

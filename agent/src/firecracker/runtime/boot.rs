@@ -1,3 +1,5 @@
+use crate::guest_guard::GuestSource;
+use crate::rg_dhcp::mac_address_for_workload;
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::collections::HashMap;
@@ -128,7 +130,17 @@ async fn configure_and_boot_vm(
         stage = "create_tap_device",
         "Creating tap device"
     );
-    vm_host::create_tap(&boot_config.tap_device, bridge_iface, jailer_uid).await?;
+    let source = GuestSource {
+        mac_address: mac_address_for_workload(&spec.workload_id),
+        ip: guest_network.map(|network| network.ip.clone()),
+    };
+    vm_host::create_tap(
+        &boot_config.tap_device,
+        bridge_iface,
+        jailer_uid,
+        Some(&source),
+    )
+    .await?;
 
     let client = FirecrackerApiClient::new(boot_config.api_socket.clone());
 
@@ -206,6 +218,7 @@ async fn configure_and_boot_vm(
             &json!({
                 "iface_id": "eth0",
                 "host_dev_name": boot_config.tap_device,
+                "guest_mac": source.mac_address,
             }),
         )
         .await?;
