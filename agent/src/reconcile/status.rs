@@ -31,8 +31,10 @@ impl Reconciler {
                     "failed".to_string()
                 }
             };
+            let mut reason = None;
             if status == "running" && !is_ready(&probes, &workload_id).await {
                 status = "starting".to_string();
+                reason = Some("Waiting for the service to accept connections".to_string());
             }
             if status != "creating" {
                 self.workloads.clear_phase(&workload_id).await;
@@ -41,6 +43,7 @@ impl Reconciler {
                 workload_id,
                 container_id,
                 status,
+                reason,
             });
         }
 
@@ -88,11 +91,14 @@ impl Reconciler {
     }
 }
 
-fn pending_status((workload_id, phase): (String, Phase)) -> client::ContainerStatus {
+fn pending_status(
+    (workload_id, phase, reason): (String, Phase, Option<String>),
+) -> client::ContainerStatus {
     client::ContainerStatus {
         workload_id,
         container_id: String::new(),
         status: phase.as_str().to_string(),
+        reason,
     }
 }
 

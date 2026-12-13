@@ -27,6 +27,8 @@ pub struct Model {
     pub retire_after: Option<DateTime>,
     #[serde(default)]
     pub rollout_error: Option<String>,
+    #[serde(default)]
+    pub status_reason: Option<String>,
     pub ports: Option<Json>,
     pub volume_mounts: Option<Json>,
     pub status: String,

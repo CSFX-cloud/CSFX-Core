@@ -11,6 +11,7 @@
     import ContainerNetworkTab from "$lib/components/resource-group/container-network-tab.svelte";
     import ContainerSettingsTab from "$lib/components/resource-group/container-settings-tab.svelte";
     import StorageUsageTab from "$lib/components/resource-group/storage-usage-tab.svelte";
+    import WorkloadTimeline from "$lib/components/workload/workload-timeline.svelte";
     import ContainerShellTab from "$lib/components/resource-group/container-shell-tab.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
@@ -21,7 +22,7 @@
     import { storageRows } from "$lib/utils/storage";
     import { knownWorkloadIcon } from "$lib/utils/image-icon";
 
-    type Tab = "logs" | "shell" | "insights" | "network" | "storage" | "settings";
+    type Tab = "logs" | "events" | "shell" | "insights" | "network" | "storage" | "settings";
 
     const POLL_INTERVAL_MS = 5000;
     const rg = useResourceGroupState();
@@ -48,6 +49,7 @@
     const stopped = $derived(container?.desired_state === "stopped" || container?.status === "stopped");
     const tabs = $derived<{ id: Tab; label: string }[]>([
         { id: "logs", label: "Logs" },
+        { id: "events", label: "Events" },
         { id: "shell", label: "Shell" },
         { id: "insights", label: "Performance" },
         { id: "network", label: "Network" },
@@ -108,7 +110,7 @@
     {:else if !container}
         <p class="cx-hint cx-hint--error">Container not found.</p>
     {:else}
-        <WorkloadHero kind="Container" title={name} id={container.id} status={container.status} {meta}>
+        <WorkloadHero kind="Container" title={name} id={container.id} status={container.status} reason={container.status_reason} {meta}>
             {#snippet lead()}
                 <ServiceIcon name="docker-containers" plain brand={knownWorkloadIcon(container.image, container.runtime_class)} />
             {/snippet}
@@ -137,6 +139,8 @@
 
         {#if tab === "logs"}
             <ContainerLogsTab workloadId={container.id} running={!stopped} />
+        {:else if tab === "events"}
+            <WorkloadTimeline workload={container} />
         {:else if tab === "shell"}
             <ContainerShellTab workload={container} onstart={() => runAction(restartWorkload, "Failed to start container")} />
         {:else if tab === "insights"}

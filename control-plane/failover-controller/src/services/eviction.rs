@@ -188,6 +188,7 @@ mod tests {
             replaces_workload_id: None,
             retire_after: None,
             rollout_error: None,
+            status_reason: None,
             ports: None,
             volume_mounts: volumes.then(|| serde_json::json!([{ "volume_id": "v" }])),
             status: "running".to_string(),

@@ -254,6 +254,16 @@ pub async fn list_workloads(
     restrict_listing(&state, claims.user_id, response).await
 }
 
+pub async fn list_workload_events(
+    CanViewWorkloads(_claims): CanViewWorkloads,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Response, ProxyError> {
+    let path = format!("/workloads/{id}/events");
+    scheduler(&state, Method::GET, &path, &headers, Bytes::new()).await
+}
+
 pub async fn delete_workload(
     CanManageWorkloads(_claims): CanManageWorkloads,
     State(state): State<AppState>,
@@ -371,6 +381,7 @@ pub fn workloads_routes() -> Router<AppState> {
         .route("/workloads/{id}", patch(update_workload))
         .route("/workloads/{id}/stop", post(stop_workload))
         .route("/workloads/{id}/restart", post(restart_workload))
+        .route("/workloads/{id}/events", get(list_workload_events))
         .route("/workload-stacks", post(create_stack))
         .route("/workload-stacks/{id}", get(get_stack))
         .route("/workload-stacks/{id}", delete(delete_stack))

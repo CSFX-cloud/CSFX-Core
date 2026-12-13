@@ -8,9 +8,11 @@ use serde::Deserialize;
 use std::collections::HashSet;
 use uuid::Uuid;
 
-use crate::db::workloads::ReportedStatus;
+use crate::db::reported_status::ReportedStatus;
 use crate::models::workload::{Named, VolumeUsage, WorkloadStatus};
 use crate::server::AppState;
+
+const MAX_REASON_CHARS: usize = 1000;
 
 #[derive(Debug, Deserialize)]
 pub struct RescheduleRequest {
@@ -41,6 +43,8 @@ pub struct ContainerStatusUpdate {
     pub workload_id: Uuid,
     pub container_id: String,
     pub status: String,
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -181,9 +185,12 @@ pub async fn update_container_statuses(
             workload_id: update.workload_id,
             container_id: &update.container_id,
             status,
+            reason: bounded(update.reason.as_deref().unwrap_or_default()),
         })
         .collect();
-    match crate::db::workloads::apply_reported_statuses(&state.db, req.agent_id, &reported).await {
+    match crate::db::reported_status::apply_reported_statuses(&state.db, req.agent_id, &reported)
+        .await
+    {
         Ok(changed) => changed.iter().for_each(|(workload_id, status)| {
             crate::log_info!(
                 "internal",
@@ -203,6 +210,13 @@ pub async fn update_container_statuses(
     }
 
     StatusCode::NO_CONTENT
+}
+
+fn bounded(reason: &str) -> &str {
+    reason
+        .char_indices()
+        .nth(MAX_REASON_CHARS)
+        .map_or(reason, |(end, _)| &reason[..end])
 }
 
 fn accepted_status<'a>(

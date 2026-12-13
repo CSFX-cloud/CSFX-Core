@@ -21,6 +21,7 @@ pub(crate) fn notify_assignee(workload: &workloads::Model) {
 }
 
 pub(crate) const REPLACEMENT_EXISTS: &str = "an update of this workload is already in progress";
+const VOLUMES_HELD: &str = "A requested volume is held by another workload or node";
 pub const STACK_BUSY: &str = "a rollout is in progress for this stack";
 pub(crate) const NO_SURGE_TARGET: &str =
     "no agent has room for a replacement next to the running workload";
@@ -122,6 +123,8 @@ impl SchedulerService {
                 "scheduler",
                 &unplaceable_message(&workload, &demand, &agents)
             );
+            self.record_pending_reason(&workload, &demand, &agents)
+                .await;
             return Ok(pending_response(workload.id));
         };
 
@@ -186,6 +189,9 @@ impl SchedulerService {
         let demand = demand_for(workload, preferred.as_ref());
         let Some(agent_id) = placement::pick(&demand, agents, self.strategy) else {
             crate::log_debug!("scheduler", &unplaceable_message(workload, &demand, agents));
+            if expected_agent.is_none() {
+                self.record_pending_reason(workload, &demand, agents).await;
+            }
             return Ok(None);
         };
         if !self
@@ -203,6 +209,30 @@ impl SchedulerService {
             )
         );
         Ok(Some(agent_id))
+    }
+
+    async fn record_pending_reason(
+        &self,
+        workload: &workloads::Model,
+        demand: &Demand<'_>,
+        agents: &[AgentResources],
+    ) {
+        let reason = placement::unplaceable_reason(demand, agents);
+        self.store_pending_reason(workload.id, &reason).await;
+    }
+
+    async fn store_pending_reason(&self, workload_id: Uuid, reason: &str) {
+        if let Err(e) =
+            crate::db::reported_status::set_pending_reason(&self.db, workload_id, reason).await
+        {
+            crate::log_warn!(
+                "scheduler",
+                &format!(
+                    "Failed to store pending reason workload_id={} err={}",
+                    workload_id, e
+                )
+            );
+        }
     }
 
     async fn hosting_agents(
@@ -277,7 +307,9 @@ impl SchedulerService {
             return rolled_back(transaction).await;
         }
         if !claim_volumes(&transaction, workload, agent_id).await? {
-            return rolled_back(transaction).await;
+            rolled_back(transaction).await?;
+            self.store_pending_reason(workload.id, VOLUMES_HELD).await;
+            return Ok(false);
         }
         transaction
             .commit()

@@ -96,6 +96,7 @@ pub const SERVICE_ROLES: &[ServiceRole] = &[
             "resource_groups",
             "site_deployments",
             "system_settings",
+            "workload_events",
         ],
         append: &[],
         execute: &[],

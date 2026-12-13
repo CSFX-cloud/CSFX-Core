@@ -82,11 +82,13 @@ mod m20261117_040000_add_workload_replaces;
 mod m20261118_000000_add_exports;
 mod m20261120_000000_add_workload_vm_config;
 mod m20261128_000000_add_resource_group_access;
+mod m20261129_000000_add_workload_status_reason;
 mod m20261210_000000_replace_ssh_keys_with_certificates;
 mod m20261211_000000_add_workload_master_exclusion;
 mod m20261212_000000_add_privileged_maintenance_functions;
 mod m20261212_010000_add_audit_forward_sequence;
 mod m20261212_020000_add_audit_forward_lock;
+mod m20261213_000000_add_workload_events;
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -168,11 +170,13 @@ impl MigratorTrait for Migrator {
             Box::new(m20261118_000000_add_exports::Migration),
             Box::new(m20261120_000000_add_workload_vm_config::Migration),
             Box::new(m20261128_000000_add_resource_group_access::Migration),
+            Box::new(m20261129_000000_add_workload_status_reason::Migration),
             Box::new(m20261210_000000_replace_ssh_keys_with_certificates::Migration),
             Box::new(m20261211_000000_add_workload_master_exclusion::Migration),
             Box::new(m20261212_000000_add_privileged_maintenance_functions::Migration),
             Box::new(m20261212_010000_add_audit_forward_sequence::Migration),
             Box::new(m20261212_020000_add_audit_forward_lock::Migration),
+            Box::new(m20261213_000000_add_workload_events::Migration),
         ]
     }
 }

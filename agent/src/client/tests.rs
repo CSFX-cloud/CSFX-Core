@@ -388,6 +388,7 @@ async fn heartbeat_carries_identity_metrics_and_certificate() {
         workload_id: "w".to_string(),
         container_id: "c".to_string(),
         status: "running".to_string(),
+        reason: None,
     }];
     let response = client
         .heartbeat(

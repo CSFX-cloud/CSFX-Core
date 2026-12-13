@@ -57,7 +57,7 @@
                 {#if rollout.open}<ChevronUp class="cx-i" aria-hidden="true" />{:else}<ChevronDown class="cx-i" aria-hidden="true" />{/if}
             </button>
         {:else}
-            <StatusIndicator status={w.status} />
+            <StatusIndicator status={w.status} title={w.status_reason ?? undefined} />
         {/if}
         {#if w.rollout_error}
             <span class="cx-badge cx-badge--danger" title={w.rollout_error}>Update failed</span>
@@ -74,7 +74,10 @@
         {/if}
     </td>
     <td><CopyableId id={w.id} short /></td>
-    <td class="cx-soft">{details}</td>
+    <td class="cx-soft">
+        {details}
+        {#if w.status_reason}<span class="cx-hint cx-hint--error rs-reason">{w.status_reason}</span>{/if}
+    </td>
     <td class="cx-soft">{nodeName}</td>
     <OwnerCell name={owner} />
     <td class="cx-num">{formatUtc(w.created_at)}</td>

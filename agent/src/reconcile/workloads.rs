@@ -148,6 +148,13 @@ impl Reconciler {
     ) -> bool {
         if workload.env_unresolved {
             warn!(workload_id = %workload.id, "Secrets could not be resolved, leaving the workload as it is");
+            self.workloads
+                .set_phase_reason(
+                    &workload.id,
+                    Phase::Scheduled,
+                    Some("Secrets could not be resolved".to_string()),
+                )
+                .await;
             return false;
         }
         if let Some(container_id) = self.workloads.handle(&workload.id).await {
@@ -164,7 +171,11 @@ impl Reconciler {
         if !self.volumes_ready(&workload).await {
             info!(workload_id = %workload.id, "Waiting for volumes to be mounted, deferring workload");
             self.workloads
-                .set_phase(&workload.id, Phase::Scheduled)
+                .set_phase_reason(
+                    &workload.id,
+                    Phase::Scheduled,
+                    Some("Waiting for volumes to be mounted".to_string()),
+                )
                 .await;
             return false;
         }
@@ -195,7 +206,13 @@ impl Reconciler {
     async fn launch(&self, runtime: &dyn Runtime, workload: client::AssignedWorkload) -> bool {
         let workload_id = workload.id.clone();
         if self.restart_budget_exhausted(&workload).await {
-            self.workloads.set_phase(&workload_id, Phase::Failed).await;
+            self.workloads
+                .set_phase_reason(
+                    &workload_id,
+                    Phase::Failed,
+                    Some("Restart limit reached".to_string()),
+                )
+                .await;
             return false;
         }
 
@@ -224,7 +241,9 @@ impl Reconciler {
                     .await
                     .unwrap_or_else(|count| count);
                 warn!(workload_id = %workload_id, error = ?e, attempt, "Failed to start workload");
-                self.workloads.set_phase(&workload_id, Phase::Failed).await;
+                self.workloads
+                    .set_phase_reason(&workload_id, Phase::Failed, Some(format!("{e:#}")))
+                    .await;
                 false
             }
         }

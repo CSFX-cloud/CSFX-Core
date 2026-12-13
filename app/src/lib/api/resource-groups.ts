@@ -144,6 +144,7 @@ export interface Workload {
     replaces_workload_id?: string | null;
     retire_after?: string | null;
     rollout_error?: string | null;
+    status_reason?: string | null;
     service_name: string | null;
     restart_policy: string;
     max_restarts: number | null;
@@ -159,6 +160,15 @@ export interface Workload {
     created_at: string;
     updated_at: string | null;
 }
+
+export interface WorkloadEvent {
+    status: string;
+    reason: string | null;
+    created_at: string;
+}
+
+export const listWorkloadEvents = (workloadId: string) =>
+    api<WorkloadEvent[]>('GET', `/workloads/${workloadId}/events`);
 
 export interface VmConfig {
     architecture?: string;

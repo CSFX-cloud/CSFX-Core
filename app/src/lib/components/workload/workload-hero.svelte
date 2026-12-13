@@ -18,18 +18,19 @@
         status: string;
         statusText?: string;
         id?: string;
+        reason?: string | null;
         meta: MetaItem[];
         lead: Snippet;
         actions: Snippet;
         children?: Snippet;
     };
 
-    let { kind, title, status: state, statusText, id, meta: items, lead, actions, children }: Props = $props();
+    let { kind, title, status: state, statusText, id, reason, meta: items, lead, actions, children }: Props = $props();
 </script>
 
 <PageHeader {kind} {title} icon={lead} {actions}>
     {#snippet status()}
-        <StatusIndicator status={state} label={statusText ?? statusLabel(state)} />
+        <StatusIndicator status={state} label={statusText ?? statusLabel(state)} title={reason ?? undefined} />
     {/snippet}
     {#snippet meta()}
         {#if id}<CopyableId {id} />{/if}
@@ -38,5 +39,6 @@
             <span>{item.label} <b>{#if item.href}<a href={item.href}>{item.text}</a>{:else}{item.text}{/if}</b></span>
         {/each}
     {/snippet}
+    {#if reason}<p class="cx-hint cx-hint--error rd-reason">{reason}</p>{/if}
     {@render children?.()}
 </PageHeader>

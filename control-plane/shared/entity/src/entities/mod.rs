@@ -54,6 +54,7 @@ pub mod vault_reveal_approvals;
 pub mod vaults;
 pub mod volume_snapshots;
 pub mod volumes;
+pub mod workload_events;
 pub mod workload_stacks;
 pub mod workloads;
 

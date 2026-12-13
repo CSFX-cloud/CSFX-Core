@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use entity::entities::workloads as workload_rows;
-use scheduler::db::workloads;
+use scheduler::db::{reported_status, workloads};
 use scheduler::models::workload::UpdateWorkloadRequest;
 use scheduler::services::scheduler::SchedulerService;
 use sea_orm::sea_query::Expr;
@@ -29,12 +29,13 @@ async fn running_workload(service: &SchedulerService, db: &DatabaseConnection) -
 
 async fn set_status(db: &DatabaseConnection, id: Uuid, status: &str) {
     let agent_id = fetch(db, id).await.unwrap().assigned_agent_id.unwrap();
-    let reported = [workloads::ReportedStatus {
+    let reported = [reported_status::ReportedStatus {
         workload_id: id,
         container_id: "container",
         status,
+        reason: "",
     }];
-    workloads::apply_reported_statuses(db, agent_id, &reported)
+    reported_status::apply_reported_statuses(db, agent_id, &reported)
         .await
         .unwrap();
 }

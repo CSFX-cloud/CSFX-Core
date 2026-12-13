@@ -29,6 +29,7 @@
     const current = $derived(stack.children.filter((child) => !child.replaces_workload_id && !child.retire_after));
     const updating = $derived(stack.children.some((child) => child.replaces_workload_id));
     const failure = $derived(stack.children.find((child) => child.rollout_error)?.rollout_error ?? null);
+    const reason = $derived(current.find((child) => child.status_reason)?.status_reason ?? null);
     const status = $derived(stackStatus(current));
     const running = $derived(current.filter((child) => child.status === "running").length);
     const actions = $derived<MenuAction[]>([
@@ -50,7 +51,7 @@
         </div>
     </td>
     <td>
-        <StatusIndicator status={status} title="{running}/{current.length} running" />
+        <StatusIndicator status={status} title={reason ?? `${running}/${current.length} running`} />
         {#if updating}<span class="cx-badge cx-badge--warning" title="A new version is starting next to the running one.">Updating</span>{/if}
         {#if failure}<span class="cx-badge cx-badge--danger" title={failure}>Update failed</span>{/if}
     </td>

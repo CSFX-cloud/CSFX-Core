@@ -3,6 +3,7 @@ use sea_orm_migration::sea_orm::{
     ConnectionTrait, Database, DatabaseConnection, DbErr, Statement, TransactionTrait,
 };
 
+const TRIGGER_WRITTEN_TABLE: &str = "workload_events";
 const TABLES_WITHOUT_CODE: &[&str] = &["user_ssh_keys"];
 
 async fn execute(db: &DatabaseConnection, sql: &str) -> Result<(), DbErr> {
@@ -116,7 +117,7 @@ async fn no_service_role_can_change_audit_records() {
 async fn every_table_has_a_writing_service() {
     let db = granted_database().await;
     for table in public_tables(&db).await {
-        if TABLES_WITHOUT_CODE.contains(&table.as_str()) {
+        if TABLES_WITHOUT_CODE.contains(&table.as_str()) || table == TRIGGER_WRITTEN_TABLE {
             continue;
         }
         let mut writable = false;
