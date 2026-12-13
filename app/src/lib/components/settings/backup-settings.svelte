@@ -1,6 +1,12 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { Plus } from "@lucide/svelte";
+    import { Archive, HardDrive, ListTree, PlugZap, Plus, RotateCcw, Trash2 } from "@lucide/svelte";
+    import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
+    import type { MenuAction } from "$lib/components/resource-group/menu-action";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import SettingsSection from "$lib/components/settings/settings-section.svelte";
+    import { statusLabel } from "$lib/utils/tone";
     import {
         deleteExportTarget,
         listExports,
@@ -10,7 +16,7 @@
         type ExportTarget,
     } from "$lib/api/exports";
     import { formatBytes, pluralize } from "$lib/utils/format";
-    import { RESTORABLE_SCOPES, scopeLabel, statusBadge } from "$lib/utils/exports";
+    import { exportTone, RESTORABLE_SCOPES, scopeLabel } from "$lib/utils/exports";
     import ExportDialog from "$lib/components/settings/export-dialog.svelte";
     import ExportTargetDialog from "$lib/components/settings/export-target-dialog.svelte";
     import RestoreDialog from "$lib/components/settings/restore-dialog.svelte";
@@ -33,6 +39,21 @@
     let restoreDialog = $state<RestoreDialog | null>(null);
 
     const hasRunning = $derived(exports.some((record) => record.status === "running"));
+
+    function targetActions(name: string): MenuAction[] {
+        return [
+            { label: "Test connection", icon: PlugZap, onselect: () => test(name), disabled: testing === name },
+            { label: "Remove", icon: Trash2, danger: true, onselect: () => (pendingDelete = name) },
+        ];
+    }
+
+    function exportActions(record: ExportRecord): MenuAction[] {
+        const restorable = record.status === "completed" && RESTORABLE_SCOPES.includes(record.scope_kind);
+        return [
+            ...(record.manifest ? [{ label: expanded === record.id ? "Hide details" : "Show details", icon: ListTree, onselect: () => (expanded = expanded === record.id ? null : record.id) }] : []),
+            ...(restorable ? [{ label: "Restore", icon: RotateCcw, onselect: () => restoreDialog?.open(record) }] : []),
+        ];
+    }
 
     function message(e: unknown, fallback: string): string {
         return e instanceof Error ? e.message : fallback;
@@ -122,7 +143,7 @@
 <ExportDialog bind:this={exportDialog} {targets} onCreated={reloadExports} />
 <RestoreDialog bind:this={restoreDialog} {targets} />
 
-<SettingsPage title="Backups" description="Export the platform configuration and tenant data to a local path or S3 compatible storage, and restore from it.">
+<SettingsPage title="Backups" description="Export the platform configuration and tenant data to a local path or S3 compatible storage, and restore from it." {error}>
     {#snippet actions()}
         <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => targetDialog?.open()}>
             <Plus class="cx-i" aria-hidden="true" />
@@ -134,95 +155,97 @@
         </button>
     {/snippet}
 
-    {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-    {#if notice}<p class="cx-hint" style="color: var(--success)">{notice}</p>{/if}
+    {#if notice}<StatusIndicator tone="success" label={notice} />{/if}
 
     {#if loading}
-        <div class="db-skeleton db-skeleton--row" style="height: 96px" aria-hidden="true"></div>
+        <div class="db-skeleton-list" aria-hidden="true">
+            {#each { length: 3 } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
+        </div>
     {:else}
-        <section class="cx-panel st-panel" aria-labelledby="bk-targets">
-            <div>
-                <h3 id="bk-targets">Targets</h3>
-                <p>Exports are written by the API gateway to a target. Encrypted targets protect exports before they leave the gateway.</p>
-            </div>
+        <SettingsSection id="bk-targets" title="Targets" description="Exports are written by the API gateway to a target. Encrypted targets protect exports before they leave the gateway." flush>
             {#if targets.length === 0}
-                <p class="st-note">No target yet. Add a local path or an S3 compatible bucket to start exporting.</p>
+                <EmptyState icon={HardDrive} title="No target yet" description="Add a local path or an S3 compatible bucket to start exporting.">
+                    <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => targetDialog?.open()}><Plus class="cx-i" aria-hidden="true" />Add target</button>
+                </EmptyState>
             {:else}
-                <div>
-                    {#each targets as target (target.name)}
-                        <div class="st-role">
-                            <div style="min-width: 0">
-                                <h3>
-                                    {target.name}
-                                    <span class="cx-badge">{target.kind === "s3" ? "S3" : "Path"}</span>
-                                    {#if target.default}<span class="cx-badge cx-badge--info">Default</span>{/if}
-                                    {#if target.encrypted}<span class="cx-badge cx-badge--success">Encrypted</span>{/if}
-                                </h3>
-                                <p class="cx-mono" style="overflow-wrap: anywhere; font-size: 12px">{target.location}</p>
-                            </div>
-                            <div class="db-actions" style="flex-shrink: 0">
-                                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={testing === target.name} aria-busy={testing === target.name} onclick={() => test(target.name)}>
-                                    {testing === target.name ? "Testing" : "Test"}
-                                </button>
-                                {#if pendingDelete === target.name}
-                                    <button class="cx-btn cx-btn--primary cx-btn--sm nd-danger" type="button" onclick={() => removeTarget(target.name)}>Confirm</button>
-                                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (pendingDelete = null)}>Cancel</button>
-                                {:else}
-                                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (pendingDelete = target.name)}>Remove</button>
-                                {/if}
-                            </div>
-                        </div>
-                    {/each}
+                <div class="cx-table-frame">
+                    <table class="cx-table cx-data-table">
+                        <thead><tr><th>Target</th><th>Type</th><th>Encryption</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
+                        <tbody>
+                            {#each targets as target (target.name)}
+                                <tr>
+                                    <td>
+                                        <span class="rs-text">
+                                            <b>{target.name}{#if target.default}<span class="cx-soft"> &middot; default</span>{/if}</b>
+                                            <span style="overflow-wrap: anywhere">{target.location}</span>
+                                        </span>
+                                    </td>
+                                    <td class="cx-soft">{target.kind === "s3" ? "S3" : "Path"}</td>
+                                    <td><StatusIndicator tone={target.encrypted ? "success" : ""} label={target.encrypted ? "Encrypted" : "Plain"} /></td>
+                                    <td>
+                                        <div class="db-actions st-row-actions">
+                                            {#if pendingDelete === target.name}
+                                                <button class="cx-btn cx-btn--primary cx-btn--sm nd-danger" type="button" onclick={() => removeTarget(target.name)}>Remove target</button>
+                                                <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (pendingDelete = null)}>Cancel</button>
+                                            {:else}
+                                                {#if testing === target.name}<StatusIndicator status="pending" label="Testing" />{/if}
+                                                <ActionMenu label="Actions for {target.name}" actions={targetActions(target.name)} />
+                                            {/if}
+                                        </div>
+                                    </td>
+                                </tr>
+                            {/each}
+                        </tbody>
+                    </table>
                 </div>
             {/if}
-        </section>
+        </SettingsSection>
 
-        <section class="cx-panel st-panel" aria-labelledby="bk-exports">
-            <div>
-                <h3 id="bk-exports">Exports</h3>
-                <p>Removing a target does not delete exports that were already written to it.</p>
-            </div>
+        <SettingsSection id="bk-exports" title="Exports" description="Removing a target does not delete exports that were already written to it." flush>
             {#if exports.length === 0}
-                <p class="st-note">No exports yet.</p>
+                <EmptyState icon={Archive} title="No exports yet" description="Start an export to back up the configuration or tenant data." />
             {:else}
-                <div>
-                    {#each exports as record (record.id)}
-                        <div class="st-role" style="align-items: flex-start">
-                            <div style="min-width: 0; flex: 1">
-                                <h3>
-                                    {scopeLabel(record.scope_kind)}
-                                    <span class="cx-badge {statusBadge(record.status)}">{record.status}</span>
-                                    {#if record.manifest?.encryption}<span class="cx-badge cx-badge--success">Encrypted</span>{/if}
-                                </h3>
-                                <p>
-                                    {formatDate(record.created_at)}
-                                    {#if record.manifest}&middot; {pluralize(record.manifest.artifacts.length, "artifact")} &middot; {formatBytes(totalBytes(record))}{/if}
-                                </p>
-                                <p class="cx-mono" style="overflow-wrap: anywhere; font-size: 12px">{record.id}</p>
-                                {#if record.error}<p class="cx-hint cx-hint--error">{record.error}</p>{/if}
+                <div class="cx-table-frame">
+                    <table class="cx-table cx-data-table">
+                        <thead><tr><th>Export</th><th>Status</th><th>Created</th><th>Size</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
+                        <tbody>
+                            {#each exports as record (record.id)}
+                                <tr>
+                                    <td>
+                                        <span class="rs-text">
+                                            <b>{scopeLabel(record.scope_kind)}{#if record.manifest?.encryption}<span class="cx-soft"> &middot; encrypted</span>{/if}</b>
+                                            <span class="cx-num">{record.id.slice(0, 8)}</span>
+                                        </span>
+                                    </td>
+                                    <td><StatusIndicator tone={exportTone(record.status)} label={statusLabel(record.status)} title={record.error ?? undefined} /></td>
+                                    <td class="cx-num">{formatDate(record.created_at)}</td>
+                                    <td class="cx-soft">{record.manifest ? `${formatBytes(totalBytes(record))} · ${pluralize(record.manifest.artifacts.length, "artifact")}` : "—"}</td>
+                                    <td>
+                                        <div class="db-actions st-row-actions">
+                                            {#if exportActions(record).length}<ActionMenu label="Actions for export {record.id.slice(0, 8)}" actions={exportActions(record)} />{/if}
+                                        </div>
+                                    </td>
+                                </tr>
+                                {#if record.error}
+                                    <tr><td colspan="5"><p class="cx-hint cx-hint--error">{record.error}</p></td></tr>
+                                {/if}
                                 {#if expanded === record.id && record.manifest}
-                                    <div class="st-note" style="display: grid; gap: 4px; margin-top: 8px">
-                                        <span>CSFX {record.manifest.csfx_version} &middot; {record.manifest.consistency} consistency</span>
-                                        {#each record.manifest.artifacts as artifact (artifact.name)}
-                                            <span class="cx-mono" style="overflow-wrap: anywhere">{artifact.name} &middot; {formatBytes(artifact.bytes)}</span>
-                                        {/each}
-                                    </div>
+                                    <tr>
+                                        <td colspan="5">
+                                            <div class="st-note" style="display: grid; gap: 4px">
+                                                <span>CSFX {record.manifest.csfx_version} &middot; {record.manifest.consistency} consistency</span>
+                                                {#each record.manifest.artifacts as artifact (artifact.name)}
+                                                    <span class="cx-mono" style="overflow-wrap: anywhere">{artifact.name} &middot; {formatBytes(artifact.bytes)}</span>
+                                                {/each}
+                                            </div>
+                                        </td>
+                                    </tr>
                                 {/if}
-                            </div>
-                            <div class="db-actions" style="flex-shrink: 0">
-                                {#if record.manifest}
-                                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (expanded = expanded === record.id ? null : record.id)}>
-                                        {expanded === record.id ? "Hide" : "Details"}
-                                    </button>
-                                {/if}
-                                {#if record.status === "completed" && RESTORABLE_SCOPES.includes(record.scope_kind)}
-                                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => restoreDialog?.open(record)}>Restore</button>
-                                {/if}
-                            </div>
-                        </div>
-                    {/each}
+                            {/each}
+                        </tbody>
+                    </table>
                 </div>
             {/if}
-        </section>
+        </SettingsSection>
     {/if}
 </SettingsPage>

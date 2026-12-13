@@ -48,3 +48,11 @@ export const updateUserRole = (userId: string, roleId: string) =>
 
 export const deleteUser = (userId: string) =>
     api<void>('DELETE', `/organization/users/${userId}`);
+
+export interface Organization {
+    id: string;
+    name: string;
+}
+
+export const getOrganization = () =>
+    api<Organization>('GET', '/organization');

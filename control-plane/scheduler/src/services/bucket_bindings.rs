@@ -29,7 +29,7 @@ pub async fn resolve_env_vars(
 
         let bucket = match client
             .get(format!("{}/buckets/{}", base, bucket_id))
-            .signed()
+            .signed("object-storage")
             .send()
             .await
         {
@@ -68,7 +68,7 @@ pub async fn resolve_env_vars(
 
         let key = match client
             .post(format!("{}/buckets/{}/keys", base, bucket_id))
-            .signed()
+            .signed("object-storage")
             .json(&key_body)
             .send()
             .await

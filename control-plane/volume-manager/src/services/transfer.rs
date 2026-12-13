@@ -7,7 +7,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::volume::{ServiceError, VolumeService, IMAGE_FEATURES};
+use super::volume::{place_in_namespace, ServiceError, VolumeService, IMAGE_FEATURES};
 use crate::{
     ceph::{core::CephProcess, ops::CephManager},
     db::volumes as db,
@@ -156,7 +156,7 @@ impl VolumeService {
 
     pub async fn import_volume<S, E>(
         &self,
-        request: CreateVolumeRequest,
+        mut request: CreateVolumeRequest,
         source: S,
     ) -> Result<VolumeResponse, ServiceError>
     where
@@ -164,6 +164,11 @@ impl VolumeService {
         E: Display,
     {
         let ceph = self.ceph_manager()?;
+        place_in_namespace(&mut request)?;
+        ceph.rbd_manager
+            .ensure_namespace(request.pool.as_deref().unwrap_or(db::DEFAULT_POOL))
+            .await
+            .map_err(|e| format!("{e:#}"))?;
         let model = db::create(&self.db, &request)
             .await
             .map_err(|e| e.to_string())?;

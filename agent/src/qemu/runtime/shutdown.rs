@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 use tracing::{info, warn};
 
-use super::{is_unit_active, query_vm_status, unit_name, QmpClient};
+use super::{is_vm_active, query_vm_status, QmpClient};
 
 const POWERDOWN_TIMEOUT: Duration = Duration::from_secs(60);
 const POWERDOWN_POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -15,9 +15,8 @@ pub(super) async fn power_down_guest(workload_id: &str, qmp_socket_path: &Path) 
         warn!(workload_id = %workload_id, error = %e, "Failed to request guest powerdown");
         return;
     }
-    let unit = unit_name(workload_id);
     let halted = tokio::time::timeout(POWERDOWN_TIMEOUT, async {
-        while is_unit_active(&unit).await {
+        while is_vm_active(workload_id).await {
             tokio::time::sleep(POWERDOWN_POLL_INTERVAL).await;
         }
     })

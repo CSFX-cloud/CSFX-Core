@@ -16,15 +16,19 @@ use crate::{
     auth::jwt::Claims,
     auth_service::AuthService,
     openbao::{OpenBao, OpenBaoError},
+    service_client::Service,
     vault_store::{self, VaultScope},
     AppState,
 };
+use reqwest::Method;
+use shared::vault_principal::VaultPrincipal;
 
 const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(45);
 const DELETION_RETRY_INTERVAL: Duration = Duration::from_secs(15);
 const PURGE_INTERVAL: Duration = Duration::from_secs(3600);
 const DELETING_STATUS: &str = "deleting";
 const AUDIT_PAGE_SIZE: u64 = 200;
+const PRINCIPALS_PATH: &str = "/internal/vault-principals";
 
 #[derive(Debug, Error)]
 pub enum VaultError {
@@ -40,6 +44,8 @@ pub enum VaultError {
     Forbidden(&'static str),
     #[error("vault cleanup timed out")]
     TimedOut,
+    #[error("vault principal provisioning failed: {0}")]
+    Provisioning(String),
     #[error("secret store error: {0}")]
     Store(#[from] OpenBaoError),
     #[error("database error: {0}")]
@@ -143,7 +149,48 @@ pub async fn sync_principal(
     principal: &str,
 ) -> Result<(), VaultError> {
     let scopes = read_scopes(&state.db_conn, vault.id, principal).await?;
-    vault_store::sync_principal(openbao(state)?, scope_of(vault), principal, &scopes).await?;
+    provision(
+        state,
+        Method::PUT,
+        &vault_principal(vault, principal, scopes),
+    )
+    .await
+}
+
+fn vault_principal(vault: &vaults::Model, principal: &str, scopes: Vec<String>) -> VaultPrincipal {
+    VaultPrincipal {
+        resource_group_id: vault.resource_group_id,
+        vault_id: vault.id,
+        principal: principal.to_string(),
+        scopes,
+    }
+}
+
+async fn provision(
+    state: &AppState,
+    method: Method,
+    principal: &VaultPrincipal,
+) -> Result<(), VaultError> {
+    let body = serde_json::to_value(principal)
+        .map_err(|error| VaultError::Provisioning(error.to_string()))?;
+    let (status, _) = state
+        .service_client
+        .call_json(Service::Registry, method, PRINCIPALS_PATH, Some(body))
+        .await
+        .map_err(|error| VaultError::Provisioning(error.to_string()))?;
+    if !status.is_success() {
+        return Err(VaultError::Provisioning(format!(
+            "registry answered {status}"
+        )));
+    }
+    Ok(())
+}
+
+async fn remove_principals(state: &AppState, vault: &vaults::Model) -> Result<(), VaultError> {
+    for principal in vault_principals(&state.db_conn, vault.id).await? {
+        let principal = vault_principal(vault, &principal, Vec::new());
+        provision(state, Method::DELETE, &principal).await?;
+    }
     Ok(())
 }
 
@@ -249,8 +296,8 @@ pub async fn authorize_reveal(
 }
 
 pub async fn destroy_vault(state: &AppState, vault: &vaults::Model) -> Result<(), VaultError> {
-    let principals = vault_principals(&state.db_conn, vault.id).await?;
-    vault_store::teardown(openbao(state)?, scope_of(vault), &principals).await?;
+    vault_store::destroy_secrets(openbao(state)?, scope_of(vault)).await?;
+    remove_principals(state, vault).await?;
     Vaults::delete_by_id(vault.id).exec(&state.db_conn).await?;
     Ok(())
 }
@@ -265,8 +312,8 @@ async fn teardown_vaults(state: &AppState, resource_group_id: Uuid) -> Result<()
     }
     let bao = openbao(state)?;
     for vault in &group_vaults {
-        let principals = vault_principals(&state.db_conn, vault.id).await?;
-        vault_store::teardown(bao, scope_of(vault), &principals).await?;
+        vault_store::destroy_secrets(bao, scope_of(vault)).await?;
+        remove_principals(state, vault).await?;
         tracing::info!(vault_id = %vault.id, resource_group_id = %resource_group_id, "vault secrets destroyed");
     }
     Ok(())

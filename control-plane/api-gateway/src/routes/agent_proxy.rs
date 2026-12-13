@@ -137,8 +137,11 @@ pub(crate) async fn fetch_proxy_ticket(
     let signature = body["signature"]
         .as_str()
         .ok_or_else(|| bad_gateway("malformed proxy ticket signature"))?;
+    let chain = body["chain"]
+        .as_str()
+        .ok_or_else(|| bad_gateway("malformed proxy ticket chain"))?;
 
-    Ok(format!("{}.{}", payload, signature))
+    Ok(format!("{payload}.{signature}.{chain}"))
 }
 
 async fn agent_call(

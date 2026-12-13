@@ -29,10 +29,41 @@ pub fn gateway_internal_url() -> String {
         .unwrap_or_else(|_| DEFAULT_GATEWAY_INTERNAL_URL.to_string())
 }
 
+const CALLER_KEY_PREFIX: &str = "CSFX_INTERNAL_KEY_FROM_";
+const RECEIVER_KEY_PREFIX: &str = "CSFX_INTERNAL_KEY_TO_";
+
 pub fn ensure_configured() -> Result<(), &'static str> {
+    let has_pair_key =
+        has_variable_prefix(CALLER_KEY_PREFIX) || has_variable_prefix(RECEIVER_KEY_PREFIX);
+    if has_pair_key || configured_token().is_some() {
+        return Ok(());
+    }
+    Err("no internal service key is configured")
+}
+
+fn has_variable_prefix(prefix: &str) -> bool {
+    std::env::vars_os().any(|(name, _)| name.to_string_lossy().starts_with(prefix))
+}
+
+fn pair_variable(prefix: &str, service: &str) -> String {
+    format!("{prefix}{}", service.to_ascii_uppercase().replace('-', "_"))
+}
+
+fn configured(variable: &str) -> Option<String> {
+    std::env::var(variable)
+        .ok()
+        .filter(|secret| !secret.is_empty())
+}
+
+fn signing_secret(receiver: &str) -> Option<String> {
+    configured(&pair_variable(RECEIVER_KEY_PREFIX, receiver)).or_else(configured_token)
+}
+
+fn verifying_secret(caller: &str) -> Option<String> {
+    if has_variable_prefix(CALLER_KEY_PREFIX) {
+        return configured(&pair_variable(CALLER_KEY_PREFIX, caller));
+    }
     configured_token()
-        .map(|_| ())
-        .ok_or("CSFX_INTERNAL_TOKEN is not set")
 }
 
 pub fn configured_token() -> Option<String> {
@@ -98,8 +129,8 @@ fn verified_caller(token: &str, secret: &str, now: u64) -> Option<String> {
 }
 
 pub fn authorized_caller(headers: &HeaderMap) -> Option<String> {
-    let secret = configured_token()?;
     let token = headers.get(INTERNAL_TOKEN_HEADER)?.to_str().ok()?;
+    let secret = verifying_secret(token.split('.').nth(1)?)?;
     verified_caller(token, &secret, unix_now())
 }
 
@@ -107,13 +138,14 @@ pub fn is_authorized(headers: &HeaderMap) -> bool {
     authorized_caller(headers).is_some()
 }
 
-pub fn signed_token() -> Option<String> {
-    configured_token().map(|secret| sign(&secret, caller_name(), unix_now()))
+pub fn signed_token(receiver: &str) -> Option<String> {
+    signing_secret(receiver).map(|secret| sign(&secret, caller_name(), unix_now()))
 }
 
-pub fn token_headers() -> HeaderMap {
+pub fn token_headers(receiver: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
-    if let Some(mut value) = signed_token().and_then(|token| HeaderValue::from_str(&token).ok()) {
+    let token = signed_token(receiver).and_then(|token| HeaderValue::from_str(&token).ok());
+    if let Some(mut value) = token {
         value.set_sensitive(true);
         headers.insert(INTERNAL_TOKEN_HEADER, value);
     }
@@ -121,12 +153,12 @@ pub fn token_headers() -> HeaderMap {
 }
 
 pub trait SignedRequest {
-    fn signed(self) -> Self;
+    fn signed(self, receiver: &str) -> Self;
 }
 
 impl SignedRequest for RequestBuilder {
-    fn signed(self) -> Self {
-        self.headers(token_headers())
+    fn signed(self, receiver: &str) -> Self {
+        self.headers(token_headers(receiver))
     }
 }
 
@@ -164,6 +196,14 @@ mod tests {
         assert!(verified_caller(&format!("{token}.extra"), "secret", 1000).is_none());
     }
 
+    #[test]
+    fn pair_keys_name_the_other_side() {
+        assert_eq!(
+            pair_variable(RECEIVER_KEY_PREFIX, "volume-manager"),
+            "CSFX_INTERNAL_KEY_TO_VOLUME_MANAGER"
+        );
+    }
+
     #[tokio::test]
     async fn middleware_guards_everything_except_health() {
         use axum::{body::Body, middleware::from_fn, routing::get, Router};
@@ -174,7 +214,7 @@ mod tests {
             .route("/health", get(|| async { "ok" }))
             .route("/data", get(|| async { "data" }))
             .layer(from_fn(require_service_token));
-        let valid = signed_token().unwrap();
+        let valid = signed_token("registry").unwrap();
         let call = |path: &str, token: Option<&str>| {
             let mut request = axum::http::Request::builder().uri(path);
             if let Some(token) = token {

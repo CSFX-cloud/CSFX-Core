@@ -32,6 +32,7 @@ async fn agent_admin_routes_require_permissions() {
         (Method::POST, format!("/api/agents/{id}/uncordon")),
         (Method::POST, format!("/api/agents/{id}/drain")),
         (Method::PUT, format!("/api/agents/{id}/overcommit")),
+        (Method::PUT, format!("/api/agents/{id}/name")),
     ];
     for (method, uri) in cases {
         let body = (method != Method::GET).then(|| json!({}));
@@ -197,6 +198,48 @@ async fn drain_fences_attached_volumes_before_rescheduling() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
+async fn agents_are_renamed_with_validated_unique_names() {
+    let harness = harness().await;
+    let agent = worker(&harness).await;
+    let other = worker(&harness).await;
+    let uri = format!("/api/agents/{}/name", agent.id);
+    for invalid in ["", "  ", "-edge", "has space", "under_score"] {
+        let (status, _) = harness
+            .admin(Method::PUT, &uri, Some(json!({"name": invalid})))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid:?}");
+    }
+
+    let (status, _) = harness
+        .admin(Method::PUT, &uri, Some(json!({"name": " edge-1 "})))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let stored = agents::Entity::find_by_id(agent.id)
+        .one(&harness.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.name, "edge-1");
+
+    let other_uri = format!("/api/agents/{}/name", other.id);
+    let (status, _) = harness
+        .admin(Method::PUT, &other_uri, Some(json!({"name": "edge-1"})))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = harness
+        .admin(Method::PUT, &uri, Some(json!({"name": "edge-1"})))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let missing = format!("/api/agents/{}/name", Uuid::new_v4());
+    let (status, _) = harness
+        .admin(Method::PUT, &missing, Some(json!({"name": "edge-2"})))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
 async fn overcommit_ratios_are_validated_and_stored() {
     let harness = harness().await;
     let agent = worker(&harness).await;
@@ -246,6 +289,7 @@ async fn self_routes_require_an_agent_key() {
             format!("/api/agents/self/workloads/{id}/restart-ack"),
         ),
         (Method::POST, "/api/agents/self/logs".to_string()),
+        (Method::POST, "/api/agents/self/ceph-key".to_string()),
     ] {
         let (status, _) = harness
             .send(method.clone(), &uri, None, Some(json!({})))
@@ -313,6 +357,26 @@ async fn self_volumes_list_attached_volumes() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(rows.as_array().unwrap().len(), 1);
     assert_eq!(rows[0]["id"], volume.id.to_string());
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn ceph_keys_are_only_requested_for_nodes_with_volumes() {
+    let harness = harness().await;
+    let agent = worker(&harness).await;
+    let key = insert_api_key(&harness.db, agent.id).await;
+    let uri = "/api/agents/self/ceph-key";
+
+    let (status, _) = keyed(&harness, Method::POST, uri, &key, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(recorded_requests(&agent.id.to_string()).is_empty());
+
+    insert_volume(&harness.db, Some(agent.id), None).await;
+    keyed(&harness, Method::POST, uri, &key, None).await;
+    assert_eq!(
+        recorded_requests(&agent.id.to_string()),
+        vec![format!("POST /internal/agents/{}/ceph-key", agent.id)]
+    );
 }
 
 #[tokio::test]
@@ -390,7 +454,7 @@ async fn agent_logs_are_validated_normalized_and_stored() {
 async fn notify_assignment_requires_the_service_token() {
     unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     let harness = harness().await;
-    let valid = shared::internal_auth::signed_token().unwrap();
+    let valid = shared::internal_auth::signed_token("api-gateway").unwrap();
     let uri = format!("/internal/agents/{}/notify-assignment", Uuid::new_v4());
     for (token, expected) in [
         (None, StatusCode::FORBIDDEN),
@@ -437,7 +501,7 @@ async fn connected_agent_streams_receive_assignment_signals() {
     let notify = format!("/internal/agents/{}/notify-assignment", agent.id);
     unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     for _ in 0..50 {
-        let valid = shared::internal_auth::signed_token().unwrap();
+        let valid = shared::internal_auth::signed_token("api-gateway").unwrap();
         harness
             .send_internal(Method::POST, &notify, Some(&valid))
             .await;

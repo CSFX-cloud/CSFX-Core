@@ -16,6 +16,9 @@
     let { user, roles, isSelf, busy, onClose, onRoleChange, onDelete }: Props = $props();
 
     let confirmingDelete = $state(false);
+    let roleId = $state("");
+
+    const changed = $derived(user !== null && roleId !== user.role_id);
 
     const rows = $derived(
         user
@@ -32,11 +35,25 @@
     );
 
     $effect(() => {
-        if (user) confirmingDelete = false;
+        if (!user) return;
+        confirmingDelete = false;
+        roleId = user.role_id;
     });
 </script>
 
 <SideDrawer open={user !== null} title={user?.username ?? ""} subtitle={user?.email ?? user?.gravatar_email ?? "No email"} onclose={onClose}>
+    {#snippet footer()}
+        {#if !isSelf}
+            {#if confirmingDelete}
+                <button class="cx-btn cx-btn--primary cx-btn--sm nd-danger" type="button" disabled={busy} onclick={onDelete}>Delete user</button>
+                <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" style="margin-right: auto" onclick={() => (confirmingDelete = false)}>Keep</button>
+            {:else}
+                <button class="cx-btn cx-btn--ghost cx-btn--sm nd-danger" type="button" style="margin-right: auto" onclick={() => (confirmingDelete = true)}>Delete</button>
+            {/if}
+        {/if}
+        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={onClose}>Cancel</button>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" form="user-form" disabled={busy || !changed} aria-busy={busy}>Save changes</button>
+    {/snippet}
     {#snippet header()}
         {#if user}<UserAvatar name={user.username} gravatarEmail={user.gravatar_email} />{/if}
     {/snippet}
@@ -47,25 +64,23 @@
             {/each}
         </dl>
 
-        <div class="cx-field">
-            <label class="cx-label" for="drawer-role">Role</label>
-            <select class="cx-input" id="drawer-role" value={user.role_id} disabled={busy || isSelf} onchange={(event) => onRoleChange(event.currentTarget.value)}>
-                {#each roles as role (role.id)}
-                    <option value={role.id}>{role.name}</option>
-                {/each}
-            </select>
-            {#if isSelf}<p class="cx-hint">You cannot change your own role.</p>{/if}
-        </div>
-
-        {#if !isSelf}
-            <div class="db-actions">
-                {#if confirmingDelete}
-                    <button class="cx-btn cx-btn--primary cx-btn--sm nd-danger" type="button" disabled={busy} onclick={onDelete}>Confirm delete</button>
-                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (confirmingDelete = false)}>Cancel</button>
-                {:else}
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm nd-danger" type="button" onclick={() => (confirmingDelete = true)}>Delete user</button>
-                {/if}
+        <form
+            id="user-form"
+            class="md__fields"
+            onsubmit={(event) => {
+                event.preventDefault();
+                if (changed) onRoleChange(roleId);
+            }}
+        >
+            <div class="cx-field">
+                <label class="cx-label" for="drawer-role">Role</label>
+                <select class="cx-input" id="drawer-role" bind:value={roleId} disabled={busy || isSelf}>
+                    {#each roles as role (role.id)}
+                        <option value={role.id}>{role.name}</option>
+                    {/each}
+                </select>
+                {#if isSelf}<p class="cx-hint">You cannot change your own role.</p>{/if}
             </div>
-        {/if}
+        </form>
     {/if}
 </SideDrawer>

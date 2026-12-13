@@ -1,15 +1,15 @@
-use chrono::{Datelike, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use entity::entities::system_settings;
-use rcgen::{
-    BasicConstraints, CertificateParams, DistinguishedName, DnType, GeneralSubtree, IsCa, Issuer,
-    KeyPair, KeyUsagePurpose, NameConstraints, SanType,
-};
 use sea_orm::{sea_query::OnConflict, ActiveValue, DatabaseConnection, EntityTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use shared::openbao::OpenBao;
 use uuid::Uuid;
 
-const VALIDITY_DAYS: i64 = 90;
+use crate::{dns_sync, hostname_policy};
+
+const ISSUE_PATH: &str = "csfx-pki-zones/issue/zone";
+const VALIDITY: &str = "2160h";
 const RENEW_BEFORE_DAYS: i64 = 30;
 const PEM_CERTIFICATE_MARKER: &str = "-----BEGIN CERTIFICATE-----";
 
@@ -30,6 +30,14 @@ pub struct NameScope<'a> {
     pub excluded: &'a str,
 }
 
+impl NameScope<'_> {
+    pub fn permits(&self, hostname: &str) -> bool {
+        let name = hostname.strip_prefix("*.").unwrap_or(hostname);
+        let inside = name == self.zone || dns_sync::in_zone(name, self.zone);
+        inside && !hostname_policy::is_platform_name(name, self.excluded)
+    }
+}
+
 pub fn needs_issue(stored: Option<&IssuedCertificate>, sans: &[String], today: NaiveDate) -> bool {
     match stored {
         Some(cert) => {
@@ -45,65 +53,37 @@ fn is_chained(cert: &IssuedCertificate) -> bool {
     cert.cert_pem.matches(PEM_CERTIFICATE_MARKER).count() > 1
 }
 
-fn ymd(date: NaiveDate) -> (i32, u8, u8) {
-    (date.year(), date.month() as u8, date.day() as u8)
+pub fn issue_request(sans: &[String], scope: &NameScope) -> anyhow::Result<Value> {
+    if let Some(outside) = sans.iter().find(|san| !scope.permits(san)) {
+        anyhow::bail!("{outside} is outside the zone certificate scope");
+    }
+    let (common_name, alt_names) = sans
+        .split_first()
+        .ok_or_else(|| anyhow::anyhow!("a zone certificate needs at least one name"))?;
+    Ok(json!({
+        "common_name": common_name,
+        "alt_names": alt_names.join(","),
+        "ttl": VALIDITY,
+    }))
 }
 
-fn validity(today: NaiveDate, params: &mut CertificateParams) -> NaiveDate {
-    let expires_on = today + Duration::days(VALIDITY_DAYS);
-    let (year, month, day) = ymd(today - Duration::days(1));
-    params.not_before = rcgen::date_time_ymd(year, month, day);
-    let (year, month, day) = ymd(expires_on);
-    params.not_after = rcgen::date_time_ymd(year, month, day);
-    expires_on
-}
-
-fn intermediate_params(scope: &NameScope, today: NaiveDate) -> CertificateParams {
-    let mut params = CertificateParams::default();
-    params.distinguished_name = DistinguishedName::new();
-    params
-        .distinguished_name
-        .push(DnType::CommonName, "csfx-gateway-intermediate");
-    params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
-    params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    params.name_constraints = Some(NameConstraints {
-        permitted_subtrees: vec![GeneralSubtree::DnsName(scope.zone.to_string())],
-        excluded_subtrees: vec![GeneralSubtree::DnsName(scope.excluded.to_string())],
-    });
-    validity(today, &mut params);
-    params
-}
-
-pub fn issue(
+pub async fn issue(
+    openbao: &OpenBao,
     sans: &[String],
-    scope: &NameScope,
-    ca_cert_pem: &str,
-    ca_key_pem: &str,
-    today: NaiveDate,
+    scope: &NameScope<'_>,
 ) -> anyhow::Result<IssuedCertificate> {
-    let root = Issuer::from_ca_cert_pem(ca_cert_pem, KeyPair::from_pem(ca_key_pem)?)?;
-    let intermediate_key = KeyPair::generate()?;
-    let intermediate_params = intermediate_params(scope, today);
-    let intermediate = intermediate_params.signed_by(&intermediate_key, &root)?;
-    let intermediate_issuer = Issuer::from_params(&intermediate_params, intermediate_key);
-
-    let mut params = CertificateParams::default();
-    params.distinguished_name = DistinguishedName::new();
-    params
-        .distinguished_name
-        .push(DnType::CommonName, "csfx-gateway");
-    let expires_on = validity(today, &mut params);
-    params.subject_alt_names = sans
-        .iter()
-        .map(|san| san.as_str().try_into().map(SanType::DnsName))
-        .collect::<Result<_, _>>()?;
-
-    let key_pair = KeyPair::generate()?;
-    let cert = params.signed_by(&key_pair, &intermediate_issuer)?;
+    let certificate = openbao
+        .pki(ISSUE_PATH, &issue_request(sans, scope)?)
+        .await?;
+    let expires_on = DateTime::from_timestamp(certificate.expiration, 0)
+        .ok_or_else(|| anyhow::anyhow!("invalid certificate expiration"))?
+        .date_naive();
     Ok(IssuedCertificate {
         sans: sans.to_vec(),
-        cert_pem: format!("{}{}", cert.pem(), intermediate.pem()),
-        key_pem: key_pair.serialize_pem(),
+        cert_pem: certificate.chain_pem(),
+        key_pem: certificate
+            .private_key_pem
+            .ok_or_else(|| anyhow::anyhow!("openbao returned no private key"))?,
         expires_on,
     })
 }
@@ -116,6 +96,7 @@ pub fn tls_section(cert: &IssuedCertificate) -> Value {
 
 pub async fn certificate_for(
     db: &DatabaseConnection,
+    openbao: Option<&OpenBao>,
     gateway_id: Uuid,
     sans: &[String],
 ) -> anyhow::Result<Option<IssuedCertificate>> {
@@ -127,17 +108,17 @@ pub async fn certificate_for(
     if !needs_issue(stored.as_ref(), sans, today) {
         return Ok(stored);
     }
-    let Some((ca_cert_pem, ca_key_pem)) = crate::tls::load_ca_pem().await else {
-        tracing::warn!(gateway_id = %gateway_id, "no ca available, gateway serves its default certificate");
-        return Ok(None);
+    let Some(openbao) = openbao else {
+        tracing::warn!(gateway_id = %gateway_id, "openbao unavailable, keeping the stored gateway certificate");
+        return Ok(stored);
     };
-    let zone = crate::dns_sync::zone_from_env();
-    let excluded = crate::dns_sync::platform_hostname(&zone);
+    let zone = dns_sync::zone_from_env();
+    let excluded = dns_sync::platform_hostname(&zone);
     let scope = NameScope {
         zone: &zone,
         excluded: &excluded,
     };
-    let issued = issue(sans, &scope, &ca_cert_pem, &ca_key_pem, today)?;
+    let issued = issue(openbao, sans, &scope).await?;
     store(db, gateway_id, &issued).await?;
     tracing::info!(gateway_id = %gateway_id, sans = sans.len(), "gateway certificate issued");
     Ok(Some(issued))
@@ -192,14 +173,6 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 10, 21).unwrap()
     }
 
-    fn ca() -> (String, String) {
-        let key = KeyPair::generate().unwrap();
-        let mut params = CertificateParams::default();
-        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        let cert = params.self_signed(&key).unwrap();
-        (cert.pem(), key.serialize_pem())
-    }
-
     fn scope() -> NameScope<'static> {
         NameScope {
             zone: "csfx.internal",
@@ -211,71 +184,64 @@ mod tests {
         vec!["web.csfx.internal".to_string()]
     }
 
-    #[test]
-    fn issued_certificate_is_signed_for_the_requested_names() {
-        let (ca_cert, ca_key) = ca();
-        let issued = issue(&sans(), &scope(), &ca_cert, &ca_key, today()).unwrap();
-        assert!(issued.cert_pem.starts_with("-----BEGIN CERTIFICATE-----"));
-        assert!(issued.key_pem.contains("PRIVATE KEY"));
-        assert_eq!(issued.sans, sans());
-        assert_eq!(issued.expires_on, today() + Duration::days(VALIDITY_DAYS));
+    fn stored(expires_on: NaiveDate) -> IssuedCertificate {
+        IssuedCertificate {
+            sans: sans(),
+            cert_pem: format!("{PEM_CERTIFICATE_MARKER}\n{PEM_CERTIFICATE_MARKER}\n"),
+            key_pem: "key".to_string(),
+            expires_on,
+        }
     }
 
     #[test]
-    fn issued_certificate_carries_a_name_constrained_intermediate() {
-        let (ca_cert, ca_key) = ca();
-        let issued = issue(&sans(), &scope(), &ca_cert, &ca_key, today()).unwrap();
-        assert_eq!(issued.cert_pem.matches(PEM_CERTIFICATE_MARKER).count(), 2);
-        let pems: Vec<_> = pem_blocks(&issued.cert_pem);
-        let (_, intermediate) = x509_parser::parse_x509_certificate(&pems[1]).unwrap();
-        let constraints = intermediate
-            .name_constraints()
-            .unwrap()
-            .expect("intermediate must be name constrained")
-            .value;
-        assert_eq!(constraints.permitted_subtrees.as_ref().unwrap().len(), 1);
-        assert_eq!(constraints.excluded_subtrees.as_ref().unwrap().len(), 1);
-        assert!(intermediate.is_ca());
+    fn the_scope_admits_only_zone_names_outside_the_console() {
+        let scope = scope();
+        assert!(scope.permits("web.csfx.internal"));
+        assert!(scope.permits("*.apps.csfx.internal"));
+        assert!(scope.permits("csfx.internal"));
+        assert!(!scope.permits("console.csfx.internal"));
+        assert!(!scope.permits("api.console.csfx.internal"));
+        assert!(!scope.permits("*.console.csfx.internal"));
+        assert!(!scope.permits("evilcsfx.internal"));
+        assert!(!scope.permits("example.com"));
+    }
+
+    #[test]
+    fn issue_requests_name_every_san() {
+        let names = vec!["a.csfx.internal".to_string(), "b.csfx.internal".to_string()];
+        let request = issue_request(&names, &scope()).unwrap();
+        assert_eq!(request["common_name"], "a.csfx.internal");
+        assert_eq!(request["alt_names"], "b.csfx.internal");
+        assert_eq!(request["ttl"], VALIDITY);
+        assert!(issue_request(&[], &scope()).is_err());
+        let console = vec!["console.csfx.internal".to_string()];
+        assert!(issue_request(&console, &scope()).is_err());
     }
 
     #[test]
     fn unchained_certificates_are_reissued() {
-        let (ca_cert, ca_key) = ca();
-        let mut issued = issue(&sans(), &scope(), &ca_cert, &ca_key, today()).unwrap();
-        issued.cert_pem = issued
-            .cert_pem
-            .split_inclusive("-----END CERTIFICATE-----\n")
-            .next()
-            .unwrap()
-            .to_string();
+        let mut issued = stored(today() + Duration::days(90));
+        assert!(!needs_issue(Some(&issued), &sans(), today()));
+        issued.cert_pem = PEM_CERTIFICATE_MARKER.to_string();
         assert!(needs_issue(Some(&issued), &sans(), today()));
-    }
-
-    fn pem_blocks(pem: &str) -> Vec<Vec<u8>> {
-        x509_parser::pem::Pem::iter_from_buffer(pem.as_bytes())
-            .map(|block| block.unwrap().contents)
-            .collect()
     }
 
     #[test]
     fn reissue_is_needed_when_missing_changed_or_close_to_expiry() {
-        let (ca_cert, ca_key) = ca();
-        let issued = issue(&sans(), &scope(), &ca_cert, &ca_key, today()).unwrap();
+        let issued = stored(today() + Duration::days(90));
         assert!(needs_issue(None, &sans(), today()));
-        assert!(!needs_issue(Some(&issued), &sans(), today()));
         assert!(needs_issue(
             Some(&issued),
             &["other.csfx.internal".to_string()],
             today()
         ));
-        let late = today() + Duration::days(VALIDITY_DAYS - RENEW_BEFORE_DAYS + 1);
+        let late = today() + Duration::days(90 - RENEW_BEFORE_DAYS + 1);
         assert!(needs_issue(Some(&issued), &sans(), late));
     }
 
     #[test]
     fn tls_section_inlines_the_pem_pair() {
-        let (ca_cert, ca_key) = ca();
-        let issued = issue(&sans(), &scope(), &ca_cert, &ca_key, today()).unwrap();
+        let issued = stored(today());
         let section = tls_section(&issued);
         assert_eq!(section["certificates"][0]["certFile"], issued.cert_pem);
         assert_eq!(section["certificates"][0]["keyFile"], issued.key_pem);

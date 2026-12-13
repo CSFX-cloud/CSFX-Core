@@ -458,9 +458,10 @@ pub async fn gateway_config(
     let platform = dns_sync::platform_hostname(&zone);
     let mut sans = ingress_sync::zone_hostnames(&targets, &zone);
     sans.retain(|hostname| !hostname_policy::is_platform_name(hostname, &platform));
-    let certificate = zone_cert::certificate_for(&state.db_conn, gateway.id, &sans)
-        .await
-        .map_err(internal)?;
+    let certificate =
+        zone_cert::certificate_for(&state.db_conn, state.openbao.as_ref(), gateway.id, &sans)
+            .await
+            .map_err(internal)?;
     if let Some(certificate) = certificate {
         config["tls"] = zone_cert::tls_section(&certificate);
     }

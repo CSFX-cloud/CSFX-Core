@@ -57,6 +57,10 @@ pub fn create_router(state: AppState) -> Router {
             "/internal/agents/{id}/detach-all",
             axum::routing::post(internal::detach_all_for_agent),
         )
+        .route(
+            "/internal/agents/{id}/ceph-key",
+            axum::routing::post(internal::issue_node_key).delete(internal::revoke_node_key),
+        )
         .with_state(state);
     shared::observability::instrument(router)
 }

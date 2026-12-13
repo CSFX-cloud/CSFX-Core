@@ -1,5 +1,9 @@
+use crate::etcd_member_helper;
 use etcd_client::{Client, Member, MemberAddOptions};
+use shared::helper_socket::{self, SocketError};
 use std::collections::HashSet;
+
+const PATRONI_MEMBER_KEY_PREFIX: &str = "/service/csfx/members/";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EtcdMember {
@@ -26,6 +30,8 @@ pub enum MembershipError {
     InvalidQuorum(usize),
     #[error("etcd returned no member for the added learner")]
     MissingMember,
+    #[error(transparent)]
+    Helper(#[from] SocketError),
 }
 
 impl From<&Member> for EtcdMember {
@@ -50,6 +56,19 @@ pub fn has_loopback_voter(members: &[EtcdMember]) -> bool {
         .filter(|member| !member.is_learner)
         .flat_map(|member| member.peer_urls.iter())
         .any(|url| url.contains("//127.0.0.1:") || url.contains("//localhost:"))
+}
+
+pub fn peer_scheme(members: &[EtcdMember]) -> &'static str {
+    let secured = members
+        .iter()
+        .filter(|member| !member.is_learner)
+        .flat_map(|member| member.peer_urls.iter())
+        .any(|url| url.starts_with("https://"));
+    if secured {
+        "https"
+    } else {
+        "http"
+    }
 }
 
 pub fn stale_learner_ids(members: &[EtcdMember], known_urls: &HashSet<String>) -> Vec<u64> {
@@ -103,6 +122,9 @@ pub fn initial_cluster(members: &[EtcdMember], new_id: u64, new_name: &str) -> S
 }
 
 pub async fn list_members(client: &mut Client) -> Result<Vec<EtcdMember>, MembershipError> {
+    if let Some(socket) = helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
+        return etcd_member_helper::list(&socket).await;
+    }
     let response = client.member_list().await?;
     Ok(response.members().iter().map(EtcdMember::from).collect())
 }
@@ -123,6 +145,21 @@ pub async fn add_learner(
         });
     }
 
+    let (added, members) = match helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
+        Some(socket) => etcd_member_helper::add_learner(&socket, name, peer_url).await?,
+        None => add_learner_directly(client, peer_url).await?,
+    };
+
+    Ok(JoinPlan {
+        member_id: added,
+        initial_cluster: initial_cluster(&members, added, name),
+    })
+}
+
+async fn add_learner_directly(
+    client: &mut Client,
+    peer_url: &str,
+) -> Result<(u64, Vec<EtcdMember>), MembershipError> {
     let response = client
         .member_add(
             [peer_url.to_string()],
@@ -133,33 +170,63 @@ pub async fn add_learner(
         .member()
         .ok_or(MembershipError::MissingMember)?
         .id();
-    let members: Vec<EtcdMember> = response
+    let members = response
         .member_list()
         .iter()
         .map(EtcdMember::from)
         .collect();
-
-    Ok(JoinPlan {
-        member_id: added,
-        initial_cluster: initial_cluster(&members, added, name),
-    })
+    Ok((added, members))
 }
 
 pub async fn promote(client: &mut Client, id: u64) -> Result<(), MembershipError> {
-    client.member_promote(id).await?;
+    match helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
+        Some(socket) => etcd_member_helper::promote(&socket, id).await?,
+        None => {
+            client.member_promote(id).await?;
+        }
+    }
     Ok(())
 }
 
 pub async fn remove(client: &mut Client, id: u64) -> Result<(), MembershipError> {
     let members = list_members(client).await?;
     check_removal(&members, id)?;
-    client.member_remove(id).await?;
+    match helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
+        Some(socket) => etcd_member_helper::remove(&socket, id).await?,
+        None => {
+            client.member_remove(id).await?;
+        }
+    }
     Ok(())
+}
+
+pub async fn forget_patroni_member(client: &mut Client, name: &str) -> Result<(), MembershipError> {
+    match helper_socket::path(helper_socket::ETCD_MEMBER_SOCKET) {
+        Some(socket) => etcd_member_helper::forget_patroni_member(&socket, name).await,
+        None => {
+            let key = format!("{PATRONI_MEMBER_KEY_PREFIX}{name}");
+            client.delete(key, None).await?;
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peer_scheme_follows_the_voters() {
+        let plain = [member(1, "a", "http://10.100.0.1:2380", false)];
+        assert_eq!(peer_scheme(&plain), "http");
+        let secured = [
+            member(1, "a", "https://10.100.0.1:2380", false),
+            member(2, "b", "http://10.100.0.2:2380", true),
+        ];
+        assert_eq!(peer_scheme(&secured), "https");
+        let learner_only = [member(2, "b", "https://10.100.0.2:2380", true)];
+        assert_eq!(peer_scheme(&learner_only), "http");
+    }
 
     fn member(id: u64, name: &str, url: &str, is_learner: bool) -> EtcdMember {
         EtcdMember {

@@ -239,3 +239,19 @@ export const getSshAccess = () => api<SshAccess>('GET', '/admin/settings/ssh');
 
 export const setSshAccess = (enabled: boolean, durationHours: number | null) =>
     api<SshAccess>('PUT', '/admin/settings/ssh', { enabled, duration_hours: durationHours });
+
+export interface SshCertificateRequest {
+    id: string;
+    agent_id: string;
+    node: string | null;
+    requester_id: string;
+    requester: string | null;
+    principal: string;
+    public_key: string;
+    approval_expires_at: string;
+}
+
+export const listSshCertificateRequests = () => api<SshCertificateRequest[]>('GET', '/ssh/certificates');
+
+export const approveSshCertificateRequest = (id: string) =>
+    api<SshCertificateRequest>('POST', `/ssh/certificates/${id}/approve`);

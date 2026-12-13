@@ -1,3 +1,4 @@
+use super::pool_spec;
 use super::types::*;
 use crate::ceph::core::error::CephError;
 use crate::ceph::core::{CephClient, CephProcess};
@@ -20,6 +21,8 @@ impl RbdManager {
             &format!("Creating RBD image: {}/{}", volume.pool, volume.name)
         );
 
+        self.ensure_namespace(&volume.pool).await?;
+
         let mut cmd = CephCommand::new("create")
             .arg(format!("{}/{}", volume.pool, volume.name))
             .arg("--size")
@@ -35,6 +38,37 @@ impl RbdManager {
             .context("Failed to create RBD image")?;
 
         Ok(())
+    }
+
+    pub async fn ensure_namespace(&self, spec: &str) -> Result<()> {
+        let (pool, Some(namespace)) = pool_spec::split(spec) else {
+            return Ok(());
+        };
+        if self.namespace_exists(pool, namespace).await? {
+            return Ok(());
+        }
+        let cmd = CephCommand::new("namespace").arg("create").arg(spec);
+        match self.client.execute_rbd(cmd).await {
+            Ok(_) => Ok(()),
+            Err(error) if is_already_present(&error) => Ok(()),
+            Err(error) => Err(error.context("Failed to create RBD namespace")),
+        }
+    }
+
+    async fn namespace_exists(&self, pool: &str, namespace: &str) -> Result<bool> {
+        let cmd = CephCommand::new("namespace")
+            .arg("list")
+            .arg(pool)
+            .arg("--format")
+            .arg("json");
+        let output = self
+            .client
+            .execute_rbd(cmd)
+            .await
+            .context("Failed to list RBD namespaces")?;
+        let namespaces: Vec<Value> =
+            serde_json::from_str(&output).context("Invalid RBD namespace list output")?;
+        Ok(namespaces.iter().any(|entry| entry["name"] == namespace))
     }
 
     pub async fn delete_image(&self, pool: &str, name: &str) -> Result<()> {
@@ -122,11 +156,11 @@ impl RbdManager {
 
     pub async fn list_images(&self, pool: &str) -> Result<Vec<String>> {
         let cmd = CephCommand::new("ls").arg(pool).arg("--format").arg("json");
-        let output = self
-            .client
-            .execute_rbd(cmd)
-            .await
-            .context("Failed to list RBD images")?;
+        let output = match self.client.execute_rbd(cmd).await {
+            Ok(output) => output,
+            Err(error) if is_not_found(&error) => return Ok(Vec::new()),
+            Err(error) => return Err(error.context("Failed to list RBD images")),
+        };
         serde_json::from_str(&output).context("Invalid RBD image list output")
     }
 
@@ -206,6 +240,13 @@ fn classify_not_found(code: Option<i32>, stderr: &str) -> bool {
         || NOT_FOUND_MARKERS
             .iter()
             .any(|marker| stderr.contains(marker))
+}
+
+fn is_already_present(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<CephError>(),
+        Some(CephError::CommandExit { stderr, .. }) if stderr.contains("(17)")
+    )
 }
 
 pub fn is_not_found(error: &anyhow::Error) -> bool {

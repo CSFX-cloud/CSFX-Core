@@ -1,4 +1,5 @@
 export interface NodeActions {
+    rename(): void;
     startMaintenance(): void;
     endMaintenance(): void;
     reboot(): void;
@@ -9,7 +10,7 @@ export interface NodeActions {
     powerOff(): void;
 }
 
-export type NodeTab = "summary" | "hardware" | "storage" | "workloads" | "network" | "alerts" | "tasks";
+export type NodeTab = "summary" | "hardware" | "storage" | "workloads" | "network" | "alerts";
 
 export const NODE_TABS: { id: NodeTab; label: string }[] = [
     { id: "summary", label: "Summary" },
@@ -18,5 +19,4 @@ export const NODE_TABS: { id: NodeTab; label: string }[] = [
     { id: "workloads", label: "Workloads" },
     { id: "network", label: "Network" },
     { id: "alerts", label: "Alerts" },
-    { id: "tasks", label: "Tasks" },
 ];

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import Icon from "@iconify/svelte";
     import { Copy } from "@lucide/svelte";
     import { toast } from "svelte-sonner";
@@ -59,7 +60,7 @@
         <dl class="nd-kv">
             <div>
                 <dt>Status</dt>
-                <dd><span class="cx-badge {provider.enabled ? 'cx-badge--success' : ''}">{provider.enabled ? "Enabled" : "Disabled"}</span></dd>
+                <dd><StatusIndicator tone={provider.enabled ? "success" : ""} label={provider.enabled ? "Enabled" : "Disabled"} /></dd>
             </div>
             {#each rows as row (row.label)}
                 <div><dt>{row.label}</dt><dd class:mono={row.mono} style="word-break: break-all">{row.value}</dd></div>

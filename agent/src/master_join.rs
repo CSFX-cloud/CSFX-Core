@@ -1,26 +1,25 @@
 use anyhow::{bail, Context, Result};
 use std::fs::{OpenOptions, Permissions};
 use std::io::Write;
-use std::os::unix::fs::{chown, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
-use crate::client::{ApiClient, ClusterVip, MasterBundle};
+use crate::client::{ApiClient, ClusterVip, JoinPlan};
+use crate::cluster_secrets::{self, ClusterSecrets};
 use crate::{config, pki};
 
 const PENDING_MARKER: &str = "/etc/csfx/master-join-pending";
 const PROMOTE_MARKER: &str = "/etc/csfx/master-join-promote";
 const SETUP_DONE_FILE: &str = "/var/lib/csfx-data/csfx/.setup-complete";
-const CA_CERT_PATH: &str = "/var/lib/csfx-cp/ca.crt";
-const CA_KEY_PATH: &str = "/var/lib/csfx-cp/ca.key";
-const ETCD_PEER_CA_CERT_PATH: &str = "/etc/csfx/etcd-peer-ca.crt";
-const ETCD_PEER_CA_KEY_PATH: &str = "/etc/csfx/etcd-peer-ca.key";
+const CA_CERT_PATH: &str = "/etc/csfx/ca.crt";
+const OPENBAO_PEERS_PATH: &str = "/etc/csfx/openbao-peers";
 const ETCD_PEER_MATERIAL_PATHS: [&str; 5] = [
-    ETCD_PEER_CA_CERT_PATH,
-    ETCD_PEER_CA_KEY_PATH,
+    "/etc/csfx/etcd-peer-ca.crt",
+    "/etc/csfx/etcd-peer-ca.key",
     "/etc/csfx/etcd-peer.crt",
     "/etc/csfx/etcd-peer.crt.sans",
     "/etc/csfx/etcd-peer.key",
@@ -35,6 +34,8 @@ const PATRONI_GROUP: &str = "patroni";
 const OPENBAO_SEAL_KEY_PATH: &str = "/etc/csfx/openbao-seal-key";
 const OPENBAO_ROLE_ID_PATH: &str = "/etc/csfx/openbao-role-id";
 const OPENBAO_SECRET_ID_PATH: &str = "/etc/csfx/openbao-secret-id";
+const OPENBAO_REGISTRY_ROLE_ID_PATH: &str = "/etc/csfx/openbao-registry-role-id";
+const OPENBAO_REGISTRY_SECRET_ID_PATH: &str = "/etc/csfx/openbao-registry-secret-id";
 const ETCD_DATA_DIR: &str = "/var/lib/etcd";
 const LOCAL_STATE_DIRS: [&str; 6] = [
     ETCD_DATA_DIR,
@@ -83,9 +84,11 @@ async fn wait_for_registration() -> Result<()> {
 
 async fn join(gateway_url: &str) -> Result<()> {
     let client = authenticated_client(gateway_url).await?;
-    let bundle = client.request_master_bundle().await?;
+    let plan = client.request_join_plan().await?;
+    let secrets = cluster_secrets::fetch(&plan).await?;
     reset_local_control_plane()?;
-    apply_bundle(&bundle).await?;
+    apply_trust(&plan)?;
+    apply_secrets(&plan, &secrets).await?;
     write_file(PROMOTE_MARKER, "", 0o600)?;
     std::fs::remove_file(PENDING_MARKER).context("Failed to remove join marker")
 }
@@ -145,23 +148,31 @@ fn clear_directory(path: &str) -> Result<()> {
     Ok(())
 }
 
-async fn apply_bundle(bundle: &MasterBundle) -> Result<()> {
-    write_file(CA_CERT_PATH, &bundle.ca_cert_pem, 0o644)?;
-    write_file(CA_KEY_PATH, &bundle.ca_key_pem, 0o600)?;
-    adopt_directory_owner(&[CA_CERT_PATH, CA_KEY_PATH])?;
-    write_etcd_peer_ca(bundle)?;
-    write_file(CP_ENV_PATH, &render_cp_env(bundle), 0o600)?;
-    write_file(GARAGE_ENV_PATH, &render_garage_env(bundle), 0o600)?;
-    write_file(ETCD_JOIN_ENV_PATH, &render_etcd_env(bundle), 0o600)?;
-    apply_vip(bundle.vip.as_ref())?;
+fn apply_trust(plan: &JoinPlan) -> Result<()> {
+    let ca_pem = pki::AgentPki::load_ca_pem().context("Failed to load cluster CA")?;
+    write_file(CA_CERT_PATH, &ca_pem, 0o644)?;
+    let peers = cluster_secrets::openbao_nodes(plan).join("\n");
+    write_file(OPENBAO_PEERS_PATH, &format!("{peers}\n"), 0o644)?;
+    remove_etcd_peer_material()
+}
+
+async fn apply_secrets(plan: &JoinPlan, secrets: &ClusterSecrets) -> Result<()> {
+    write_file(CP_ENV_PATH, &render_cp_env(secrets), 0o600)?;
+    write_file(
+        GARAGE_ENV_PATH,
+        &render_garage_env(secrets, plan.vip.as_ref()),
+        0o600,
+    )?;
+    write_file(ETCD_JOIN_ENV_PATH, &render_etcd_env(plan), 0o600)?;
+    apply_vip(plan.vip.as_ref())?;
     write_file(
         PATRONI_SUPERUSER_PATH,
-        &bundle.patroni_superuser_password,
+        &secrets.patroni_superuser_password,
         0o640,
     )?;
     write_file(
         PATRONI_REPLICATION_PATH,
-        &bundle.patroni_replication_password,
+        &secrets.patroni_replication_password,
         0o640,
     )?;
     grant_group(
@@ -169,10 +180,22 @@ async fn apply_bundle(bundle: &MasterBundle) -> Result<()> {
         &[PATRONI_SUPERUSER_PATH, PATRONI_REPLICATION_PATH],
     )
     .await?;
-    write_file(OPENBAO_SEAL_KEY_PATH, &bundle.openbao_seal_key, 0o600)?;
-    write_file(OPENBAO_ROLE_ID_PATH, &bundle.openbao_role_id, 0o600)?;
-    write_file(OPENBAO_SECRET_ID_PATH, &bundle.openbao_secret_id, 0o600)?;
+    write_openbao_credentials(secrets)?;
     write_file(SETUP_DONE_FILE, "", 0o600)
+}
+
+fn write_openbao_credentials(secrets: &ClusterSecrets) -> Result<()> {
+    let files = [
+        (OPENBAO_SEAL_KEY_PATH, &secrets.openbao_seal_key),
+        (OPENBAO_ROLE_ID_PATH, &secrets.gateway_role_id),
+        (OPENBAO_SECRET_ID_PATH, &secrets.gateway_secret_id),
+        (OPENBAO_REGISTRY_ROLE_ID_PATH, &secrets.registry_role_id),
+        (OPENBAO_REGISTRY_SECRET_ID_PATH, &secrets.registry_secret_id),
+    ];
+    for (path, value) in files {
+        write_file(path, value, 0o600)?;
+    }
+    Ok(())
 }
 
 fn apply_vip(vip: Option<&ClusterVip>) -> Result<()> {
@@ -180,19 +203,6 @@ fn apply_vip(vip: Option<&ClusterVip>) -> Result<()> {
         Some(vip) => write_file(CLUSTER_ENV_PATH, &render_cluster_env(vip), 0o644),
         None => Ok(()),
     }
-}
-
-fn adopt_directory_owner(paths: &[&str]) -> Result<()> {
-    for path in paths {
-        let Some(parent) = Path::new(path).parent() else {
-            continue;
-        };
-        let owner = std::fs::metadata(parent)
-            .with_context(|| format!("Failed to stat {}", parent.display()))?;
-        chown(path, Some(owner.uid()), Some(owner.gid()))
-            .with_context(|| format!("Failed to change owner of {path}"))?;
-    }
-    Ok(())
 }
 
 async fn grant_group(group: &str, paths: &[&str]) -> Result<()> {
@@ -244,15 +254,6 @@ pub(crate) fn write_file(path: &str, contents: &str, mode: u32) -> Result<()> {
         .with_context(|| format!("Failed to set permissions on {path}"))
 }
 
-fn write_etcd_peer_ca(bundle: &MasterBundle) -> Result<()> {
-    let (Some(cert), Some(key)) = (&bundle.etcd_peer_ca_cert_pem, &bundle.etcd_peer_ca_key_pem)
-    else {
-        return remove_etcd_peer_material();
-    };
-    write_file(ETCD_PEER_CA_CERT_PATH, cert, 0o644)?;
-    write_file(ETCD_PEER_CA_KEY_PATH, key, 0o600)
-}
-
 fn remove_etcd_peer_material() -> Result<()> {
     for path in ETCD_PEER_MATERIAL_PATHS {
         match std::fs::remove_file(path) {
@@ -264,30 +265,30 @@ fn remove_etcd_peer_material() -> Result<()> {
     Ok(())
 }
 
-fn render_cp_env(bundle: &MasterBundle) -> String {
+fn render_cp_env(secrets: &ClusterSecrets) -> String {
     let optional = [
-        ("CSFX_SITE_SECRET", &bundle.site_secret),
-        ("CSFX_INTERNAL_TOKEN", &bundle.internal_token),
+        ("CSFX_SITE_SECRET", &secrets.site_secret),
+        ("CSFX_INTERNAL_TOKEN", &secrets.internal_token),
     ]
     .into_iter()
     .filter_map(|(name, value)| value.as_ref().map(|value| format!("{name}={value}\n")))
     .collect::<String>();
     format!(
         "DATABASE_URL=postgres://csfx:{}@localhost:5432/csfx\nJWT_SECRET={}\nETCD_ENDPOINTS=http://localhost:2379\nGARAGE_ADMIN_TOKEN={}\nOBJECT_STORAGE_ENCRYPTION_KEY={}\n{optional}",
-        bundle.db_password,
-        bundle.jwt_secret,
-        bundle.garage_admin_token,
-        bundle.object_storage_encryption_key
+        secrets.db_password,
+        secrets.jwt_secret,
+        secrets.garage_admin_token,
+        secrets.object_storage_encryption_key
     )
 }
 
-fn render_garage_env(bundle: &MasterBundle) -> String {
-    let replication = bundle.vip.as_ref().map_or_else(String::new, |_| {
+fn render_garage_env(secrets: &ClusterSecrets, vip: Option<&ClusterVip>) -> String {
+    let replication = vip.map_or_else(String::new, |_| {
         format!("GARAGE_REPLICATION_FACTOR={GARAGE_HA_REPLICATION_FACTOR}\n")
     });
     format!(
         "GARAGE_RPC_SECRET={}\nGARAGE_ADMIN_TOKEN={}\n{replication}",
-        bundle.garage_rpc_secret, bundle.garage_admin_token
+        secrets.garage_rpc_secret, secrets.garage_admin_token
     )
 }
 
@@ -298,10 +299,10 @@ pub(crate) fn render_cluster_env(vip: &ClusterVip) -> String {
     )
 }
 
-fn render_etcd_env(bundle: &MasterBundle) -> String {
+fn render_etcd_env(plan: &JoinPlan) -> String {
     format!(
         "ETCD_NAME={}\nETCD_INITIAL_CLUSTER={}\nETCD_INITIAL_CLUSTER_STATE=existing\n",
-        bundle.etcd_name, bundle.etcd_initial_cluster
+        plan.etcd_name, plan.etcd_initial_cluster
     )
 }
 
@@ -309,10 +310,8 @@ fn render_etcd_env(bundle: &MasterBundle) -> String {
 mod tests {
     use super::*;
 
-    fn bundle() -> MasterBundle {
-        MasterBundle {
-            ca_cert_pem: "cert".into(),
-            ca_key_pem: "key".into(),
+    fn secrets() -> ClusterSecrets {
+        ClusterSecrets {
             jwt_secret: "jwt".into(),
             garage_admin_token: "admin".into(),
             object_storage_encryption_key: "enc".into(),
@@ -321,12 +320,17 @@ mod tests {
             patroni_superuser_password: "super".into(),
             patroni_replication_password: "repl".into(),
             openbao_seal_key: "seal".into(),
-            openbao_role_id: "role".into(),
-            openbao_secret_id: "secret".into(),
+            gateway_role_id: "role".into(),
+            gateway_secret_id: "secret".into(),
+            registry_role_id: "registry-role".into(),
+            registry_secret_id: "registry-secret".into(),
             site_secret: Some("site".into()),
             internal_token: Some("internal".into()),
-            etcd_peer_ca_cert_pem: None,
-            etcd_peer_ca_key_pem: None,
+        }
+    }
+
+    fn plan() -> JoinPlan {
+        JoinPlan {
             etcd_name: "node-b".into(),
             etcd_initial_cluster: "node-a=http://10.100.0.1:2380,node-b=http://10.100.0.2:2380"
                 .into(),
@@ -336,7 +340,7 @@ mod tests {
 
     #[test]
     fn cp_env_matches_setup_script_layout() {
-        let env = render_cp_env(&bundle());
+        let env = render_cp_env(&secrets());
         assert!(env.contains("DATABASE_URL=postgres://csfx:dbpw@localhost:5432/csfx\n"));
         assert!(env.contains("JWT_SECRET=jwt\n"));
         assert!(env.contains("ETCD_ENDPOINTS=http://localhost:2379\n"));
@@ -346,7 +350,7 @@ mod tests {
 
     #[test]
     fn cp_env_omits_the_site_secret_when_the_cluster_has_none() {
-        let mut older = bundle();
+        let mut older = secrets();
         older.site_secret = None;
         older.internal_token = None;
         let env = render_cp_env(&older);
@@ -356,7 +360,7 @@ mod tests {
 
     #[test]
     fn etcd_env_joins_existing_cluster() {
-        let env = render_etcd_env(&bundle());
+        let env = render_etcd_env(&plan());
         assert!(env.contains("ETCD_NAME=node-b\n"));
         assert!(env.contains("ETCD_INITIAL_CLUSTER_STATE=existing\n"));
         assert!(env.contains(
@@ -379,19 +383,20 @@ mod tests {
 
     #[test]
     fn garage_env_requests_full_replication_behind_a_vip() {
-        let mut bundle = bundle();
-        bundle.vip = Some(ClusterVip {
+        let vip = ClusterVip {
             address: "192.168.1.50".into(),
             prefix_length: 24,
             router_id: 51,
-        });
-        assert!(render_garage_env(&bundle).ends_with("GARAGE_REPLICATION_FACTOR=3\n"));
+        };
+        assert!(
+            render_garage_env(&secrets(), Some(&vip)).ends_with("GARAGE_REPLICATION_FACTOR=3\n")
+        );
     }
 
     #[test]
     fn garage_env_carries_rpc_secret() {
         assert_eq!(
-            render_garage_env(&bundle()),
+            render_garage_env(&secrets(), None),
             "GARAGE_RPC_SECRET=rpc\nGARAGE_ADMIN_TOKEN=admin\n"
         );
     }

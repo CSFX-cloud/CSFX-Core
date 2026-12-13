@@ -2,6 +2,7 @@
     import { createRole, updateRole, type Permission, type Role } from "$lib/api/roles";
     import type { ResourceGroup } from "$lib/api/resource-groups";
     import SideDrawer from "$lib/components/shell/side-drawer.svelte";
+    import { statusLabel } from "$lib/utils/tone";
 
     type Props = { permissions: Permission[]; resourceGroups: ResourceGroup[]; onSaved: () => Promise<void> };
 
@@ -18,8 +19,12 @@
     let error = $state<string | null>(null);
 
     const readOnly = $derived(editing?.is_system_role ?? false);
-    const permissionsByResource = $derived(
-        Object.entries(Object.groupBy(permissions, (permission) => permission.resource)) as [string, Permission[]][],
+    const actions = $derived([...new Set(permissions.map((permission) => permission.action))]);
+    const matrix = $derived(
+        Object.entries(Object.groupBy(permissions, (permission) => permission.resource)).map(([resource, items]) => ({
+            resource,
+            cells: actions.map((action) => items?.find((permission) => permission.action === action)),
+        })),
     );
 
     export function open(role: Role | null) {
@@ -99,42 +104,62 @@
             <input class="cx-input" id="role-description" bind:value={description} disabled={readOnly} />
         </div>
 
-        <section class="st-note" style="display: grid; gap: 12px" aria-labelledby="role-groups">
-            <div>
-                <h3 class="cx-panel__title" id="role-groups">Resource groups</h3>
-                <p class="cx-hint">Choose which resource groups this role can see and use. Its permissions only apply inside them.</p>
+        <div class="cx-field">
+            <span class="cx-label" id="role-groups">Resource groups</span>
+            <div class="cx-segmented" role="group" aria-labelledby="role-groups" style="margin-left: 0; justify-self: start">
+                <button type="button" aria-pressed={!restricted} disabled={readOnly} onclick={() => (restricted = false)}>All groups</button>
+                <button type="button" aria-pressed={restricted} disabled={readOnly} onclick={() => (restricted = true)}>Selected groups</button>
             </div>
-            <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Resource group access">
-                <button class="cx-tab" role="tab" type="button" aria-selected={!restricted} disabled={readOnly} onclick={() => (restricted = false)}>All groups</button>
-                <button class="cx-tab" role="tab" type="button" aria-selected={restricted} disabled={readOnly} onclick={() => (restricted = true)}>Selected groups</button>
-            </div>
+            <p class="cx-hint">Permissions only apply inside the resource groups this role can see.</p>
             {#if restricted}
                 {#if resourceGroups.length === 0}
                     <p class="cx-hint">There are no resource groups yet. A role limited to none sees no resource groups.</p>
                 {/if}
-                <div style="display: grid; gap: 8px">
+                <div class="rl-groups">
                     {#each resourceGroups as group (group.id)}
-                        <label class="cx-check" style="font-size: 13px">
-                            <input type="checkbox" checked={allowedGroups.has(group.id)} onchange={() => (allowedGroups = toggle(allowedGroups, group.id))} />
+                        <label class="cx-check">
+                            <input type="checkbox" checked={allowedGroups.has(group.id)} disabled={readOnly} onchange={() => (allowedGroups = toggle(allowedGroups, group.id))} />
                             {group.name}
                         </label>
                     {/each}
                 </div>
             {/if}
-        </section>
+        </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
-            {#each permissionsByResource as [resource, items] (resource)}
-                <div class="st-note" style="display: grid; gap: 8px; align-content: start">
-                    <h3 class="cx-panel__title">{resource}</h3>
-                    {#each items as permission (permission.id)}
-                        <label class="cx-check" title={permission.description ?? ""} style="font-size: 13px">
-                            <input type="checkbox" checked={selected.has(permission.id)} onchange={() => (selected = toggle(selected, permission.id))} disabled={readOnly} />
-                            {permission.action}
-                        </label>
-                    {/each}
-                </div>
-            {/each}
+        <div class="cx-field">
+            <span class="cx-label">Permissions</span>
+            <div class="cx-table-frame">
+                <table class="cx-data-table rl-matrix">
+                    <thead>
+                        <tr>
+                            <th>Resource</th>
+                            {#each actions as action (action)}<th>{statusLabel(action)}</th>{/each}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {#each matrix as row (row.resource)}
+                            <tr>
+                                <td>{statusLabel(row.resource)}</td>
+                                {#each row.cells as permission, index (actions[index])}
+                                    <td>
+                                        {#if permission}
+                                            <label class="cx-check" title={permission.description ?? ""}>
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label="{row.resource} {permission.action}"
+                                                    checked={selected.has(permission.id)}
+                                                    disabled={readOnly}
+                                                    onchange={() => (selected = toggle(selected, permission.id))}
+                                                />
+                                            </label>
+                                        {/if}
+                                    </td>
+                                {/each}
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
         </div>
     </form>
 </SideDrawer>

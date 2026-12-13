@@ -1,30 +1,35 @@
 <script lang="ts">
-    import Icon from "@iconify/svelte";
     import { Handle, Position, type NodeProps } from "@xyflow/svelte";
-    import { statusTone } from "$lib/utils/tone";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import ServiceIcon from "$lib/components/shell/service-icon.svelte";
+    import { formatRate, type Flow } from "$lib/utils/topology-traffic";
+    import { topologyBrand, topologyService } from "$lib/utils/topology-service";
 
-    const DOT_COLORS = { success: "var(--success)", danger: "var(--danger)", warning: "var(--warning)" };
+    const SMALL_TYPES = ["cluster", "internet", "unassigned"];
 
     let { data, type, selected }: NodeProps = $props();
 
-    const dotColor = $derived(DOT_COLORS[statusTone(String(data.status ?? "")) || "warning"]);
-    const subtitle = $derived(type === "workload" ? String(data.image ?? "") : type === "volume" ? `${data.size_gb} GB` : "");
+    const flow = $derived(data.flow as Flow | undefined);
+    const small = $derived(SMALL_TYPES.includes(type ?? ""));
+    const subtitle = $derived(type === "workload" ? String(data.image ?? "") : type === "volume" ? `${data.size_gb} GB` : String(data.subtitle ?? ""));
 </script>
 
 <Handle type="target" position={Position.Top} />
 <Handle type="target" position={Position.Left} id="left" />
 <div
-    class="tp-card {type === 'cluster' ? 'tp-card--cluster' : ''} {selected ? 'is-selected' : ''}"
+    class="tp-card {small ? 'tp-card--small' : ''} {selected ? 'is-selected' : ''}"
     style={data.groupColor ? `border-left: 3px solid ${data.groupColor}` : ""}
 >
     <div class="tp-card__row">
-        <Icon icon={String(data.icon)} width={18} height={18} class="shrink-0" />
-        <span>{data.label}</span>
-        {#if type !== "cluster"}
-            <span class="tp-card__dot" style="background: {dotColor}"></span>
-        {/if}
+        <ServiceIcon name={topologyService(type ?? "", data)} brand={topologyBrand(type ?? "", data)} size="sm" />
+        <span class="tp-card__label">{data.label}</span>
+        {#if !small}<StatusIndicator status={String(data.status ?? "")} />{/if}
     </div>
-    {#if subtitle}<div class="tp-card__sub">{subtitle}</div>{/if}
+    {#if flow}
+        <div class="tp-flow"><span class="tp-flow__rx">&darr; {formatRate(flow.rx)}</span><span class="tp-flow__tx">&uarr; {formatRate(flow.tx)}</span></div>
+    {:else if subtitle}
+        <div class="tp-card__sub">{subtitle}</div>
+    {/if}
 </div>
 <Handle type="source" position={Position.Bottom} />
 <Handle type="source" position={Position.Right} id="right" />

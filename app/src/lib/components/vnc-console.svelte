@@ -18,6 +18,7 @@
             const { default: RFB } = await import("@novnc/novnc");
             rfb = new RFB(container, url);
             rfb.scaleViewport = true;
+            rfb.background = "transparent";
             rfb.viewOnly = viewOnly;
             rfb.addEventListener("disconnect", () => {
                 error = "Console disconnected";
@@ -33,9 +34,9 @@
     });
 </script>
 
-<div class="flex flex-col h-full">
+<div class="vm-console__view">
     {#if error}
-        <p class="px-4 py-2 text-xs text-destructive shrink-0">{error}</p>
+        <p class="cx-hint cx-hint--error vm-console__error">{error}</p>
     {/if}
-    <div class="flex-1 overflow-hidden bg-black" bind:this={container}></div>
+    <div class="vm-console__canvas" bind:this={container}></div>
 </div>

@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount, onDestroy } from "svelte";
-    import { Download, RefreshCw, Search } from "@lucide/svelte";
-    import { page } from "$app/state";
+        import { page } from "$app/state";
+    import { hideBreadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import { auth } from "$lib/auth/store.svelte";
     import {
         exportLogsCef,
@@ -15,7 +15,9 @@
     } from "$lib/api/logs";
     import { listNodes, type Node } from "$lib/api/nodes";
     import { listUsers, type OrganizationUser } from "$lib/api/users";
-    import { csv, rangeStart, type RangeKey } from "$lib/utils/logs";
+    import { CUSTOM_RANGE, csv, DEFAULT_RANGE, rangeStart } from "$lib/utils/logs";
+    import ErrorState from "$lib/components/design-system/error-state.svelte";
+    import SummaryStrip, { type SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
     import LogsFilterPanel from "$lib/components/logs/logs-filter-panel.svelte";
     import LogDetailPanel from "$lib/components/logs/log-detail-panel.svelte";
     import LogsTable from "$lib/components/logs/logs-table.svelte";
@@ -24,11 +26,11 @@
     type LogKind = "user" | "system";
 
     const REFRESH_INTERVAL_MS = 7000;
-    const PAGE_LIMIT = 100;
+    const DEFAULT_PAGE_SIZE = 25;
     const initialNode = page.url.searchParams.get("node") ?? "";
 
     let kind = $state<LogKind>("system");
-    let range = $state<RangeKey>("1D");
+    let range = $state(DEFAULT_RANGE);
     let levels = $state<string[]>([]);
     let classifications = $state<string[]>([]);
     let services = $state<string[]>([]);
@@ -43,7 +45,7 @@
     let facets = $state<LogsFacets | null>(null);
     let trend = $state<LogsTrendPoint[]>([]);
     let total = $state(0);
-    let hasMore = $state(false);
+    let pageSize = $state(DEFAULT_PAGE_SIZE);
     let offset = $state(0);
     let loading = $state(true);
     let refreshing = $state(false);
@@ -54,11 +56,26 @@
     let users = $state<OrganizationUser[]>([]);
     let selectedEntry = $state<LogEntry | null>(null);
 
+    hideBreadcrumb();
+
     const nodeNames = $derived(new Map(nodes.map((node) => [node.id, node.name])));
     const userNames = $derived(new Map(users.map((user) => [user.id, user.username])));
+    const summary = $derived<SummaryItem[]>(
+        kind === "system"
+            ? [
+                  { label: "Events", value: total.toLocaleString(), detail: "matching" },
+                  { label: "Services", value: facets?.services.length ?? 0, detail: "reporting" },
+                  { label: "Categories", value: facets?.classifications.length ?? 0, detail: "in use" },
+              ]
+            : [
+                  { label: "Events", value: total.toLocaleString(), detail: "matching" },
+                  { label: "Resources", value: facets?.target_types.length ?? 0, detail: "touched" },
+                  { label: "Actions", value: facets?.actions.length ?? 0, detail: "performed" },
+              ],
+    );
 
     function baseFilter(): LogsFilter {
-        const custom = range === "custom";
+        const custom = range === CUSTOM_RANGE;
         return {
             kind,
             level: csv(levels),
@@ -77,14 +94,13 @@
         try {
             const filter = baseFilter();
             const [list, facetResult, trendResult] = await Promise.all([
-                listLogs({ ...filter, limit: PAGE_LIMIT, offset }),
+                listLogs({ ...filter, limit: pageSize, offset }),
                 getLogsFacets(filter),
                 getLogsTrend(filter),
             ]);
             trend = trendResult;
             entries = list.entries;
             total = list.total;
-            hasMore = list.has_more;
             facets = facetResult;
             error = null;
         } catch (e) {
@@ -116,7 +132,7 @@
         searchText = "";
         fromTime = "";
         toTime = "";
-        range = "1D";
+        range = DEFAULT_RANGE;
     }
 
     async function exportCef() {
@@ -160,6 +176,7 @@
         fromTime;
         toTime;
         offset;
+        pageSize;
         load();
     });
 
@@ -175,70 +192,62 @@
         searchText;
         fromTime;
         toTime;
+        pageSize;
         offset = 0;
         selectedEntry = null;
     });
 </script>
 
-<div class="lg-main {selectedEntry ? 'lg-main--detail' : ''}">
-    <LogsFilterPanel
-        bind:kind
-        bind:range
-        bind:levels
-        bind:classifications
-        bind:services
-        bind:targetTypes
-        bind:actions
-        bind:agentId
-        bind:fromTime
-        bind:toTime
-        {facets}
-        {nodes}
-        onclear={clearFilters}
-    />
+<div class="db-content db-rail-page">
+    {#if error}<ErrorState message={error} onretry={refreshNow} />{/if}
 
-    <div class="lg-body">
-        <div class="lg-head">
-            <div>
-                <h1 class="db-title">Logs</h1>
-                <p class="db-sub">Every event from the cluster, stored on the cluster.</p>
-            </div>
-            <div class="db-actions">
-                <div class="cx-input-wrap db-search">
-                    <Search class="cx-i" aria-hidden="true" />
-                    <input class="cx-input cx-input--icon" type="search" placeholder="Search messages" aria-label="Search messages" bind:value={searchText} />
+    <SummaryStrip items={summary} label="Log counts" />
+
+    <div class="db-rail-layout">
+        <LogsFilterPanel
+            bind:kind
+            bind:range
+            bind:levels
+            bind:classifications
+            bind:services
+            bind:targetTypes
+            bind:actions
+            bind:agentId
+            bind:fromTime
+            bind:toTime
+            bind:searchText
+            {refreshing}
+            {facets}
+            {nodes}
+            onclear={clearFilters}
+            onrefresh={refreshNow}
+            onexport={exportCef}
+        />
+
+        <div class="db-rail-body">
+            <div class="db-rail-split" class:db-rail-split--single={!selectedEntry}>
+                <div class="db-rail-stack">
+                    <div class="cx-surface"><LogsTrend points={trend} /></div>
+                    <LogsTable
+                        {kind}
+                        {entries}
+                        selectedId={selectedEntry?.id ?? null}
+                        {loading}
+                        {offset}
+                        {total}
+                        {pageSize}
+                        {nodeLabel}
+                        {actorLabel}
+                        onselect={(entry) => (selectedEntry = entry)}
+                        onpage={(next) => (offset = next)}
+                        onsize={(size) => (pageSize = size)}
+                    />
                 </div>
-                <button class="cx-icon-btn lg-calendar" type="button" aria-label="Refresh" disabled={refreshing} onclick={refreshNow}>
-                    <RefreshCw class="cx-i {refreshing ? 'db-spin' : ''}" aria-hidden="true" />
-                </button>
-                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={exportCef}>
-                    <Download class="cx-i" aria-hidden="true" />
-                    Export as CEF
-                </button>
+
+                {#if selectedEntry}
+                    <LogDetailPanel entry={selectedEntry} {nodeLabel} {actorLabel} onclose={() => (selectedEntry = null)} />
+                {/if}
             </div>
         </div>
-
-        {#if error}<p class="cx-hint cx-hint--error" style="margin-bottom: 8px">{error}</p>{/if}
-
-        <LogsTrend points={trend} />
-
-        <LogsTable
-            {kind}
-            {entries}
-            selectedId={selectedEntry?.id ?? null}
-            {loading}
-            {offset}
-            {total}
-            pageLimit={PAGE_LIMIT}
-            {hasMore}
-            {nodeLabel}
-            {actorLabel}
-            onselect={(entry) => (selectedEntry = entry)}
-            onpage={(next) => (offset = next)}
-        />
     </div>
-
-    {#if selectedEntry}
-        <LogDetailPanel entry={selectedEntry} {nodeLabel} {actorLabel} onclose={() => (selectedEntry = null)} />
-    {/if}
 </div>

@@ -14,15 +14,18 @@
     ]);
 </script>
 
-<section class="cx-stage db-empty db-services" aria-labelledby="db-services-title" aria-busy={loading}>
-    <div class="cx-stage__canvas"></div>
-    <div class="cx-panel__head">
+<section class="cx-section" aria-labelledby="db-services-title" aria-busy={loading}>
+    <div class="cx-section__head">
         <div>
-            <h2 class="cx-panel__title" id="db-services-title">Services</h2>
-            <p class="cx-panel__sub">{loading ? "Loading services" : counts.total === 0 ? "Nothing running yet" : `${counts.total} in total`}</p>
+            <h2 id="db-services-title">Services</h2>
+            <p>{loading ? "Loading services" : counts.total === 0 ? "Nothing running yet" : `${counts.total} in total`}</p>
         </div>
+        <a class="cx-btn cx-btn--ghost cx-btn--sm" href="/resource-groups">
+            {hasWorkloads ? "Resource groups" : "Create your first VM"}
+            <ChevronRight class="cx-i cx-chev" aria-hidden="true" />
+        </a>
     </div>
-    <div class="db-list">
+    <div class="db-list cx-surface">
         {#each rows as row (row.label)}
             <a class="db-row" href={row.href} style="text-decoration: none">
                 <row.icon class="cx-i" aria-hidden="true" />
@@ -31,8 +34,4 @@
             </a>
         {/each}
     </div>
-    <a class="cx-btn cx-btn--secondary cx-btn--sm cx-btn--block" href="/resource-groups" style="margin-top: 16px">
-        {hasWorkloads ? "Go to resource groups" : "Create your first VM"}
-        <ChevronRight class="cx-i cx-chev" aria-hidden="true" />
-    </a>
 </section>

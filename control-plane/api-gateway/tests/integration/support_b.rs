@@ -218,6 +218,9 @@ fn bao_route(
     if let Some(key) = path.strip_prefix("csfx-kv/undelete/") {
         return undelete(store, key, body);
     }
+    if let Some(certificate) = test_support::fake_pki::respond(path, body) {
+        return (StatusCode::OK, Some(certificate));
+    }
     match path {
         "auth/approle/login" => (
             StatusCode::OK,
@@ -294,30 +297,15 @@ async fn builder_handler(method: Method, uri: Uri, bytes: Bytes) -> Response {
     reply(StatusCode::OK, Some(json!({})))
 }
 
-fn write_credentials() -> std::path::PathBuf {
-    let directory = std::env::temp_dir().join(format!("csfx-openbao-{}", Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let pair = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
-    let certificate = pair.cert.pem();
-    let files = [
-        ("openbao-ca", certificate.clone()),
-        ("openbao-client-certificate", certificate),
-        ("openbao-client-key", pair.signing_key.serialize_pem()),
-        ("openbao-role-id", "role".to_string()),
-        ("openbao-secret-id", "secret".to_string()),
-    ];
-    for (name, content) in files {
-        std::fs::write(directory.join(name), content).unwrap();
-    }
-    directory
-}
-
 fn bao_url() -> &'static str {
     BAO_URL.get_or_init(|| {
         let store: Shared = Shared::default();
         let router = Router::new().fallback(bao_handler).with_state(store);
         let url = serve(router);
-        std::env::set_var("CREDENTIALS_DIRECTORY", write_credentials());
+        std::env::set_var(
+            "CREDENTIALS_DIRECTORY",
+            test_support::fake_pki::openbao_credentials(),
+        );
         std::env::set_var("OPENBAO_ADDRS", &url);
         url
     })
@@ -470,12 +458,7 @@ fn install_ca() {
         std::fs::write(directory.join("setup-code"), SETUP_CODE).unwrap();
         std::env::set_var("CSFX_SETUP_CODE_FILE", directory.join("setup-code"));
         std::env::set_var("CSFX_JOIN_REQUEST_FILE", directory.join("join-request"));
-        let key = rcgen::KeyPair::generate().unwrap();
-        let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
-        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-        let certificate = params.self_signed(&key).unwrap();
-        std::env::set_var("CSFX_CA_CERT_PEM", certificate.pem());
-        std::env::set_var("CSFX_CA_KEY_PEM", key.serialize_pem());
+        std::env::set_var("CSFX_CA_CERT_PEM", test_support::fake_pki::root_pem());
     });
 }
 

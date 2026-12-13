@@ -1,10 +1,14 @@
 <script lang="ts">
     import { HardDrive } from "@lucide/svelte";
     import type { DiskInfo } from "$lib/api/nodes";
-    import EmptyState from "$lib/components/dashboard/empty-state.svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import ErrorState from "$lib/components/design-system/error-state.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import SummaryStrip, { type SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
     import { usageTone } from "$lib/utils/dashboard";
     import { formatCapacity } from "$lib/utils/format";
     import { diskUsage, smartTone } from "$lib/utils/node-detail";
+    import { statusLabel } from "$lib/utils/tone";
 
     type Props = { hostname: string; disks: DiskInfo[]; loading: boolean; error: string | null };
 
@@ -12,49 +16,41 @@
 
     const totalBytes = $derived(disks.reduce((sum, disk) => sum + disk.total_bytes, 0));
     const usedBytes = $derived(disks.reduce((sum, disk) => sum + disk.used_bytes, 0));
+    const failing = $derived(disks.filter((disk) => smartTone(disk.smart?.health) === "danger").length);
+    const temperatures = $derived(disks.flatMap((disk) => (disk.smart?.temperature_celsius == null ? [] : [disk.smart.temperature_celsius])));
+    const summary = $derived<SummaryItem[]>([
+        { label: "Devices", value: disks.length, detail: `on ${hostname}` },
+        { label: "Capacity", value: formatCapacity(totalBytes), detail: `· ${formatCapacity(usedBytes)} used`, usage: totalBytes > 0 ? usedBytes / totalBytes : null },
+        { label: "Health", value: failing, detail: failing === 1 ? "device failing" : "devices failing" },
+        { label: "Hottest", value: temperatures.length ? `${Math.max(...temperatures)} °C` : "—", detail: "SMART temperature" },
+    ]);
 
-    function deviceName(disk: DiskInfo): string {
-        return disk.device.split("/").pop() ?? disk.device;
-    }
-
-    function smartLabel(disk: DiskInfo): string {
-        return disk.smart ? disk.smart.health.charAt(0).toUpperCase() + disk.smart.health.slice(1).toLowerCase() : "No data";
-    }
+    const deviceName = (disk: DiskInfo) => disk.device.split("/").pop() ?? disk.device;
 </script>
 
 {#if error}
-    <p class="cx-hint cx-hint--error">{error}</p>
+    <ErrorState title="Could not load disks" message={error} />
 {:else if loading}
     <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
+{:else if disks.length === 0}
+    <EmptyState icon={HardDrive} title="No disks detected" description="Block devices reported by the agent on {hostname} appear here." />
 {:else}
-    <section class="cx-panel" aria-labelledby="sv-devices">
-        <div class="cx-panel__head">
-            <div>
-                <h2 class="cx-panel__title" id="sv-devices">Disks</h2>
-                <p class="cx-panel__sub">
-                    {#if disks.length === 0}
-                        Block devices reported by {hostname}
-                    {:else}
-                        {disks.length} {disks.length === 1 ? "device" : "devices"} on {hostname} &middot; {formatCapacity(usedBytes)} used of {formatCapacity(totalBytes)}
-                    {/if}
-                </p>
-            </div>
-        </div>
-        {#if disks.length === 0}
-            <EmptyState icon={HardDrive} label="No disks detected on this node" />
-        {:else}
-            <div class="db-scroll">
-                <table class="cx-table">
+    <div class="cx-sections">
+        <SummaryStrip items={summary} label="Storage" />
+        <section class="cx-section" aria-labelledby="nd-disks">
+            <div class="cx-section__head"><div><h2 id="nd-disks">Disks</h2><p>Block devices and their SMART health</p></div></div>
+            <div class="cx-table-frame">
+                <table class="cx-table cx-data-table">
                     <thead>
-                        <tr><th>Device</th><th>Model</th><th>Type</th><th>Mount point</th><th>Usage</th><th>Used</th><th>Size</th><th>Health</th></tr>
+                        <tr><th>Device</th><th>Model</th><th>Type</th><th>Mount point</th><th>Usage</th><th>Size</th><th>Temperature</th><th>Health</th></tr>
                     </thead>
                     <tbody>
                         {#each disks as disk (disk.device)}
                             {@const usage = diskUsage(disk)}
                             <tr>
-                                <td class="cx-num" style="color: var(--ink)">{deviceName(disk)}</td>
-                                <td>{disk.model ?? "—"}</td>
-                                <td>{disk.media_type}</td>
+                                <td><b class="cx-num">{deviceName(disk)}</b></td>
+                                <td class="cx-soft">{disk.model ?? "—"}</td>
+                                <td>{disk.media_type.toUpperCase()}</td>
                                 <td class="cx-num">{disk.mount_point ?? "—"}</td>
                                 <td>
                                     <div class="cx-usage {usageTone(usage) ? `cx-usage--${usageTone(usage)}` : ''}">
@@ -62,14 +58,14 @@
                                         <span class="cx-usage__value">{usage.toFixed(0)}%</span>
                                     </div>
                                 </td>
-                                <td class="cx-num">{formatCapacity(disk.used_bytes)}</td>
-                                <td class="cx-num">{formatCapacity(disk.total_bytes)}</td>
-                                <td><span class="cx-badge {smartTone(disk.smart?.health) ? `cx-badge--${smartTone(disk.smart?.health)}` : ''}">{smartLabel(disk)}</span></td>
+                                <td class="cx-num">{formatCapacity(disk.used_bytes)} / {formatCapacity(disk.total_bytes)}</td>
+                                <td class="cx-num">{disk.smart?.temperature_celsius == null ? "—" : `${disk.smart.temperature_celsius} °C`}</td>
+                                <td><StatusIndicator tone={smartTone(disk.smart?.health)} label={disk.smart ? statusLabel(disk.smart.health) : "No data"} /></td>
                             </tr>
                         {/each}
                     </tbody>
                 </table>
             </div>
-        {/if}
-    </section>
+        </section>
+    </div>
 {/if}

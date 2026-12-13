@@ -97,9 +97,11 @@ async fn proxy_ticket_payload_names_agent_and_workload() {
     let pki = common::pki_service(common::migrated_database().await);
     let agent_id = Uuid::new_v4();
 
-    let ticket = pki.sign_proxy_ticket(agent_id, "workload-1").unwrap();
+    let ticket = pki.sign_proxy_ticket(agent_id, "workload-1").await.unwrap();
 
     let payload = String::from_utf8(URL_SAFE_NO_PAD.decode(ticket.payload).unwrap()).unwrap();
     assert!(payload.starts_with(&format!("{}.workload-1.", agent_id)));
     assert!(!ticket.signature.is_empty());
+    let chain = String::from_utf8(URL_SAFE_NO_PAD.decode(ticket.chain).unwrap()).unwrap();
+    assert_eq!(chain.matches("-----BEGIN CERTIFICATE-----").count(), 2);
 }

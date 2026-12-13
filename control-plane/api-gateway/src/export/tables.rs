@@ -14,7 +14,7 @@ const fn table(name: &'static str) -> ConfigTable {
     }
 }
 
-pub const TABLES: [ConfigTable; 14] = [
+pub const TABLES: [ConfigTable; 13] = [
     ConfigTable {
         name: "system_settings",
         key: &["key"],
@@ -33,7 +33,6 @@ pub const TABLES: [ConfigTable; 14] = [
     table("identity_providers"),
     table("idp_group_mappings"),
     table("user_identities"),
-    table("user_ssh_keys"),
     table("resource_groups"),
     table("networks"),
     table("network_policies"),

@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
+    import SettingsSection from "$lib/components/settings/settings-section.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import Switch from "$lib/components/shell/switch.svelte";
     import { getNtfySettings, sendTestNotification, updateNtfySettings, type NtfySeverity } from "$lib/api/notifications";
 
@@ -91,20 +93,16 @@
     onMount(load);
 </script>
 
-{#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-
-<SettingsPage title="Notifications" description="Publish cluster alerts such as high container load or node failures to ntfy.">
-    <section class="cx-panel st-panel" aria-labelledby="st-ntfy">
-        <div>
-            <h3 id="st-ntfy">ntfy</h3>
-            <p>Every new alert is published to the topic below when it reaches the minimum severity.</p>
-        </div>
+<SettingsPage title="Notifications" description="Publish cluster alerts such as high container load or node failures to ntfy." {error}>
+    <SettingsSection id="st-ntfy" title="ntfy" description="Every new alert is published to the topic below when it reaches the minimum severity.">
+        {#snippet actions()}
+            {#if !loading}<StatusIndicator tone={enabled ? "success" : ""} label={enabled ? "Publishing" : "Off"} />{/if}
+        {/snippet}
         {#if loading}
             <div class="db-skeleton db-skeleton--row" style="width: 280px" aria-hidden="true"></div>
         {:else}
             <form
-                class="st-panel"
-                style="padding: 0"
+                class="st-surface"
                 onsubmit={(event) => {
                     event.preventDefault();
                     save();
@@ -145,8 +143,8 @@
                         {testing ? "Sending" : "Send test"}
                     </button>
                 </div>
-                {#if notice}<p class="cx-hint" style="color: var(--success)">{notice}</p>{/if}
+                {#if notice}<StatusIndicator tone="success" label={notice} />{/if}
             </form>
         {/if}
-    </section>
+    </SettingsSection>
 </SettingsPage>

@@ -18,21 +18,24 @@
         powerOffNode,
         rebootNode,
         removeNode,
+        renameNode,
         uncordonNode,
         type DiskInfo,
         type Node,
     } from "$lib/api/nodes";
     import { listWorkloads, type Workload } from "$lib/api/resource-groups";
+    import ErrorState from "$lib/components/design-system/error-state.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import NodeAlertsTab from "$lib/components/nodes/detail/node-alerts-tab.svelte";
     import NodeDetailHeader from "$lib/components/nodes/detail/node-detail-header.svelte";
     import NodeHardwareTab from "$lib/components/nodes/detail/node-hardware-tab.svelte";
     import { NodeLiveMetrics } from "$lib/components/nodes/detail/node-live.svelte";
     import NodeMaintenanceDialog from "$lib/components/nodes/detail/node-maintenance-dialog.svelte";
+    import NodeRenameDialog from "$lib/components/nodes/detail/node-rename-dialog.svelte";
     import NodeNetworkTab from "$lib/components/nodes/detail/node-network-tab.svelte";
     import NodeStorageTab from "$lib/components/nodes/detail/node-storage-tab.svelte";
     import NodeSummaryTab from "$lib/components/nodes/detail/node-summary-tab.svelte";
-    import NodeTasksTab from "$lib/components/nodes/detail/node-tasks-tab.svelte";
     import NodeWorkloadsTab from "$lib/components/nodes/detail/node-workloads-tab.svelte";
     import { NODE_TABS, type NodeActions, type NodeTab } from "$lib/components/nodes/detail/types";
     import { maintenanceLabel } from "$lib/utils/nodes";
@@ -65,14 +68,14 @@
 
     let maintenanceDialog = $state<ReturnType<typeof NodeMaintenanceDialog> | null>(null);
     let maintenanceError = $state<string | null>(null);
+    let renameDialog = $state<ReturnType<typeof NodeRenameDialog> | null>(null);
+    let renameError = $state<string | null>(null);
     let now = $state(Date.now());
 
     const openAlerts = $derived(alerts.filter((alert) => alert.status === "open"));
     const inMaintenance = $derived(node?.maintenance_until != null && new Date(node.maintenance_until).getTime() > now);
     const maintenanceRemaining = $derived(inMaintenance && node?.maintenance_until ? maintenanceLabel(node.maintenance_until) || null : null);
-    const tabs = $derived(
-        NODE_TABS.map((tab) => ({ ...tab, label: tab.id === "alerts" && openAlerts.length ? `Alerts ${openAlerts.length}` : tab.label })),
-    );
+    const tabs = $derived(NODE_TABS.map((tab) => (tab.id === "alerts" && openAlerts.length ? { ...tab, count: openAlerts.length } : tab)));
 
     async function load<T>(task: () => Promise<T>, apply: (value: T) => void, fail: (message: string) => void, fallback: string) {
         try {
@@ -139,6 +142,13 @@
         maintenanceError = actionError;
     }
 
+    async function rename(name: string) {
+        renameError = null;
+        await runAction((id) => renameNode(id, name), "Failed to rename node");
+        if (!actionError) renameDialog?.close();
+        renameError = actionError;
+    }
+
     async function removeFromCluster() {
         await runAction(
             async (id) => {
@@ -146,23 +156,27 @@
                 await goto("/nodes");
             },
             "Failed to remove node",
-            `Remove ${node?.hostname} from the cluster? Its certificate is revoked and it must join again to return.`,
+            `Remove ${node?.name} from the cluster? Its certificate is revoked and it must join again to return.`,
             false,
         );
     }
 
     const actions: NodeActions = {
+        rename: () => {
+            renameError = null;
+            renameDialog?.open();
+        },
         startMaintenance: () => {
             maintenanceError = null;
             maintenanceDialog?.open();
         },
         endMaintenance: () => runAction(clearNodeMaintenance, "Failed to clear maintenance"),
-        reboot: () => runAction(rebootNode, "Failed to reboot node", `Reboot ${node?.hostname}? This will restart the host and briefly disconnect all workloads on it.`),
+        reboot: () => runAction(rebootNode, "Failed to reboot node", `Reboot ${node?.name}? This will restart the host and briefly disconnect all workloads on it.`),
         cordon: () => runAction(cordonNode, "Failed to cordon node"),
         uncordon: () => runAction(uncordonNode, "Failed to uncordon node"),
-        drain: () => runAction(drainNode, "Failed to drain node", `Drain ${node?.hostname}? All workloads will be rescheduled to other nodes and this node will stop receiving new ones.`),
+        drain: () => runAction(drainNode, "Failed to drain node", `Drain ${node?.name}? All workloads will be rescheduled to other nodes and this node will stop receiving new ones.`),
         remove: removeFromCluster,
-        powerOff: () => runAction(powerOffNode, "Failed to power off node", `Power off ${node?.hostname}? The host will shut down and stop all workloads on it.`),
+        powerOff: () => runAction(powerOffNode, "Failed to power off node", `Power off ${node?.name}? The host will shut down and stop all workloads on it.`),
     };
 
     $effect(() => {
@@ -185,16 +199,24 @@
     });
 
     $effect(() => {
-        breadcrumb.set(node?.hostname ?? null);
+        breadcrumb.set(node?.name ?? null);
         return () => breadcrumb.set(null);
     });
 </script>
+
+{#snippet metricsPending()}
+    {#if live.error}
+        <ErrorState title="No live metrics" message="{node?.name} has not reported metrics yet. {live.error}." />
+    {:else}
+        <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
+    {/if}
+{/snippet}
 
 <div class="db-content">
     {#if loading}
         <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
     {:else if error || !node}
-        <p class="cx-hint cx-hint--error">{error ?? "Node not found"}</p>
+        <ErrorState title="Could not load node" message={error ?? "Node not found"} />
     {:else}
         <NodeDetailHeader
             {node}
@@ -203,44 +225,35 @@
             {inMaintenance}
             busy={actionBusy}
             {actions}
-        />
+        >
+            <PageTabs {tabs} active={activeTab} label="Node sections" onselect={(id) => (activeTab = id)} />
+        </NodeDetailHeader>
 
         {#if actionError}<p class="cx-hint cx-hint--error">{actionError}</p>{/if}
 
-        <div class="nd-tabs">
-            <div class="cx-tabs cx-tabs--contained cx-tabs--sm" role="tablist" aria-label="Node sections">
-                {#each tabs as tab (tab.id)}
-                    <button class="cx-tab" role="tab" type="button" aria-selected={activeTab === tab.id} onclick={() => (activeTab = tab.id)}>
-                        {tab.label}
-                    </button>
-                {/each}
-            </div>
-        </div>
-
         {#if activeTab === "summary"}
-            <NodeSummaryTab {node} metrics={live.metrics} history={live.history} {openAlerts} {alertsLoading} onviewalerts={() => (activeTab = "alerts")} />
+            <NodeSummaryTab {node} metrics={live.metrics} history={live.history} {openAlerts} {alertsLoading} workloadCount={workloads.length} onviewalerts={() => (activeTab = "alerts")} />
         {:else if activeTab === "hardware"}
             {#if live.metrics}
                 <NodeHardwareTab {node} metrics={live.metrics} />
             {:else}
-                <p class="cx-hint">{live.error ?? "Loading"}</p>
+                {@render metricsPending()}
             {/if}
         {:else if activeTab === "storage"}
-            <NodeStorageTab hostname={node.hostname} {disks} loading={disksLoading} error={disksError} />
+            <NodeStorageTab hostname={node.name} {disks} loading={disksLoading} error={disksError} />
         {:else if activeTab === "workloads"}
-            <NodeWorkloadsTab hostname={node.hostname} {workloads} loading={workloadsLoading} error={workloadsError} />
+            <NodeWorkloadsTab hostname={node.name} {workloads} loading={workloadsLoading} error={workloadsError} />
         {:else if activeTab === "network"}
             {#if live.metrics}
                 <NodeNetworkTab {node} metrics={live.metrics} history={live.history} />
             {:else}
-                <p class="cx-hint">{live.error ?? "Loading"}</p>
+                {@render metricsPending()}
             {/if}
-        {:else if activeTab === "alerts"}
-            <NodeAlertsTab {alerts} loading={alertsLoading} error={alertsError} onresolve={resolveAlert} />
         {:else}
-            <NodeTasksTab />
+            <NodeAlertsTab {alerts} loading={alertsLoading} error={alertsError} onresolve={resolveAlert} />
         {/if}
     {/if}
 </div>
 
+<NodeRenameDialog bind:this={renameDialog} current={node?.name ?? ""} busy={actionBusy} error={renameError} onsubmit={rename} />
 <NodeMaintenanceDialog bind:this={maintenanceDialog} busy={actionBusy} error={maintenanceError} onsubmit={startMaintenance} />

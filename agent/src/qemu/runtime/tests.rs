@@ -68,7 +68,8 @@ fn identifiers_fit_linux_interface_limits() {
     let id = "12345678-1234-1234-1234-123456789abc";
     assert_eq!(short_id(id), "12345678123");
     assert_eq!(format!("{TAP_DEVICE_PREFIX}{}", short_id(id)).len(), 15);
-    assert_eq!(unit_name(id), "csfx-qemu-12345678123");
+    assert_eq!(unit_name(id), format!("csfx-vmm-qemu@{id}"));
+    assert_eq!(legacy_unit_name(id), "csfx-qemu-12345678123");
     assert!(boot_disk_path(id).ends_with(&format!("{id}/boot.img")));
     assert!(iso_cache_path(id).ends_with("install.iso"));
     assert!(!qemu_bin_path().is_empty());
@@ -191,7 +192,10 @@ async fn units_are_stopped_by_their_derived_name() {
         stop_unit("0123456789abcdef").await;
         assert_eq!(
             tools.calls("systemctl"),
-            vec![format!("stop {}", unit_name("0123456789abcdef"))]
+            vec![
+                format!("stop {}", unit_name("0123456789abcdef")),
+                format!("stop {}", legacy_unit_name("0123456789abcdef")),
+            ]
         );
     }
     let tools = FakeTools::install(&[("systemctl", "echo 'not loaded' >&2\nexit 5")]);

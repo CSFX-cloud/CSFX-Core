@@ -12,6 +12,10 @@ pub fn builder(timeout: Duration) -> ClientBuilder {
 
 pub const CA_CERT_PATH_ENV: &str = "CSFX_CA_CERT_PATH";
 
+pub fn cluster_ca_pem() -> Option<String> {
+    std::fs::read_to_string(std::env::var(CA_CERT_PATH_ENV).ok()?).ok()
+}
+
 fn load_cluster_ca(path: &str) -> Certificate {
     let pem = std::fs::read(path).expect("failed to read cluster ca");
     Certificate::from_pem(&pem).expect("failed to parse cluster ca")

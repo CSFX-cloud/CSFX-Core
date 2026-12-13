@@ -29,6 +29,7 @@ cmd_map() {
   file="$DIR/$spec.img"
   mkdir -p "$(dirname "$file")"
   [ -f "$file" ] || truncate -s "$SIZE" "$file"
+  chown --reference="$DIR" "$(dirname "$file")" "$file"
   [ -z "$(mapped_device "$file")" ] || fail "image already mapped image=$spec"
   device="$(losetup --find --show "$file")"
   log INFO "mapped image=$spec device=$device"
@@ -58,7 +59,7 @@ cmd_resize() {
   [ -f "$file" ] || fail "image not found image=$spec"
   truncate -s "${size_mb}M" "$file"
   device="$(mapped_device "$file")"
-  [ -z "$device" ] || losetup --set-capacity "$device"
+  [ -z "$device" ] || losetup --set-capacity "$device" || log WARN "capacity refresh needs root, remap to see the new size image=$spec"
   log INFO "resized image=$spec size_mb=$size_mb"
 }
 

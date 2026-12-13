@@ -168,7 +168,7 @@ services:
       SCHEDULER_SERVICE_URL: http://scheduler:8002
       CSFX_SITE_CALLBACK_URL: ${CSFX_SITE_CALLBACK_URL:-http://site-builder:8007}
       CSFX_SITE_SECRET: ${CSFX_SITE_SECRET:-dev_site_secret_change_in_production}
-      CSFX_SITE_BUILDER_IMAGE: ${CSFX_SITE_BUILDER_IMAGE:-ghcr.io/csfx-cloud/csfx-site-builder:latest}
+      CSFX_SITE_BUILDER_IMAGE: ${CSFX_SITE_BUILDER_IMAGE:-ghcr.io/csfx-cloud/csfx-site-builder@sha256:e260f46e1437669eb3979d2151a472ee89741b35a290a090c17e75e1326dd4ea}
       CSFX_SITE_REGISTRY: ${CSFX_SITE_REGISTRY:-}
       CSFX_SITE_PREVIEW_DOMAIN: ${CSFX_SITE_PREVIEW_DOMAIN:-}
     ports:

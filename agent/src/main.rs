@@ -5,6 +5,7 @@ mod bootstrap;
 mod cgroup_stats;
 mod cidr;
 mod client;
+mod cluster_secrets;
 mod cmd;
 mod config;
 mod disks;
@@ -20,6 +21,7 @@ mod master_join;
 mod mgmt_up;
 mod nftables;
 mod pki;
+mod proxy_ticket;
 mod qemu;
 mod rbd;
 mod reconcile;
@@ -33,7 +35,6 @@ mod runtime;
 mod server;
 mod spec;
 mod ssh_control;
-mod ssh_keys;
 mod start_tracker;
 mod state;
 mod storage_cleanup;
@@ -43,11 +44,12 @@ mod testing;
 mod update_watch;
 mod vip_sync;
 mod vm_host;
+mod vmm_launch;
+mod vmm_unit;
 mod wg_identity;
 mod wireguard;
 
-use anyhow::{Context, Result};
-use tracing::info;
+use anyhow::Result;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -68,8 +70,26 @@ async fn main() -> Result<()> {
     if command.as_deref() == Some("--mgmt-up") {
         return mgmt_up::run().await;
     }
-    if command.as_deref() == Some("--authorized-keys") {
-        return authorized_keys(args.next()).await;
+    if command.as_deref() == Some("--ssh-principals") {
+        return ssh_control::print_principals(args.next());
+    }
+    if command.as_deref() == Some("--vmm-prepare") {
+        return vmm_launch::prepare(args.next(), args.next());
+    }
+    if command.as_deref() == Some("--vmm-started") {
+        return vmm_launch::started(args.next(), args.next());
+    }
+    if command.as_deref() == Some("--vmm-cleanup") {
+        return vmm_launch::cleanup(args.next(), args.next());
+    }
+    if command.as_deref() == Some("--vmm-exec") {
+        return vmm_launch::exec(args.next(), args.next());
+    }
+    if command.as_deref() == Some("--grow-filesystem") {
+        return rbd::grow_filesystem_in_unit(args.next());
+    }
+    if command.as_deref() == Some("--rbd") {
+        return rbd::run_in_unit(args.next(), args.next()).await;
     }
 
     let join_ticket = bootstrap::join_ticket()?;
@@ -79,15 +99,4 @@ async fn main() -> Result<()> {
         Some("--sync-vip") => vip_sync::run(&gateway_url).await,
         _ => bootstrap::run(gateway_url, join_ticket).await,
     }
-}
-
-async fn authorized_keys(username: Option<String>) -> Result<()> {
-    let Some(username) = username else {
-        info!("No username given, nothing to authorize");
-        return Ok(());
-    };
-    let config = config::load_config().context("Failed to load daemon config")?;
-    let gateway_url = bootstrap::effective_gateway_url(config.gateway_url);
-    ssh_keys::run_authorized_keys_command(&gateway_url, config.agent_id, &username).await;
-    Ok(())
 }

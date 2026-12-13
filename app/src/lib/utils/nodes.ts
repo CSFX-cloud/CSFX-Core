@@ -1,7 +1,8 @@
-import type { Node, NodeMetrics } from "$lib/api/nodes";
+import type { ClusterStats, Node, NodeMetrics } from "$lib/api/nodes";
+import type { SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
+import { formatCapacity, formatPercent } from "$lib/utils/format";
 
 export type SortColumn = "hostname" | "status" | "cpu" | "memory" | "disk";
-export type StatusTab = "all" | "online" | "offline";
 
 const PERCENT = 100;
 const MINUTE_MS = 60_000;
@@ -24,7 +25,7 @@ export function diskPercent(metrics: NodeMetrics | undefined): number | null {
 export function sortValue(node: Node, metrics: NodeMetrics | undefined, column: SortColumn): number | string {
     switch (column) {
         case "hostname":
-            return node.hostname.toLowerCase();
+            return node.name.toLowerCase();
         case "status":
             return node.status.toLowerCase();
         case "cpu":
@@ -36,14 +37,27 @@ export function sortValue(node: Node, metrics: NodeMetrics | undefined, column: 
     }
 }
 
-export function matchesTab(node: Node, tab: StatusTab): boolean {
-    return tab === "all" || node.status.toLowerCase() === tab;
+export function matchesStatus(node: Node, status: string): boolean {
+    return status === "" || node.status.toLowerCase() === status;
+}
+
+const share = (percent: number | null) => (percent === null ? null : percent / PERCENT);
+
+export function clusterSummaryItems(stats: ClusterStats): SummaryItem[] {
+    const memory = ratio(stats.used_memory_bytes, stats.total_memory_bytes);
+    const disk = ratio(stats.used_disk_bytes, stats.total_disk_bytes);
+    return [
+        { label: "Nodes online", value: stats.online_count, detail: `of ${stats.node_count} · ${stats.node_count - stats.online_count} offline` },
+        { label: "Compute", value: stats.total_cpu_cores, detail: `vCPU · ${formatPercent(stats.avg_cpu_usage_percent)} in use`, usage: share(stats.avg_cpu_usage_percent) },
+        { label: "Memory", value: formatCapacity(stats.used_memory_bytes), detail: `of ${formatCapacity(stats.total_memory_bytes)}`, usage: share(memory) },
+        { label: "Disk", value: formatCapacity(stats.used_disk_bytes), detail: `of ${formatCapacity(stats.total_disk_bytes)}`, usage: share(disk) },
+    ];
 }
 
 export function matchesQuery(node: Node, query: string): boolean {
     const needle = query.trim().toLowerCase();
     if (!needle) return true;
-    return node.hostname.toLowerCase().includes(needle) || (node.ip_address ?? "").includes(needle);
+    return node.name.toLowerCase().includes(needle) || node.hostname.toLowerCase().includes(needle) || (node.ip_address ?? "").includes(needle);
 }
 
 export function isInMaintenance(node: Node): boolean {
@@ -64,11 +78,12 @@ export function formatHeartbeat(value: string | null): string {
 }
 
 export function nodesCsv(nodes: Node[], metricsById: Map<string, NodeMetrics>): string {
-    const header = ["ID", "Hostname", "IP", "OS", "Architecture", "Status", "CPU %", "Memory %", "Disk %", "Heartbeat"];
+    const header = ["ID", "Name", "Hostname", "IP", "OS", "Architecture", "Status", "CPU %", "Memory %", "Disk %", "Heartbeat"];
     const rows = nodes.map((node) => {
         const metrics = metricsById.get(node.id);
         return [
             node.id,
+            node.name,
             node.hostname,
             node.ip_address ?? "",
             `${node.os_type} ${node.os_version}`,

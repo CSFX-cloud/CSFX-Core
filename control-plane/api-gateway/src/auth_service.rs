@@ -1,8 +1,8 @@
 use chrono::{DateTime, Duration, Utc};
-use entity::{invalid_jwt, key, user, user_ssh_keys, InvalidJwt, Key, User, UserSshKeys};
+use entity::{invalid_jwt, key, user, InvalidJwt, Key, User};
 use sea_orm::{
     sea_query::OnConflict, ActiveModelTrait, ActiveValue, ColumnTrait, DatabaseConnection, DbErr,
-    EntityTrait, QueryFilter, Set, TransactionTrait,
+    EntityTrait, QueryFilter, Set,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
@@ -135,16 +135,10 @@ impl AuthService {
         if user_ids.is_empty() {
             return Ok(());
         }
-        let txn = self.db.begin().await?;
-        UserSshKeys::delete_many()
-            .filter(user_ssh_keys::Column::UserId.is_in(user_ids.iter().copied()))
-            .exec(&txn)
-            .await?;
         User::delete_many()
             .filter(user::Column::Id.is_in(user_ids.iter().copied()))
-            .exec(&txn)
+            .exec(&self.db)
             .await?;
-        txn.commit().await?;
         cache_sync::invalidate(&self.db).await;
         Ok(())
     }

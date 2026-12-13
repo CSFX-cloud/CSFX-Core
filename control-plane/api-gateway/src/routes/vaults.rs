@@ -51,6 +51,13 @@ impl IntoResponse for ApiError {
             VaultError::Invalid(reason) => (StatusCode::BAD_REQUEST, (*reason).to_string()),
             VaultError::Forbidden(reason) => (StatusCode::FORBIDDEN, (*reason).to_string()),
             VaultError::TimedOut => (StatusCode::GATEWAY_TIMEOUT, self.0.to_string()),
+            VaultError::Provisioning(_) => {
+                tracing::warn!(error = %self.0, "vault principal provisioning failed");
+                (
+                    StatusCode::BAD_GATEWAY,
+                    "vault principal provisioning failed".to_string(),
+                )
+            }
             VaultError::Store(OpenBaoError::Rejected { status: 404, .. }) => {
                 (StatusCode::NOT_FOUND, "secret not found".to_string())
             }

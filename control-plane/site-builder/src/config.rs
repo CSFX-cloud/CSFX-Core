@@ -5,7 +5,8 @@ const DEFAULT_KEEP_DEPLOYMENTS: usize = 5;
 const DEFAULT_PORT: u16 = 8007;
 const DEFAULT_EDGE_PORT: u16 = 8008;
 const DEFAULT_BUILD_TIMEOUT_SECS: u64 = 900;
-const DEFAULT_BUILDER_IMAGE: &str = "ghcr.io/csfx-cloud/csfx-site-builder:latest";
+const DIGEST_MARKER: &str = "@sha256:";
+const DIGEST_LENGTH: usize = 64;
 const DEFAULT_SCHEDULER_URL: &str = "http://localhost:8002";
 
 pub struct Config {
@@ -13,7 +14,7 @@ pub struct Config {
     pub edge_port: u16,
     pub callback_url: String,
     pub secret: String,
-    pub builder_image: String,
+    pub builder_image: Option<String>,
     pub registry: Option<String>,
     pub registry_insecure: bool,
     pub registry_mirror: Option<String>,
@@ -40,6 +41,21 @@ fn parsed<T: std::str::FromStr>(name: &str, default: T) -> Result<T> {
     }
 }
 
+fn is_digest_pinned(image: &str) -> bool {
+    image.split_once(DIGEST_MARKER).is_some_and(|(_, digest)| {
+        digest.len() == DIGEST_LENGTH && digest.chars().all(|c| c.is_ascii_hexdigit())
+    })
+}
+
+fn builder_image() -> Option<String> {
+    let image = optional("CSFX_SITE_BUILDER_IMAGE");
+    let pinned = image.filter(|image| is_digest_pinned(image));
+    if pinned.is_none() {
+        tracing::error!("builds are disabled: CSFX_SITE_BUILDER_IMAGE is not pinned by digest");
+    }
+    pinned
+}
+
 impl Config {
     pub fn from_environment() -> Result<Self> {
         Ok(Self {
@@ -50,8 +66,7 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             secret: optional("CSFX_SITE_SECRET").context("CSFX_SITE_SECRET must be set")?,
-            builder_image: optional("CSFX_SITE_BUILDER_IMAGE")
-                .unwrap_or_else(|| DEFAULT_BUILDER_IMAGE.to_string()),
+            builder_image: builder_image(),
             registry: optional("CSFX_SITE_REGISTRY"),
             registry_insecure: flag("CSFX_SITE_REGISTRY_INSECURE"),
             registry_mirror: optional("CSFX_REGISTRY_MIRROR"),
@@ -64,5 +79,29 @@ impl Config {
                 DEFAULT_BUILD_TIMEOUT_SECS,
             )?),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digest_pinned_images_are_accepted() {
+        let image = format!(
+            "ghcr.io/csfx-cloud/csfx-site-builder@sha256:{}",
+            "a".repeat(64)
+        );
+        assert!(is_digest_pinned(&image));
+    }
+
+    #[test]
+    fn mutable_tags_and_malformed_digests_are_rejected() {
+        assert!(!is_digest_pinned(
+            "ghcr.io/csfx-cloud/csfx-site-builder:latest"
+        ));
+        assert!(!is_digest_pinned(
+            "ghcr.io/csfx-cloud/csfx-site-builder@sha256:abc"
+        ));
     }
 }

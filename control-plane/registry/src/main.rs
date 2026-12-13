@@ -29,8 +29,15 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(24);
 
-    let pki_service = services::pki::PkiService::new(db_conn.clone(), cert_ttl_hours)
-        .expect("Failed to initialize PKI service");
+    let openbao =
+        shared::openbao::OpenBao::from_environment().expect("Failed to configure OpenBao client");
+    let ca_cert_pem = shared::http::cluster_ca_pem().expect("Failed to read the cluster CA");
+    let pki_service = services::pki::PkiService::new(
+        db_conn.clone(),
+        openbao.clone(),
+        ca_cert_pem,
+        cert_ttl_hours,
+    );
 
     let token_manager = Arc::new(services::tokens::TokenManager::new(db_conn.clone()));
     let bootstrap_token_manager = Arc::new(services::bootstrap_tokens::BootstrapTokenManager::new(
@@ -67,6 +74,7 @@ async fn main() -> anyhow::Result<()> {
         api_key_manager: api_key_manager.clone(),
         agent_registry: agent_registry.clone(),
         pki_service: Arc::new(pki_service),
+        openbao,
         mgmt_ipam,
         db: db_conn.clone(),
         scheduler_url,

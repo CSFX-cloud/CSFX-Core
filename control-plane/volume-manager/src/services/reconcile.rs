@@ -1,3 +1,4 @@
+use crate::ceph::storage::pool_spec;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -139,6 +140,8 @@ impl Reconciler {
     async fn list_pool_images(&self, rows: &[RowView]) -> anyhow::Result<HashSet<ImageKey>> {
         let mut pools: HashSet<&str> = rows.iter().map(|row| row.pool.as_str()).collect();
         pools.insert(db::DEFAULT_POOL);
+        let namespaced_default = format!("{}/{}", db::DEFAULT_POOL, pool_spec::NAMESPACE);
+        pools.insert(&namespaced_default);
 
         let mut images = HashSet::new();
         for pool in pools {

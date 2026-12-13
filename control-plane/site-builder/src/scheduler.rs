@@ -29,7 +29,7 @@ impl SchedulerClient {
         let response = self
             .client
             .post(format!("{}/workloads", self.base))
-            .signed()
+            .signed("scheduler")
             .json(request)
             .send()
             .await
@@ -51,7 +51,7 @@ impl SchedulerClient {
         let response = self
             .client
             .delete(format!("{}/workloads/{workload_id}", self.base))
-            .signed()
+            .signed("scheduler")
             .send()
             .await
             .map_err(failure)?;
@@ -65,7 +65,7 @@ impl SchedulerClient {
         let workloads: Vec<Value> = self
             .client
             .get(format!("{}/workloads", self.base))
-            .signed()
+            .signed("scheduler")
             .send()
             .await
             .map_err(failure)?

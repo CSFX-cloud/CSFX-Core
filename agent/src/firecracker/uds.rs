@@ -1,10 +1,11 @@
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use tokio::net::UnixStream;
 
 const MAX_DIRECT_SOCKET_PATH_BYTES: usize = 100;
 
-pub fn via_directory_fd(directory: &std::fs::File, name: &std::ffi::OsStr) -> PathBuf {
+pub fn via_directory_fd(directory: &impl AsRawFd, name: &std::ffi::OsStr) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())).join(name)
 }
 
@@ -16,11 +17,26 @@ pub async fn connect(path: &Path) -> std::io::Result<UnixStream> {
     if direct {
         return UnixStream::connect(path).await;
     }
-    let directory = std::fs::File::open(parent)?;
+    let directory = open_path_only(parent)?;
     let reachable = via_directory_fd(&directory, name);
     let stream = UnixStream::connect(&reachable).await;
     drop(directory);
     stream
+}
+
+fn open_path_only(directory: &Path) -> std::io::Result<OwnedFd> {
+    let path =
+        std::ffi::CString::new(directory.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
+    let fd = unsafe {
+        libc::open(
+            path.as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
 #[cfg(test)]

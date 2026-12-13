@@ -186,8 +186,8 @@ fn spawn_inbound_server(
         info!("CSFX_AGENT_PORT not set, agent inbound server disabled");
         return;
     };
-    let ca_key = match server::load_ca_key() {
-        Ok(key) => Arc::new(key),
+    let ticket_trust = match crate::proxy_ticket::TicketTrust::load() {
+        Ok(trust) => Arc::new(trust),
         Err(e) => {
             error!(error = %e, "agent inbound server disabled, trusted CA unavailable");
             return;
@@ -199,7 +199,7 @@ fn spawn_inbound_server(
         workloads: workloads.clone(),
         agent_id,
         api_client: api_client.clone(),
-        ca_key,
+        ticket_trust,
     };
     tokio::spawn(async move {
         if let Err(e) = server::run(server_state, port).await {

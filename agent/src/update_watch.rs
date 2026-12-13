@@ -82,7 +82,7 @@ async fn stage(directory: &Path, release: &SignedRelease) -> anyhow::Result<()> 
     write_atomic(&directory.join(MANIFEST_FILE), &release.manifest).await
 }
 
-async fn write_atomic(path: &Path, content: &str) -> anyhow::Result<()> {
+pub(crate) async fn write_atomic(path: &Path, content: &str) -> anyhow::Result<()> {
     let staging = path.with_extension("tmp");
     fs::write(&staging, content).await?;
     fs::rename(&staging, path).await?;

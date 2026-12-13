@@ -181,6 +181,8 @@ pub struct CreateWorkloadRequest {
     pub topology_spread: TopologySpread,
     #[serde(default)]
     pub vm_config: Option<VmConfig>,
+    #[serde(default)]
+    pub exclude_masters: bool,
     #[serde(skip)]
     pub replaces: Option<Uuid>,
 }
@@ -335,6 +337,8 @@ pub struct AgentResources {
     pub spread_counts: HashMap<String, u32>,
     pub used_node_ports: HashMap<u16, Uuid>,
     pub architecture: String,
+    pub role: String,
+    pub tainted: bool,
 }
 
 #[cfg(test)]

@@ -79,6 +79,10 @@ impl AgentPki {
         std::fs::read_to_string(CERT_FILE).context("Failed to read agent certificate")
     }
 
+    pub fn load_key_pem() -> Result<String> {
+        std::fs::read_to_string(KEY_FILE).context("Failed to read agent key")
+    }
+
     pub fn load_ca_pem() -> Result<String> {
         std::fs::read_to_string(CA_FILE).context("Failed to read CA certificate")
     }

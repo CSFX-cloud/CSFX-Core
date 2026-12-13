@@ -1,6 +1,7 @@
 <script lang="ts">
     import "@fontsource-variable/inter/index.css";
     import "$lib/styles/csfx-design-system.css";
+    import "$lib/styles/csfx-components.css";
     import "$lib/styles/csfx-setup.css";
     import type { Snippet } from "svelte";
     import AuthStage from "$lib/components/auth/auth-stage.svelte";
@@ -18,7 +19,7 @@
                 </span>
             </div>
             <div class="cx-auth__body">
-                <div class="cx-auth__form" style="gap: 32px">
+                <div class="cx-auth__form" style="gap: 24px">
                     {@render children()}
                 </div>
             </div>

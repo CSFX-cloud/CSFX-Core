@@ -602,6 +602,7 @@ fn replacement_request(
             .as_ref()
             .and_then(|config| serde_json::from_value::<VmConfig>(config.clone()).ok())
             .map(|config| config.without_addresses()),
+        exclude_masters: old.exclude_masters,
         replaces: None,
     })
 }

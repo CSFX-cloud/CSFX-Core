@@ -3,15 +3,21 @@ import type { LogEntry } from '$lib/api/logs';
 export const LEVELS = ['ERROR', 'WARN', 'INFO', 'DEBUG'] as const;
 
 export const RANGES = [
-    { key: '1H', label: '1H', ms: 3_600_000 },
-    { key: '1D', label: '1D', ms: 86_400_000 },
-    { key: '1W', label: '1W', ms: 604_800_000 },
-    { key: '1M', label: '1M', ms: 2_592_000_000 },
+    { key: '1H', label: 'Last hour', ms: 3_600_000 },
+    { key: '1D', label: 'Last 24 hours', ms: 86_400_000 },
+    { key: '1W', label: 'Last 7 days', ms: 604_800_000 },
+    { key: '1M', label: 'Last 30 days', ms: 2_592_000_000 },
 ] as const;
 
-export type RangeKey = (typeof RANGES)[number]['key'] | 'custom';
+export const DEFAULT_RANGE = '1D';
+export const CUSTOM_RANGE = 'custom';
 
-export function rangeStart(range: RangeKey): string | undefined {
+export const RANGE_OPTIONS = [
+    ...RANGES.map(({ key, label }) => ({ value: key, label })),
+    { value: CUSTOM_RANGE, label: 'Custom range' },
+];
+
+export function rangeStart(range: string): string | undefined {
     const entry = RANGES.find((candidate) => candidate.key === range);
     return entry ? new Date(Date.now() - entry.ms).toISOString() : undefined;
 }

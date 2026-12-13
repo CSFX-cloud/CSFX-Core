@@ -139,6 +139,7 @@ pub struct ProxyTicketRequest {
 pub struct ProxyTicketResponse {
     pub payload: String,
     pub signature: String,
+    pub chain: String,
 }
 
 pub async fn issue_proxy_ticket(
@@ -156,6 +157,7 @@ pub async fn issue_proxy_ticket(
     let ticket = state
         .pki_service
         .sign_proxy_ticket(request.agent_id, &request.workload_id)
+        .await
         .map_err(|e| {
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -166,6 +168,7 @@ pub async fn issue_proxy_ticket(
     Ok(Json(ProxyTicketResponse {
         payload: ticket.payload,
         signature: ticket.signature,
+        chain: ticket.chain,
     }))
 }
 

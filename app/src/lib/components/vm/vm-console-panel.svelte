@@ -5,7 +5,7 @@
     import { restartWorkload, type Workload } from "$lib/api/resource-groups";
     import VncConsole from "$lib/components/vnc-console.svelte";
     import VmSerialConsole from "$lib/components/vm/vm-serial-console.svelte";
-    import WorkloadTabs from "$lib/components/workload/workload-tabs.svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
 
     type Mode = "screen" | "serial";
 
@@ -45,11 +45,15 @@
 </script>
 
 <section class="vm-console" class:vm-console--fill={standalone} aria-label="Console">
-    <div class="term__bar">
-        <WorkloadTabs tabs={MODES} active={mode} label="Console type" onselect={(id) => (mode = id)} />
+    <div class="cx-toolbar">
+        <div class="cx-segmented vm-console__modes" role="group" aria-label="Console type">
+            {#each MODES as entry (entry.id)}
+                <button type="button" aria-pressed={mode === entry.id} onclick={() => (mode = entry.id)}>{entry.label}</button>
+            {/each}
+        </div>
         {#if !standalone}
-            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={openWindow}>
-                <ExternalLink class="cx-i" aria-hidden="true" />Open in new window
+            <button class="cx-icon-btn cx-toolbar__icon vm-console__window" type="button" aria-label="Open in new window" title="Open in new window" onclick={openWindow}>
+                <ExternalLink class="cx-i" aria-hidden="true" />
             </button>
         {/if}
     </div>
@@ -63,16 +67,10 @@
             {/if}
         </div>
     {:else}
-        <section class="cx-stage empty vm-console__screen" aria-label="Console unavailable">
-            <div class="cx-stage__canvas"></div>
-            <div class="empty__in">
-                <span class="glow" aria-hidden="true"><Monitor class="cx-i" /></span>
-                <h2>Start the VM to open its console.</h2>
-                <p>The console shows the VM's screen and takes keyboard input while it runs.</p>
-                <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" style="margin-top: 8px" disabled={busy} onclick={start}>
-                    <Play class="cx-i" aria-hidden="true" />Start VM
-                </button>
-            </div>
-        </section>
+        <EmptyState icon={Monitor} title="Start the VM to open its console." description="The console shows the VM's screen and takes keyboard input while it runs.">
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={busy} onclick={start}>
+                <Play class="cx-i" aria-hidden="true" />Start VM
+            </button>
+        </EmptyState>
     {/if}
 </section>

@@ -92,7 +92,7 @@ impl FailoverService {
         let resp = self
             .http
             .post(&url)
-            .signed()
+            .signed("volume-manager")
             .send()
             .await
             .with_context(|| format!("volume detach request failed agent_id={}", agent_id))?;
@@ -127,7 +127,7 @@ impl FailoverService {
         let resp = self
             .http
             .post(&url)
-            .signed()
+            .signed("scheduler")
             .json(&body)
             .send()
             .await

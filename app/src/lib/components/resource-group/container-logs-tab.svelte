@@ -52,18 +52,17 @@
 </script>
 
 <section aria-label="Logs" style="display: grid; gap: 12px">
-    <div class="term__bar">
-        <div class="cx-input-wrap db-search">
+    <div class="cx-toolbar">
+        <label class="cx-search-field">
             <Search class="cx-i" aria-hidden="true" />
-            <input class="cx-input cx-input--icon" type="search" placeholder="Filter log lines" aria-label="Filter log lines" bind:value={filter} />
+            <input type="search" placeholder="Filter log lines" aria-label="Filter log lines" bind:value={filter} />
+        </label>
+        <div class="cx-segmented" role="group" aria-label="Log options">
+            <button type="button" aria-pressed={follow} onclick={() => (follow = !follow)}>Follow</button>
         </div>
-        <div class="db-actions">
-            <label class="cx-check"><input type="checkbox" bind:checked={follow} /> Follow</label>
-            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={lines.length === 0} onclick={download}>
-                <Download class="cx-i" aria-hidden="true" />
-                Download
-            </button>
-        </div>
+        <button class="cx-icon-btn cx-toolbar__icon" type="button" aria-label="Download logs" title="Download logs" disabled={lines.length === 0} onclick={download}>
+            <Download class="cx-i" aria-hidden="true" />
+        </button>
     </div>
     <div class="term" role="log" aria-label="Container output" bind:this={terminal}>
         {#if !running}

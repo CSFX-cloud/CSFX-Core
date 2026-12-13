@@ -1,24 +1,42 @@
 <script lang="ts">
     import { untrack } from "svelte";
-    import { Plus, RefreshCw } from "@lucide/svelte";
+    import { Plus, Server, ServerOff } from "@lucide/svelte";
     import { auth } from "$lib/auth/store.svelte";
     import { getClusterStats, listNodes, type ClusterStats, type Node } from "$lib/api/nodes";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import ErrorState from "$lib/components/design-system/error-state.svelte";
+    import HealthPill from "$lib/components/design-system/health-pill.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
+    import SummaryStrip from "$lib/components/design-system/summary-strip.svelte";
     import AddNodeDialog from "$lib/components/nodes/add-node-dialog.svelte";
-    import NodesOverviewStats from "$lib/components/nodes/nodes-overview-stats.svelte";
     import NodesTable from "$lib/components/nodes/nodes-table.svelte";
+    import { formatUtcTime } from "$lib/utils/format";
+    import { clusterSummaryItems, isInMaintenance } from "$lib/utils/nodes";
+    import { isAttentionTone, statusTone } from "$lib/utils/tone";
 
     const STATS_INTERVAL_MS = 10_000;
+    const SKELETON_ROWS = 4;
+    const ICON_SIZE = 24;
 
     let nodes = $state<Node[]>([]);
     let stats = $state<ClusterStats | null>(null);
     let loading = $state(true);
     let refreshing = $state(false);
     let error = $state<string | null>(null);
+    let updatedAt = $state(new Date());
     let addNodeDialog = $state<ReturnType<typeof AddNodeDialog> | null>(null);
+
+    const attention = $derived(
+        nodes.flatMap((node) => {
+            if (isAttentionTone(statusTone(node.status))) return [{ name: node.name, tone: statusTone(node.status) }];
+            return isInMaintenance(node) || node.cordoned ? [{ name: node.name, tone: "warning" as const }] : [];
+        }),
+    );
 
     async function refreshStats() {
         try {
             stats = await getClusterStats();
+            updatedAt = new Date();
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to load cluster stats";
         }
@@ -47,25 +65,39 @@
 </script>
 
 <div class="db-content">
-    <section class="cx-stage db-hero" aria-label="Nodes">
-        <div class="cx-stage__canvas"></div>
-        <div class="db-hero__in">
-            <h1>Nodes.<br /><span style="color: var(--ink-muted)">Every hypervisor in this cluster.</span></h1>
-            <div class="db-actions">
-                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={refreshing} aria-busy={refreshing} onclick={refresh}>
-                    <RefreshCw class="cx-i {refreshing ? 'db-spin' : ''}" aria-hidden="true" />
-                    Refresh
-                </button>
-                <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => addNodeDialog?.open()}>
-                    <Plus class="cx-i" aria-hidden="true" />
-                    Add node
-                </button>
-            </div>
-        </div>
-    </section>
+    <PageHeader kind="Hardware" title="Nodes" description="Every hypervisor in this cluster">
+        {#snippet icon()}<Server size={ICON_SIZE} strokeWidth={1.5} />{/snippet}
+        {#snippet actions()}
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => addNodeDialog?.open()}>
+                <Plus class="cx-i" aria-hidden="true" />
+                Add node
+            </button>
+        {/snippet}
+        {#snippet meta()}
+            {#if nodes.length > 0}
+                <HealthPill items={attention} />
+                <span>Updated <b>{formatUtcTime(updatedAt)}</b> UTC</span>
+            {/if}
+        {/snippet}
+    </PageHeader>
 
-    <NodesOverviewStats {stats} />
-    <NodesTable {nodes} metrics={stats?.nodes ?? []} {loading} {error} />
+    {#if error}<ErrorState message={error} onretry={refresh} />{/if}
+
+    {#if loading}
+        <div class="db-skeleton-list" aria-hidden="true">
+            {#each { length: SKELETON_ROWS } as _, index (index)}<span class="db-skeleton db-skeleton--row"></span>{/each}
+        </div>
+    {:else if nodes.length === 0 && !error}
+        <EmptyState icon={ServerOff} title="No nodes registered." description="Create a join token and run the agent on a machine to add it to this cluster.">
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => addNodeDialog?.open()}>
+                <Plus class="cx-i" aria-hidden="true" />
+                Add node
+            </button>
+        </EmptyState>
+    {:else if nodes.length > 0}
+        {#if stats}<SummaryStrip items={clusterSummaryItems(stats)} label="Cluster capacity" />{/if}
+        <NodesTable {nodes} metrics={stats?.nodes ?? []} {refreshing} onRefresh={refresh} />
+    {/if}
 </div>
 
 <AddNodeDialog bind:this={addNodeDialog} />

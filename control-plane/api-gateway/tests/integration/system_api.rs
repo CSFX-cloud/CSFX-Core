@@ -5,7 +5,7 @@ use sea_orm::{ActiveModelTrait, ActiveValue::Set};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::common::{harness, Harness};
+use crate::common::{harness, Harness, SSH_SETTING_LOCK};
 use crate::support_b::{agent_with_key, AgentSpec};
 
 async fn seed_metric(harness: &Harness, agent_id: Uuid) {
@@ -132,7 +132,8 @@ async fn history_endpoints_bucket_metrics_by_range() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn ssh_access_and_authorized_keys_follow_the_policy() {
+async fn ssh_access_follows_the_policy() {
+    let _setting = SSH_SETTING_LOCK.lock().await;
     let harness = harness().await;
     let uri = "/api/admin/settings/ssh";
     let limited = harness.limited_token().await;
@@ -144,43 +145,6 @@ async fn ssh_access_and_authorized_keys_follow_the_policy() {
         harness.send(Method::GET, uri, Some(&limited), None).await.0,
         StatusCode::FORBIDDEN
     );
-
-    let key = format!(
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI{} test",
-        Uuid::new_v4().simple()
-    );
-    let (status, created) = harness
-        .post(
-            "/api/ssh-keys",
-            json!({"name": "laptop", "public_key": key}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert!(created["fingerprint"]
-        .as_str()
-        .unwrap()
-        .starts_with("SHA256:"));
-    let expired = format!("ssh-ed25519 AAAAC3expired{} test", Uuid::new_v4().simple());
-    let past = (Utc::now() - chrono::Duration::days(1)).to_rfc3339();
-    let body = json!({"name": "old", "public_key": expired, "expires_at": past});
-    assert_eq!(
-        harness.post("/api/ssh-keys", body).await.0,
-        StatusCode::CREATED
-    );
-
-    let (agent_id, api_key) = agent_with_key(&harness, worker()).await;
-    let keys_uri = format!("/api/agents/{agent_id}/authorized-keys");
-    let (status, _) = harness.send_as_agent(Method::GET, &keys_uri, None).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (_, closed) = harness
-        .send_as_agent(Method::GET, &keys_uri, Some(&api_key))
-        .await;
-    assert_eq!(closed["keys"], json!([]));
-    let (_, other_agent_key) = agent_with_key(&harness, worker()).await;
-    let (status, _) = harness
-        .send_as_agent(Method::GET, &keys_uri, Some(&other_agent_key))
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
 
     let (status, access) = harness
         .admin(
@@ -201,21 +165,6 @@ async fn ssh_access_and_authorized_keys_follow_the_policy() {
         .await;
     assert_eq!(bad.0, StatusCode::BAD_REQUEST);
 
-    let (_, open) = harness
-        .send_as_agent(Method::GET, &keys_uri, Some(&api_key))
-        .await;
-    let served = open["keys"].as_array().unwrap();
-    assert!(served.iter().any(|served| served == &json!(key)));
-    assert!(!served.iter().any(|served| served == &json!(expired)));
-    let (_, other_user) = harness
-        .send_as_agent(
-            Method::GET,
-            &format!("{keys_uri}?user=root"),
-            Some(&api_key),
-        )
-        .await;
-    assert_eq!(other_user["keys"], json!([]));
-
     let disabled = recovery::dispatch(&["--ssh-disable".to_string()]).await;
     assert_eq!(disabled, Some(0));
     assert_eq!(harness.get(uri).await.1["effective"], false);
@@ -229,56 +178,6 @@ async fn ssh_access_and_authorized_keys_follow_the_policy() {
         .await;
     assert_eq!(off["effective"], false);
     assert_eq!(harness.get(uri).await.1["enabled"], false);
-}
-
-#[tokio::test]
-#[ignore = "requires postgres via DATABASE_URL"]
-async fn ssh_keys_are_private_to_their_owner() {
-    let harness = harness().await;
-    let key = format!(
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI{} test",
-        Uuid::new_v4().simple()
-    );
-    let (_, created) = harness
-        .post("/api/ssh-keys", json!({"name": "mine", "public_key": key}))
-        .await;
-    let target = format!("/api/ssh-keys/{}", created["id"].as_str().unwrap());
-
-    let (_, listed) = harness.get("/api/ssh-keys").await;
-    assert!(listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|item| item["id"] == created["id"]));
-
-    let (_, _, intruder) = harness.user_with_token().await;
-    assert_eq!(
-        harness
-            .send(Method::DELETE, &target, Some(&intruder), None)
-            .await
-            .0,
-        StatusCode::FORBIDDEN
-    );
-    let (_, others) = harness
-        .send(Method::GET, "/api/ssh-keys", Some(&intruder), None)
-        .await;
-    assert_eq!(others, json!([]));
-    assert_eq!(
-        harness
-            .send(Method::GET, "/api/ssh-keys", None, None)
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-
-    assert_eq!(
-        harness.admin(Method::DELETE, &target, None).await.0,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        harness.admin(Method::DELETE, &target, None).await.0,
-        StatusCode::NOT_FOUND
-    );
 }
 
 #[tokio::test]

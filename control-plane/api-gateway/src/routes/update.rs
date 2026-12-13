@@ -9,6 +9,7 @@ use etcd_client::Client;
 use serde::{Deserialize, Serialize};
 use std::env;
 
+use super::update_rollout::{self, RolloutView};
 use crate::auth::rbac::CanManageSystem;
 use crate::AppState;
 
@@ -36,6 +37,7 @@ pub struct UpdateStatusResponse {
     pub build_status: Option<String>,
     pub last_result: Option<String>,
     pub paused: bool,
+    pub rollout: Option<RolloutView>,
 }
 
 pub fn routes() -> Router<AppState> {
@@ -98,6 +100,7 @@ async fn update_status(
     let build_status = etcd_get(&mut client, ETCD_BUILD_STATUS_KEY).await?;
     let last_result = etcd_get(&mut client, ETCD_RESULT_KEY).await?;
     let paused = etcd_get(&mut client, ETCD_PAUSED_KEY).await?.as_deref() == Some("true");
+    let rollout = update_rollout::load(&mut client).await?;
 
     Ok(Json(UpdateStatusResponse {
         current_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -105,10 +108,11 @@ async fn update_status(
         build_status,
         last_result,
         paused,
+        rollout,
     }))
 }
 
-async fn etcd_get(client: &mut Client, key: &str) -> Result<Option<String>, StatusCode> {
+pub(super) async fn etcd_get(client: &mut Client, key: &str) -> Result<Option<String>, StatusCode> {
     let resp = client.get(key, None).await.map_err(|e| {
         tracing::error!(error = %e, key = key, "failed to read from etcd");
         StatusCode::INTERNAL_SERVER_ERROR

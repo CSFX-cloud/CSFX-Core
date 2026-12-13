@@ -5,7 +5,7 @@ use tracing::warn;
 use super::{short_id, QemuRuntime, TAP_DEVICE_PREFIX};
 use crate::rg_dhcp::mac_address_for_workload;
 use crate::spec::{ExtraNic, WorkloadSpec};
-use crate::vm_host::{self, process_uid};
+use crate::vm_host;
 
 const EXTRA_TAP_PREFIX: &str = "qtx";
 const SYS_CLASS_NET: &str = "/sys/class/net";
@@ -84,10 +84,15 @@ pub(super) async fn remove_taps(workload_id: &str, tap_devices: &[String]) {
     }
 }
 
-async fn create_taps(workload_id: &str, nics: &[GuestNic], bridge: Option<&str>) -> Result<()> {
+async fn create_taps(
+    workload_id: &str,
+    nics: &[GuestNic],
+    bridge: Option<&str>,
+    vm_uid: u32,
+) -> Result<()> {
     let mut created = Vec::with_capacity(nics.len());
     for nic in nics {
-        if let Err(e) = vm_host::create_tap(&nic.tap_device, bridge, process_uid()).await {
+        if let Err(e) = vm_host::create_tap(&nic.tap_device, bridge, vm_uid).await {
             remove_taps(workload_id, &created).await;
             return Err(e);
         }
@@ -102,6 +107,7 @@ impl QemuRuntime {
         spec: &WorkloadSpec,
         extra_nics: &[ExtraNic],
         bridge_iface: Option<&str>,
+        vm_uid: u32,
     ) -> Result<Vec<GuestNic>> {
         let group = spec.resource_group_id.as_deref();
         let cidr = spec.resource_group_cidr.as_deref();
@@ -118,7 +124,7 @@ impl QemuRuntime {
             self.reserve_addresses(spec, group, cidr, bridge, &nics)
                 .await?;
         }
-        create_taps(&spec.workload_id, &nics, bridge_iface).await?;
+        create_taps(&spec.workload_id, &nics, bridge_iface, vm_uid).await?;
         Ok(nics)
     }
 

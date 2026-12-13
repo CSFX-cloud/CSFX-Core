@@ -1,4 +1,5 @@
 import type { ExportStatus, ScopeKind } from '$lib/api/exports';
+import type { Tone } from '$lib/utils/dashboard';
 
 export const SCOPES: { kind: ScopeKind; label: string; description: string; needsResource: boolean }[] = [
     { kind: 'config', label: 'Configuration', description: 'Settings, users, roles, resource groups and networks. No tenant data.', needsResource: false },
@@ -15,8 +16,7 @@ export function scopeLabel(kind: ScopeKind): string {
     return SCOPES.find((scope) => scope.kind === kind)?.label ?? kind;
 }
 
-export function statusBadge(status: ExportStatus): string {
-    if (status === 'completed') return 'cx-badge--success';
-    if (status === 'failed') return 'cx-badge--danger';
-    return 'cx-badge--info';
+export function exportTone(status: ExportStatus): Tone {
+    if (status === 'completed') return 'success';
+    return status === 'failed' ? 'danger' : 'warning';
 }

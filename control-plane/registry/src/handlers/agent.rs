@@ -11,6 +11,7 @@ use entity::agent_metrics;
 use sea_orm::{ActiveModelTrait, Set};
 use shared::internal_auth::SignedRequest;
 use shared::ttl_cache::TtlCache;
+use shared::worker_fleet;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -293,6 +294,7 @@ pub async fn heartbeat(
                 message: "Heartbeat recorded".to_string(),
                 worker_releases,
                 ssh_enabled: read_ssh_enabled(&state).await,
+                ssh_user_ca: crate::services::ssh_user_ca::public_key(&state.openbao).await,
                 gateway_url: advertised_gateway_url(std::env::var(VIP_ADDRESS_VAR).ok().as_deref()),
             }))
         }
@@ -304,7 +306,7 @@ pub async fn heartbeat(
 }
 
 fn accepted_host_key(raw: Option<&str>) -> Option<String> {
-    let key = crate::services::ssh_host_key::normalize(raw?);
+    let key = shared::ssh_public_key::normalize(raw?, shared::ssh_public_key::HOST_KEY_TYPES);
     if key.is_none() {
         crate::log_warn!(
             "agent_handler",
@@ -428,9 +430,9 @@ async fn report_release(client: &mut etcd_client::Client, agent_id: Uuid, releas
     let seen = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    let value = worker_rollout::fleet_value(seen, release_version);
+    let value = worker_fleet::fleet_value(seen, release_version);
     if let Err(error) = client
-        .put(worker_rollout::fleet_key(agent_id), value, None)
+        .put(worker_fleet::fleet_key(agent_id), value, None)
         .await
     {
         tracing::warn!(error = %error, agent_id = %agent_id, "failed to report worker release");
@@ -438,7 +440,7 @@ async fn report_release(client: &mut etcd_client::Client, agent_id: Uuid, releas
 }
 
 async fn rollout_admits(client: &mut etcd_client::Client, agent_id: Uuid) -> bool {
-    let response = match client.get(worker_rollout::HOSTS_KEY, None).await {
+    let response = match client.get(worker_fleet::ROLLOUT_HOSTS_KEY, None).await {
         Ok(response) => response,
         Err(error) => {
             tracing::warn!(error = %error, "failed to read rollout host list, withholding release");
@@ -490,7 +492,7 @@ async fn forward_container_statuses(
     if let Err(e) = state
         .http_client
         .post(&url)
-        .signed()
+        .signed("scheduler")
         .json(&payload)
         .send()
         .await

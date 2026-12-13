@@ -1,5 +1,5 @@
 use crate::concurrent_indexes::{build_concurrent_indexes, CONCURRENT_INDEXES};
-use crate::Migrator;
+use crate::{apply_service_grants, Migrator};
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseConnection, Statement,
@@ -52,7 +52,8 @@ pub async fn run_pending_migrations(database_url: &str) -> Result<(), DbErr> {
     let db = Database::connect(database_url).await?;
     let applied = async {
         apply_one_at_a_time(&db).await?;
-        build_concurrent_indexes(&db, CONCURRENT_INDEXES).await
+        build_concurrent_indexes(&db, CONCURRENT_INDEXES).await?;
+        apply_service_grants(&db).await
     }
     .await;
     let released = lock_session

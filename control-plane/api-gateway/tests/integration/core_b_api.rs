@@ -7,7 +7,7 @@ use api_gateway::auth::jwt::{
 use api_gateway::auth::rate_limit::{JwtOrIpKeyExtractor, RateLimitKey};
 use api_gateway::auth_service::AuthService;
 use api_gateway::rbac_service::RbacService;
-use api_gateway::{cluster_bundle, init, recovery, tls, vault_service, vault_store};
+use api_gateway::{init, recovery, tls, vault_service, vault_store, vip};
 use axum::http::{Method, Request, StatusCode};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde_json::json;
@@ -236,12 +236,12 @@ fn rate_limit_keys_prefer_user_then_agent_then_address() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn tls_configuration_is_signed_by_the_cluster_ca() {
+async fn tls_configuration_is_issued_by_the_services_authority() {
     let harness = full_harness().await;
+    let state = full_state(&harness);
     assert_eq!(harness.get("/api/system/health").await.0, StatusCode::OK);
-    let (cert, key) = tls::load_ca_pem().await.unwrap();
-    assert!(cert.contains("BEGIN CERTIFICATE") && key.contains("PRIVATE KEY"));
-    tls::generate_tls_config().await.unwrap();
+    tls::serving_config(state.openbao.clone()).await.unwrap();
+    tls::serving_config(None).await.unwrap();
 }
 
 #[tokio::test]
@@ -282,12 +282,10 @@ async fn recovery_commands_dispatch_and_reset_admins() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn cluster_secrets_require_a_complete_environment() {
+async fn cluster_vip_is_built_from_values() {
     let harness = full_harness().await;
     assert_eq!(harness.get("/api/system/health").await.0, StatusCode::OK);
-    let loaded = cluster_bundle::ClusterSecrets::load();
-    assert!(loaded.is_err());
-    assert!(cluster_bundle::ClusterVip::from_values(Some("10.0.0.5".into()), None, None).is_some());
+    assert!(vip::ClusterVip::from_values(Some("10.0.0.5".into()), None, None).is_some());
 }
 
 #[tokio::test]

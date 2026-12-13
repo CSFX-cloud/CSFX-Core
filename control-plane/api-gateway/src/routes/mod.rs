@@ -32,6 +32,7 @@ pub mod image_resolution;
 pub mod ingress;
 pub mod ingress_gateways;
 pub mod logs;
+pub mod master_scheduling;
 pub mod masters;
 pub mod networks;
 pub mod organizations;
@@ -50,11 +51,12 @@ pub mod setup;
 pub mod site_usage;
 pub mod sites;
 pub mod ssh_access;
-pub mod ssh_keys;
+pub mod ssh_certificates;
 pub mod sso;
 pub mod system;
 pub mod topology;
 pub mod update;
+pub mod update_rollout;
 pub mod users;
 pub mod vaults;
 pub mod volumes;
@@ -183,8 +185,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(agents::agents_unmetered_routes())
         .merge(agent_logs::agent_logs_routes())
         .merge(resource_group_agent::resource_groups_agent_routes())
-        .merge(agent_stream::agent_stream_routes())
-        .merge(ssh_keys::ssh_keys_agent_routes());
+        .merge(agent_stream::agent_stream_routes());
 
     let rate_limited_router = Router::new()
         .merge(agent_proxy::agent_proxy_routes())
@@ -202,7 +203,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(networks::networks_routes())
         .merge(organizations::routes())
         .merge(ssh_access::routes())
-        .merge(ssh_keys::ssh_keys_routes())
+        .merge(ssh_certificates::routes())
         .merge(system::routes())
         .merge(users::users_routes())
         .merge(volumes::volumes_routes())
@@ -216,6 +217,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(logs::logs_routes())
         .merge(topology::topology_routes())
         .merge(settings::settings_routes())
+        .merge(master_scheduling::master_scheduling_routes())
         .merge(exports::exports_routes())
         .merge(s3_proxy::s3_proxy_routes())
         .layer(axum::middleware::from_fn(crate::audit::audit_user_actions))

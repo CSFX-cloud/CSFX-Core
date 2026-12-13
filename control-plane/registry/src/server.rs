@@ -9,7 +9,7 @@ use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 
 use crate::{
-    handlers::{admin, agent, pki},
+    handlers::{admin, agent, pki, vault_principals},
     services::{
         api_keys::ApiKeyManager, bootstrap_tokens::BootstrapTokenManager,
         mgmt_ipam::MgmtIpamService, pki::PkiService, registry::AgentRegistry, tokens::TokenManager,
@@ -23,6 +23,7 @@ pub struct AppState {
     pub api_key_manager: Arc<ApiKeyManager>,
     pub agent_registry: Arc<AgentRegistry>,
     pub pki_service: Arc<PkiService>,
+    pub openbao: shared::openbao::OpenBao,
     pub mgmt_ipam: Arc<MgmtIpamService>,
     pub db: DatabaseConnection,
     pub scheduler_url: String,
@@ -83,6 +84,11 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/internal/agent-proxy-ticket",
             post(pki::issue_proxy_ticket),
+        )
+        .route(
+            "/internal/vault-principals",
+            axum::routing::put(vault_principals::apply_principal)
+                .delete(vault_principals::remove_principal),
         )
         .route("/agents/register", post(agent::register_agent))
         .route("/agents/{agent_id}/heartbeat", post(agent::heartbeat))

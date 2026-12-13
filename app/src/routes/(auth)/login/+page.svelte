@@ -93,7 +93,7 @@
         handleSubmit();
     }}
 >
-    <h1 class="cx-headline display-md">Sign in.</h1>
+    <h1 class="cx-headline cx-auth__title">Sign in.</h1>
 
     {#if starting}
         <p class="su-status">

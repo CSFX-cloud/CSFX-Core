@@ -4,6 +4,8 @@ use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::ceph::storage::pool_spec;
+
 use crate::ceph::ops::CephManager;
 use crate::ceph::storage::rbd::is_not_found;
 use crate::ceph::storage::types::CephVolume;
@@ -26,6 +28,12 @@ impl From<String> for ServiceError {
 
 pub(crate) const IMAGE_FEATURES: [&str; 2] = ["layering", "exclusive-lock"];
 
+pub(crate) fn place_in_namespace(req: &mut CreateVolumeRequest) -> Result<(), String> {
+    let pool = req.pool.as_deref().unwrap_or(db::DEFAULT_POOL);
+    req.pool = Some(pool_spec::namespaced(pool)?);
+    Ok(())
+}
+
 pub struct VolumeService {
     pub(crate) db: DatabaseConnection,
     pub(crate) ceph: Option<Arc<CephManager>>,
@@ -36,7 +44,13 @@ impl VolumeService {
         Self { db, ceph }
     }
 
-    pub async fn create_volume(&self, req: CreateVolumeRequest) -> Result<VolumeResponse, String> {
+    pub async fn create_volume(
+        &self,
+        mut req: CreateVolumeRequest,
+    ) -> Result<VolumeResponse, String> {
+        if self.ceph.is_some() {
+            place_in_namespace(&mut req)?;
+        }
         let model = db::create(&self.db, &req)
             .await
             .map_err(|e| e.to_string())?;

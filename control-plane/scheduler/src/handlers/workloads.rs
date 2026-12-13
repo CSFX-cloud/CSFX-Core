@@ -1,3 +1,4 @@
+use crate::services::master_placement::is_placement_refusal;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -42,12 +43,17 @@ pub async fn create_workload(
         )
             .into_response(),
         Ok(responses) => (StatusCode::CREATED, Json(serde_json::json!(responses))).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e })),
-        )
-            .into_response(),
+        Err(e) => scheduling_error(e),
     }
+}
+
+pub(crate) fn scheduling_error(error: String) -> axum::response::Response {
+    let status = if is_placement_refusal(&error) {
+        StatusCode::CONFLICT
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    (status, Json(serde_json::json!({ "error": error }))).into_response()
 }
 
 pub async fn list_workloads(

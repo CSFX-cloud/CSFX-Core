@@ -1,7 +1,8 @@
 <script lang="ts">
     import type { Component, Snippet } from "svelte";
-    import { Bell, KeyRound, Network, FileText, ScrollText, ShieldCheck, SlidersHorizontal, User, Users, Download, Archive } from "@lucide/svelte";
+    import { Bell, KeyRound, LogOut, Network, FileText, ScrollText, ShieldCheck, SlidersHorizontal, User, Users, Download, Archive } from "@lucide/svelte";
     import { page } from "$app/state";
+    import { logout } from "$lib/auth/api";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
 
     interface SettingsLink {
@@ -45,6 +46,11 @@
 
     const current = $derived(groups.flatMap((group) => group.links).find((link) => page.url.pathname.startsWith(link.href)));
 
+    async function signOut() {
+        await logout();
+        location.assign("/login");
+    }
+
     $effect(() => {
         breadcrumb.set(current?.label ?? null);
         return () => breadcrumb.set(null);
@@ -62,6 +68,9 @@
                 </a>
             {/each}
         {/each}
+        <button class="cx-side__item st-logout" type="button" onclick={signOut}>
+            <LogOut class="cx-i" aria-hidden="true" />Log out
+        </button>
     </nav>
     <div class="st-body">
         {@render children()}

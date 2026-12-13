@@ -1,8 +1,8 @@
 use base64::Engine;
 use chrono::Utc;
 use entity::{
-    entities::system_settings, organization, role, user, user_organization, user_ssh_keys,
-    Organization, Role, SystemSettings, User, UserOrganization, UserSshKeys,
+    entities::system_settings, organization, role, user, user_organization, Organization, Role,
+    SystemSettings, User, UserOrganization,
 };
 use sea_orm::{
     sea_query::OnConflict, ActiveModelTrait, ActiveValue, ColumnTrait, ConnectionTrait,
@@ -20,7 +20,6 @@ use crate::console_pin::MIN_PIN_LENGTH;
 pub const SETUP_KEY: &str = "setup.completed";
 const LEGACY_ADMIN_NAME: &str = "admin@local.com";
 const LEGACY_ADMIN_PASSWORD: &str = "admin";
-const CA_CERT_PATH: &str = "/var/lib/csfx-cp/ca.crt";
 const JOIN_REQUEST_PATH: &str = "/var/lib/csfx-cp/join-request";
 const MIN_PASSWORD_LENGTH: usize = 12;
 const MAX_ORGANIZATION_NAME_LENGTH: usize = 100;
@@ -125,7 +124,7 @@ pub fn code_matches(expected: &str, provided: &str) -> bool {
 pub fn ca_pem() -> Option<String> {
     std::env::var("CSFX_CA_CERT_PEM")
         .ok()
-        .or_else(|| std::fs::read_to_string(CA_CERT_PATH).ok())
+        .or_else(shared::http::cluster_ca_pem)
 }
 
 pub fn ca_fingerprint() -> Option<String> {
@@ -290,10 +289,6 @@ async fn remove_unused_default_admin(db: &DatabaseConnection) -> Result<bool, Se
         return Ok(false);
     }
     let txn = db.begin().await?;
-    UserSshKeys::delete_many()
-        .filter(user_ssh_keys::Column::UserId.eq(admin.id))
-        .exec(&txn)
-        .await?;
     UserOrganization::delete_many()
         .filter(user_organization::Column::UserId.eq(admin.id))
         .exec(&txn)

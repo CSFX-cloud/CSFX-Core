@@ -144,6 +144,9 @@ export const rebootNode = (id: string) =>
 export const powerOffNode = (id: string) =>
     api<void>('POST', `/agents/${id}/power`, { action: 'poweroff' });
 
+export const renameNode = (id: string, name: string) =>
+    api<void>('PUT', `/agents/${id}/name`, { name });
+
 export const drainNode = (id: string) =>
     api<void>('POST', `/agents/${id}/drain`);
 

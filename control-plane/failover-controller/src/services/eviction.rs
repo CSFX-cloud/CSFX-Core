@@ -99,7 +99,7 @@ impl EvictionService {
         let response = self
             .http
             .post(&url)
-            .signed()
+            .signed("scheduler")
             .json(&serde_json::json!({ "workload_ids": [workload_id] }))
             .send()
             .await
@@ -219,6 +219,7 @@ mod tests {
             observed_generation: 0,
             observed_status: None,
             topology_spread: "none".to_string(),
+            exclude_masters: false,
             vm_config: None,
         }
     }

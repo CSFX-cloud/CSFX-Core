@@ -63,22 +63,7 @@ DELETE FROM site_deployments WHERE ctid IN (
     LIMIT 10000
 )";
 
-const ENSURE_AUDIT_PARTITIONS: &str = "
-DO $$
-DECLARE
-    month DATE := date_trunc('month', now())::date;
-BEGIN
-    FOR step IN 0..3 LOOP
-        EXECUTE format(
-            'CREATE TABLE IF NOT EXISTS %I PARTITION OF vault_audit FOR VALUES FROM (%L) TO (%L)',
-            'vault_audit_' || to_char(month, 'YYYY_MM'),
-            month,
-            (month + INTERVAL '1 month')::date
-        );
-        month := (month + INTERVAL '1 month')::date;
-    END LOOP;
-END
-$$";
+const ENSURE_AUDIT_PARTITIONS: &str = "SELECT ensure_vault_audit_partitions()";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Policy {

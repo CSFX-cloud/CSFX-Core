@@ -37,4 +37,5 @@ async-trait = { workspace = true }
 async-stream = "0.3"
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 rustls-pemfile = { workspace = true }
+rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 libc = "0.2"

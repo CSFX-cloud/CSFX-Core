@@ -10,7 +10,8 @@ const config: StorybookConfig = {
     "@chromatic-com/storybook",
     "@storybook/addon-vitest",
     "@storybook/addon-a11y",
-    "@storybook/addon-docs"
+    "@storybook/addon-docs",
+    "storybook-dark-mode"
   ],
   "framework": "@storybook/sveltekit",
   async viteFinal(viteConfig) {

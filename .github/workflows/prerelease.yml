@@ -211,10 +211,15 @@ jobs:
             csfx-cp-${{ matrix.binary }}-${{ matrix.arch }}.sha256
           retention-days: 7
 
+  sbom:
+    name: SBOM
+    needs: version
+    uses: ./.github/workflows/sbom.yml
+
   github-release:
     name: GitHub Pre-release
     runs-on: ubuntu-latest
-    needs: [version, build-binaries, build-cp-binaries, build-frontend]
+    needs: [version, build-binaries, build-cp-binaries, build-frontend, sbom]
     steps:
       - uses: actions/checkout@v7
 
@@ -256,6 +261,7 @@ jobs:
             csfx-guest-init-arm64.sha256 \
             csfx-frontend.tar.gz \
             csfx-frontend.tar.gz.sha256 \
+            csfx-sbom.spdx.json \
             release-notes/* \
             ${CP_BINS}
         env:

@@ -20,7 +20,7 @@
     });
 </script>
 
-<div class="flex flex-col items-center gap-4 py-10">
-    <Spinner />
-    <p class="text-sm text-muted-foreground">Completing sign-in</p>
+<div class="su-pane">
+    <h1 class="cx-headline cx-auth__title">Signing you in.</h1>
+    <p class="su-status"><Spinner /> Completing single sign-on with your identity provider.</p>
 </div>

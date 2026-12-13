@@ -81,6 +81,7 @@ export const listLogs = (filter: LogsFilter) =>
 export interface LogsTrendPoint {
     start: string;
     count: number;
+    levels?: Record<string, number>;
 }
 
 export const getLogsTrend = (filter: LogsFilter) =>

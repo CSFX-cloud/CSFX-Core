@@ -26,6 +26,7 @@ pub const ADMIN_PASSWORD: &str = "correct-horse-battery";
 static MIGRATED: OnceCell<Uuid> = OnceCell::const_new();
 static BACKEND: OnceLock<String> = OnceLock::new();
 static REQUESTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+pub static SSH_SETTING_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub struct Harness {
     pub app: Router,
@@ -251,17 +252,6 @@ impl Harness {
             extra,
         )
         .await
-    }
-
-    pub async fn send_as_agent(
-        &self,
-        method: Method,
-        uri: &str,
-        api_key: Option<&str>,
-    ) -> (StatusCode, Value) {
-        let extra = api_key.map(|value| ("x-api-key", value));
-        self.dispatch(&self.app, "127.0.0.1:4000", method, uri, None, None, extra)
-            .await
     }
 
     pub async fn send_from(

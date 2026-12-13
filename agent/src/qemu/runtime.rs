@@ -14,7 +14,8 @@ use crate::qemu::machine::{data_disk_args, firmware_args, nic_device_args, Archi
 use crate::qemu::qmp::QmpClient;
 use crate::rg_dhcp::RgDhcpSupervisor;
 use crate::spec::WorkloadSpec;
-use crate::vm_host::{self, process_gid, process_uid};
+use crate::vm_host;
+use crate::vmm_unit::{self, LaunchManifest, StagedVolume, VmmKind};
 use images::{ensure_boot_disk, ensure_iso_cached, ensure_raw_image};
 use nics::{read_tap_bytes, remove_taps, tap_devices, GuestNic};
 use shutdown::power_down_guest;
@@ -31,7 +32,7 @@ mod images;
 mod nics;
 mod shutdown;
 
-fn qemu_bin_path() -> String {
+pub(crate) fn qemu_bin_path() -> String {
     std::env::var("CSFX_QEMU_BIN_PATH")
         .unwrap_or_else(|_| Architecture::HOST.default_qemu_bin_path().to_string())
 }
@@ -52,6 +53,10 @@ pub fn boot_disk_path(workload_id: &str) -> String {
 }
 
 fn unit_name(workload_id: &str) -> String {
+    VmmKind::Qemu.unit_name(workload_id)
+}
+
+fn legacy_unit_name(workload_id: &str) -> String {
     format!("csfx-qemu-{}", short_id(workload_id))
 }
 
@@ -166,6 +171,7 @@ impl crate::runtime::Runtime for QemuRuntime {
         tokio::fs::create_dir_all(&dir)
             .await
             .context("Failed to create vm state directory")?;
+        let vm_uid = vmm_unit::claim_vm_uid(&dir).await?;
 
         vm_host::write_sidecar(
             &dir,
@@ -179,7 +185,7 @@ impl crate::runtime::Runtime for QemuRuntime {
 
         ensure_architecture(&vm_spec.config)?;
         ensure_boot_disk(&vm_spec.boot_disk_path, vm_spec.boot_disk_size_bytes).await?;
-        let data_disks = stage_data_disks(&spec.workload_id, spec, &dir).await?;
+        let data_disks = data_disks(spec);
 
         let iso_path = match &vm_spec.iso_url {
             Some(iso_url) => {
@@ -199,7 +205,12 @@ impl crate::runtime::Runtime for QemuRuntime {
         };
 
         let nics = self
-            .attach_networks(spec, &vm_spec.config.extra_nics, bridge_iface.as_deref())
+            .attach_networks(
+                spec,
+                &vm_spec.config.extra_nics,
+                bridge_iface.as_deref(),
+                vm_uid,
+            )
             .await?;
 
         let qmp_socket_path = dir.join(QMP_SOCKET_NAME);
@@ -208,10 +219,11 @@ impl crate::runtime::Runtime for QemuRuntime {
 
         let boot_result = spawn_vm(
             &spec.workload_id,
+            vm_uid,
             spec,
             vm_spec,
             iso_path.as_deref(),
-            &data_disks,
+            data_disks,
             &nics,
             &qmp_socket_path,
             &vnc_socket_path,
@@ -255,7 +267,7 @@ impl crate::runtime::Runtime for QemuRuntime {
         if let Some(status) = query_vm_status(&qmp_socket_path).await {
             return Ok(status);
         }
-        if is_unit_active(&unit_name(workload_handle)).await {
+        if is_vm_active(workload_handle).await {
             warn!(workload_id = %workload_handle, "QMP did not answer but the qemu unit is active, keeping the vm");
             return Ok("running".to_string());
         }
@@ -355,7 +367,7 @@ impl crate::runtime::Runtime for QemuRuntime {
                 continue;
             };
 
-            if !is_unit_active(&unit_name(&workload_id)).await {
+            if !is_vm_active(&workload_id).await {
                 continue;
             }
 
@@ -383,20 +395,15 @@ impl crate::runtime::Runtime for QemuRuntime {
 }
 
 async fn stop_unit(workload_id: &str) {
-    let unit = unit_name(workload_id);
-    match Command::new("systemctl")
-        .args(["stop", &unit])
-        .output()
-        .await
-    {
-        Ok(output) if output.status.success() => {}
-        Ok(output) => warn!(
-            unit = %unit,
-            stderr = %String::from_utf8_lossy(&output.stderr).trim(),
-            "Failed to stop qemu unit"
-        ),
-        Err(e) => warn!(unit = %unit, error = %e, "Failed to execute systemctl stop"),
+    let legacy_unit = legacy_unit_name(workload_id);
+    if let Err(e) = vmm_unit::stop(VmmKind::Qemu, workload_id, &legacy_unit).await {
+        warn!(workload_id = %workload_id, error = %e, "Failed to stop qemu unit");
     }
+}
+
+async fn is_vm_active(workload_id: &str) -> bool {
+    is_unit_active(&unit_name(workload_id)).await
+        || is_unit_active(&legacy_unit_name(workload_id)).await
 }
 
 async fn is_unit_active(unit: &str) -> bool {
@@ -427,30 +434,46 @@ fn ensure_architecture(config: &crate::spec::VmConfig) -> Result<()> {
     Ok(())
 }
 
-async fn stage_data_disks(
-    workload_id: &str,
-    spec: &WorkloadSpec,
-    dir: &Path,
-) -> Result<Vec<PathBuf>> {
-    let mut staged = Vec::new();
-    let unit_prefix = unit_name(workload_id);
-    for mount in spec.volume_mounts.as_deref().unwrap_or_default() {
-        let name = format!("data-{}", mount.volume_id);
-        vm_host::stage_block_device(&mount.device_path, &unit_prefix, dir, &name)
-            .await
-            .context("Failed to stage volume block device for vm")?;
-        staged.push(dir.join(name));
+fn data_disks(spec: &WorkloadSpec) -> Vec<StagedVolume> {
+    spec.volume_mounts
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|mount| StagedVolume {
+            device_path: mount.device_path.clone(),
+            name: format!("data-{}", mount.volume_id),
+        })
+        .collect()
+}
+
+async fn hand_over_vm_files(dir: &Path, vm_uid: u32) -> Result<()> {
+    let mut entries = tokio::fs::read_dir(dir)
+        .await
+        .context("Failed to read vm state directory")?;
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .context("Failed to read vm state directory entry")?
+    {
+        let path = entry.path();
+        let is_image = entry.file_type().await?.is_file()
+            && path != vm_host::sidecar_path(dir)
+            && path != dir.join(vmm_unit::LAUNCH_FILE);
+        if is_image {
+            vmm_unit::hand_over(&path, vm_uid)?;
+        }
     }
-    Ok(staged)
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn spawn_vm(
     workload_id: &str,
+    vm_uid: u32,
     spec: &WorkloadSpec,
     vm_spec: &crate::spec::VmSpec,
     iso_path: Option<&Path>,
-    data_disks: &[PathBuf],
+    data_disks: Vec<StagedVolume>,
     nics: &[GuestNic],
     qmp_socket_path: &Path,
     vnc_socket_path: &Path,
@@ -458,7 +481,6 @@ async fn spawn_vm(
 ) -> Result<()> {
     let vcpu_count = spec.vcpu_count();
     let mem_size_mib = (spec.memory_limit_bytes / BYTES_PER_MIB).max(MIN_MEMORY_MIB);
-    let qemu_bin = qemu_bin_path();
 
     let architecture = Architecture::HOST;
     let mut args: Vec<String> = vec![
@@ -501,10 +523,14 @@ async fn spawn_vm(
         "-serial".to_string(),
         format!("unix:{},server,nowait", serial_socket_path.display()),
     ]);
-    for (index, path) in data_disks.iter().enumerate() {
-        args.extend(data_disk_args(index, path));
+    let dir = vm_dir(workload_id);
+    for (index, volume) in data_disks.iter().enumerate() {
+        args.extend(data_disk_args(
+            index,
+            &vmm_unit::staged_volume_path(&dir, volume),
+        ));
     }
-    args.extend(firmware_args(architecture, &vm_dir(workload_id)).await?);
+    args.extend(firmware_args(architecture, &dir).await?);
 
     if let Some(iso_path) = iso_path {
         args.extend(architecture.iso_drive_args(iso_path));
@@ -512,38 +538,20 @@ async fn spawn_vm(
 
     debug!(workload_id = %workload_id, args = ?args, stage = "spawn_vm", "Launching qemu");
 
-    let uid_arg = format!("--uid={}", process_uid());
-    let gid_arg = format!("--gid={}", process_gid());
-    let cpu_weight_arg = format!("--property=CPUWeight={}", spec.cpu_weight());
-    let cpu_quota_arg = format!("--property=CPUQuota={}%", spec.cpu_quota_percent());
-    let memory_max_arg = format!(
-        "--property=MemoryMax={}M",
-        mem_size_mib + HOST_MEMORY_OVERHEAD_MIB
-    );
-
-    let status = Command::new("systemd-run")
-        .args([
-            "--unit",
-            &unit_name(workload_id),
-            "--collect",
-            &uid_arg,
-            &gid_arg,
-            &cpu_weight_arg,
-            &cpu_quota_arg,
-            &memory_max_arg,
-            "--property=SupplementaryGroups=kvm",
-            "--property=StandardOutput=journal",
-            "--property=StandardError=journal",
-            &qemu_bin,
-        ])
-        .args(&args)
-        .status()
-        .await
-        .context("Failed to spawn qemu via systemd-run")?;
-
-    if !status.success() {
-        anyhow::bail!("systemd-run failed to start qemu unit for {}", workload_id);
-    }
+    let properties = [
+        format!("CPUWeight={}", spec.cpu_weight()),
+        format!("CPUQuota={}%", spec.cpu_quota_percent()),
+        format!("MemoryMax={}M", mem_size_mib + HOST_MEMORY_OVERHEAD_MIB),
+    ];
+    hand_over_vm_files(&dir, vm_uid).await?;
+    vmm_unit::grant_agent_access(&dir)?;
+    let manifest = LaunchManifest {
+        volumes: data_disks,
+        qemu_args: args,
+        ..LaunchManifest::default()
+    };
+    vmm_unit::write_launch_manifest(&dir, &manifest).await?;
+    vmm_unit::start(VmmKind::Qemu, workload_id, &properties).await?;
 
     wait_for_qmp(qmp_socket_path).await?;
     set_balloon_target(qmp_socket_path, spec, mem_size_mib).await
