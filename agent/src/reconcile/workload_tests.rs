@@ -423,7 +423,7 @@ async fn failed_stops_abort_the_restart() {
 }
 
 #[tokio::test]
-async fn unresolved_secrets_leave_the_workload_untouched() {
+async fn unresolved_secrets_keep_the_workload_pending_with_a_reason() {
     let state = fixture().await;
     let runtime = ScriptedRuntime::new();
 
@@ -437,7 +437,14 @@ async fn unresolved_secrets_leave_the_workload_untouched() {
     );
 
     assert!(runtime.started.lock().await.is_empty());
-    assert!(state.workloads.pending().await.is_empty());
+    assert_eq!(
+        state.workloads.pending().await,
+        vec![(
+            "w1".to_string(),
+            Phase::Scheduled,
+            Some("Secrets could not be resolved".to_string())
+        )]
+    );
 }
 
 #[tokio::test]
