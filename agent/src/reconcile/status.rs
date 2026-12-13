@@ -31,8 +31,10 @@ impl Reconciler {
                     "failed".to_string()
                 }
             };
+            let mut reason = None;
             if status == "running" && !is_ready(&probes, &workload_id).await {
                 status = "starting".to_string();
+                reason = Some("Waiting for the service to accept connections".to_string());
             }
             if status != "creating" {
                 self.workloads.clear_phase(&workload_id).await;
@@ -41,7 +43,7 @@ impl Reconciler {
                 workload_id,
                 container_id,
                 status,
-                reason: None,
+                reason,
             });
         }
 

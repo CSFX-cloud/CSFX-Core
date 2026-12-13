@@ -148,6 +148,13 @@ impl Reconciler {
     ) -> bool {
         if workload.env_unresolved {
             warn!(workload_id = %workload.id, "Secrets could not be resolved, leaving the workload as it is");
+            self.workloads
+                .set_phase_reason(
+                    &workload.id,
+                    Phase::Scheduled,
+                    Some("Secrets could not be resolved".to_string()),
+                )
+                .await;
             return false;
         }
         if let Some(container_id) = self.workloads.handle(&workload.id).await {
