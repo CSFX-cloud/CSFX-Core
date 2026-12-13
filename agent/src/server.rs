@@ -9,7 +9,7 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tracing::{info, warn};
@@ -17,6 +17,10 @@ use tracing::{info, warn};
 use crate::proxy_ticket::TicketTrust;
 use crate::runtime::Runtime;
 use crate::system::LiveMetricsCollector;
+
+mod listeners;
+
+pub use listeners::run;
 
 pub const METRICS_TICKET_SCOPE: &str = "__node_metrics__";
 pub const POWER_TICKET_SCOPE: &str = "__power__";
@@ -33,19 +37,8 @@ pub struct ServerState {
     pub ticket_trust: Arc<TicketTrust>,
 }
 
-pub async fn run(state: ServerState, port: u16) -> Result<()> {
-    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port);
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .context("Failed to bind agent inbound server")?;
-
-    info!(port = port, "csfx-agent inbound server listening");
-
-    serve(state, listener).await
-}
-
-async fn serve(state: ServerState, listener: tokio::net::TcpListener) -> Result<()> {
-    let app = Router::new()
+fn management_router(state: ServerState) -> Router {
+    Router::new()
         .route("/logs/{workload_id}", get(logs_handler))
         .route("/exec/{workload_id}", get(exec_handler))
         .route("/vnc/{workload_id}", get(vnc_handler))
@@ -57,12 +50,19 @@ async fn serve(state: ServerState, listener: tokio::net::TcpListener) -> Result<
             "/export/{workload_id}/boot",
             get(export_boot_handler).put(import_boot_handler),
         )
+        .with_state(state)
+}
+
+fn guest_router(state: ServerState) -> Router {
+    Router::new()
         .route(
             "/ingress-config/{group_id}/{gateway_id}",
             get(ingress_config_handler),
         )
-        .with_state(state);
+        .with_state(state)
+}
 
+async fn serve(listener: tokio::net::TcpListener, app: Router) -> Result<()> {
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -435,11 +435,11 @@ async fn power_handler(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::rg_dns::RgDnsRegistry;
 
-    fn state() -> ServerState {
+    pub(super) fn state() -> ServerState {
         crate::client::install_test_crypto_provider();
         let _tools = crate::testing::FakeTools::install(&[("ip", "exit 0")]);
         let registry = Arc::new(RgDnsRegistry::new());
@@ -481,10 +481,10 @@ mod tests {
         }
     }
 
-    async fn start_server() -> String {
+    async fn start_server(router: fn(ServerState) -> Router) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = listener.local_addr().unwrap().to_string();
-        tokio::spawn(serve(state(), listener));
+        tokio::spawn(serve(listener, router(state())));
         base
     }
 
@@ -499,7 +499,7 @@ mod tests {
 
     #[tokio::test]
     async fn http_routes_reject_requests_without_a_ticket() {
-        let base = start_server().await;
+        let base = start_server(management_router).await;
         let client = reqwest::Client::new();
 
         let logs = client
@@ -532,7 +532,7 @@ mod tests {
 
     #[tokio::test]
     async fn ingress_config_is_refused_for_unknown_guests() {
-        let base = start_server().await;
+        let base = start_server(guest_router).await;
         let url = format!(
             "http://{base}/ingress-config/{}/{}",
             uuid::Uuid::new_v4(),
@@ -548,7 +548,7 @@ mod tests {
 
     #[tokio::test]
     async fn websocket_routes_require_a_ticket() {
-        let base = start_server().await;
+        let base = start_server(management_router).await;
         for path in ["exec/w", "vnc/w", "serial/w", "metrics/stream"] {
             let result = tokio_tungstenite::connect_async(format!("ws://{base}/{path}")).await;
             match result {
@@ -558,5 +558,26 @@ mod tests {
                 other => panic!("unexpected result for {path}: {:?}", other.map(|_| ())),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn each_listener_serves_only_its_own_routes() {
+        let guests = start_server(guest_router).await;
+        let management = start_server(management_router).await;
+        let client = reqwest::Client::new();
+        for path in [
+            "logs/w",
+            "exec/w",
+            "disks",
+            "metrics/stream",
+            "export/w/boot",
+        ] {
+            let response = client.get(format!("http://{guests}/{path}")).send().await;
+            assert_eq!(response.unwrap().status(), 404, "{path}");
+        }
+        let power = client.post(format!("http://{guests}/power")).send().await;
+        assert_eq!(power.unwrap().status(), 404);
+        let ingress = format!("http://{management}/ingress-config/x/y");
+        assert_eq!(reqwest::get(ingress).await.unwrap().status(), 404);
     }
 }

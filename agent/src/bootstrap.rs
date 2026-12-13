@@ -201,11 +201,22 @@ fn spawn_inbound_server(
         api_client: api_client.clone(),
         ticket_trust,
     };
+    let management = management_address();
     tokio::spawn(async move {
-        if let Err(e) = server::run(server_state, port).await {
+        if let Err(e) = server::run(server_state, port, management).await {
             error!(error = %e, "agent inbound server stopped");
         }
     });
+}
+
+fn management_address() -> Option<std::net::IpAddr> {
+    let configured = std::env::var("CSFX_AGENT_LISTEN_ADDRESS")
+        .ok()
+        .or_else(|| config::load_config().ok()?.wg_tunnel_ip)?;
+    configured
+        .parse()
+        .inspect_err(|e| error!(address = %configured, error = %e, "invalid management address"))
+        .ok()
 }
 
 fn discard_foreign_registration(ticket: &join::JoinTicket) -> Result<()> {
