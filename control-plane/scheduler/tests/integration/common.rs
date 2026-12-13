@@ -53,6 +53,7 @@ pub async fn call_page(app: &Router, uri: &str) -> (StatusCode, Value, Option<St
 }
 
 pub async fn create_pending_workload(app: &Router) -> String {
+    insert_agent(&migrated_database().await).await;
     let (status, created) = call(
         app,
         Method::POST,
