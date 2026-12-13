@@ -56,6 +56,20 @@ pub(crate) fn scheduling_error(error: String) -> axum::response::Response {
     (status, Json(serde_json::json!({ "error": error }))).into_response()
 }
 
+pub async fn list_workload_events(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> impl IntoResponse {
+    match db::workload_events::newest_first(&state.db, id).await {
+        Ok(events) => (StatusCode::OK, Json(events)).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
 pub async fn list_workloads(
     State(state): State<AppState>,
     Query(page): Query<PageParams>,

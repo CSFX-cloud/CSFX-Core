@@ -261,3 +261,17 @@ async fn reschedule_rejects_unknown_workload() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(error["error"].as_str().unwrap().contains("not found"));
 }
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn workload_events_keep_the_reason_and_status_history() {
+    let app = router().await;
+    let id = create_pending_workload(&app).await;
+
+    let (status, events) = call(&app, Method::GET, &format!("/workloads/{id}/events"), None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(events[0]["reason"].as_str().is_some(), "{events}");
+    assert_eq!(events[0]["status"], "pending");
+    assert_eq!(events.as_array().unwrap().len(), 2);
+}

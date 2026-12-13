@@ -12,6 +12,8 @@ use crate::db::reported_status::ReportedStatus;
 use crate::models::workload::{Named, VolumeUsage, WorkloadStatus};
 use crate::server::AppState;
 
+const MAX_REASON_CHARS: usize = 1000;
+
 #[derive(Debug, Deserialize)]
 pub struct RescheduleRequest {
     pub workload_ids: Vec<Uuid>,
@@ -183,7 +185,7 @@ pub async fn update_container_statuses(
             workload_id: update.workload_id,
             container_id: &update.container_id,
             status,
-            reason: update.reason.as_deref().unwrap_or_default(),
+            reason: bounded(update.reason.as_deref().unwrap_or_default()),
         })
         .collect();
     match crate::db::reported_status::apply_reported_statuses(&state.db, req.agent_id, &reported)
@@ -208,6 +210,13 @@ pub async fn update_container_statuses(
     }
 
     StatusCode::NO_CONTENT
+}
+
+fn bounded(reason: &str) -> &str {
+    reason
+        .char_indices()
+        .nth(MAX_REASON_CHARS)
+        .map_or(reason, |(end, _)| &reason[..end])
 }
 
 fn accepted_status<'a>(

@@ -42,6 +42,10 @@ pub fn create_router(state: AppState) -> Router {
             axum::routing::post(workloads::restart_workload),
         )
         .route(
+            "/workloads/{id}/events",
+            get(workloads::list_workload_events),
+        )
+        .route(
             "/workload-stacks",
             axum::routing::post(stacks::create_stack),
         )
