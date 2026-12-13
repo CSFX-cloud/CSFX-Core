@@ -161,6 +161,15 @@ export interface Workload {
     updated_at: string | null;
 }
 
+export interface WorkloadEvent {
+    status: string;
+    reason: string | null;
+    created_at: string;
+}
+
+export const listWorkloadEvents = (workloadId: string) =>
+    api<WorkloadEvent[]>('GET', `/workloads/${workloadId}/events`);
+
 export interface VmConfig {
     architecture?: string;
     nic_model?: string;

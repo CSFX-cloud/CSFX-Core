@@ -7,6 +7,7 @@
     import { deleteStack, getStack, restartStack, stopStack, type Stack } from "$lib/api/resource-groups";
     import ComposeEditor from "$lib/components/resource-group/compose-editor.svelte";
     import StorageUsageTab from "$lib/components/resource-group/storage-usage-tab.svelte";
+    import WorkloadTimeline from "$lib/components/workload/workload-timeline.svelte";
     import StackLogsTab from "$lib/components/resource-group/stack-logs-tab.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
@@ -18,11 +19,12 @@
     import { stackStatus } from "$lib/utils/resource-items";
     import { badgeClass, statusLabel } from "$lib/utils/tone";
 
-    type Tab = "logs" | "services" | "storage" | "compose";
+    type Tab = "logs" | "events" | "services" | "storage" | "compose";
 
     const POLL_INTERVAL_MS = 5000;
     const TABS: { id: Tab; label: string }[] = [
         { id: "logs", label: "Logs" },
+        { id: "events", label: "Events" },
         { id: "services", label: "Services" },
         { id: "storage", label: "Storage" },
         { id: "compose", label: "Compose" },
@@ -125,6 +127,10 @@
             {#key children.length}
                 <StackLogsTab workloads={children} />
             {/key}
+        {:else if tab === "events"}
+            {#each children as child (child.id)}
+                <WorkloadTimeline workload={child} />
+            {/each}
         {:else if tab === "services"}
             <section class="cx-panel" aria-labelledby="stk-services">
                 <div class="cx-panel__head">

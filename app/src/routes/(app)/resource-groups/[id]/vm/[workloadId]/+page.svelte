@@ -13,17 +13,19 @@
     import VmDetailsTab from "$lib/components/vm/vm-details-tab.svelte";
     import VmSettingsTab from "$lib/components/vm/vm-settings-tab.svelte";
     import WorkloadInsightsTab from "$lib/components/workload/workload-insights-tab.svelte";
+    import WorkloadTimeline from "$lib/components/workload/workload-timeline.svelte";
     import WorkloadHero, { type MetaItem } from "$lib/components/workload/workload-hero.svelte";
     import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { formatCapacity, formatUtc } from "$lib/utils/format";
     import { knownWorkloadIcon } from "$lib/utils/image-icon";
     import { MILLICORES_PER_VCPU } from "$lib/utils/vm-options";
 
-    type Tab = "console" | "insights" | "details" | "settings";
+    type Tab = "console" | "events" | "insights" | "details" | "settings";
 
     const POLL_INTERVAL_MS = 5000;
     const TABS: { id: Tab; label: string }[] = [
         { id: "console", label: "Console" },
+        { id: "events", label: "Events" },
         { id: "insights", label: "Performance" },
         { id: "details", label: "Details" },
         { id: "settings", label: "Settings" },
@@ -133,6 +135,8 @@
             {#key workload.id}
                 <VmConsolePanel {workload} onchange={rg.load} />
             {/key}
+        {:else if tab === "events"}
+            <WorkloadTimeline {workload} />
         {:else if tab === "insights"}
             <WorkloadInsightsTab {workload} kind="VM" />
         {:else if tab === "settings"}
