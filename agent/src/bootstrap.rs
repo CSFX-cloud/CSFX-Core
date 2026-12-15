@@ -75,6 +75,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
 
     load_client_identity();
     let api_client = Arc::new(api_client.with_api_key(api_key.clone()));
+    pki::renewal::spawn(api_client.clone(), agent_id);
     info!(agent_id = %agent_id, "Agent registered, starting heartbeat loop");
     bring_up_mgmt_interface(&wg_identity).await;
 

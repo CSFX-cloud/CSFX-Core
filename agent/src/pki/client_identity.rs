@@ -9,9 +9,15 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use super::AgentPki;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Validity {
+    pub not_before: i64,
+    pub not_after: i64,
+}
+
 struct Presented {
     key: Arc<CertifiedKey>,
-    not_after: i64,
+    validity: Validity,
 }
 
 #[derive(Default)]
@@ -27,10 +33,13 @@ impl std::fmt::Debug for ClientIdentity {
 
 static IDENTITY: LazyLock<Arc<ClientIdentity>> = LazyLock::new(Arc::default);
 
-fn not_after(leaf: &CertificateDer<'_>) -> Result<i64> {
+fn validity_of(leaf: &CertificateDer<'_>) -> Result<Validity> {
     let (_, parsed) = x509_parser::parse_x509_certificate(leaf.as_ref())
         .map_err(|error| anyhow!("Invalid agent certificate: {error}"))?;
-    Ok(parsed.validity().not_after.timestamp())
+    Ok(Validity {
+        not_before: parsed.validity().not_before.timestamp(),
+        not_after: parsed.validity().not_after.timestamp(),
+    })
 }
 
 fn file_signing_key() -> Result<Arc<dyn SigningKey>> {
@@ -45,7 +54,7 @@ fn certified_key(chain_pem: &str, signer: Arc<dyn SigningKey>) -> Result<Present
         .context("Invalid agent certificate chain")?;
     let leaf = chain.first().context("Agent certificate chain is empty")?;
     Ok(Presented {
-        not_after: not_after(leaf)?,
+        validity: validity_of(leaf)?,
         key: Arc::new(CertifiedKey::new(chain, signer)),
     })
 }
@@ -66,17 +75,17 @@ pub fn reload() -> Result<()> {
     Ok(())
 }
 
-pub fn expires_at() -> Option<i64> {
+pub fn validity() -> Option<Validity> {
     IDENTITY
         .presented
         .read()
         .ok()?
         .as_ref()
-        .map(|presented| presented.not_after)
+        .map(|presented| presented.validity)
 }
 
 pub fn is_valid() -> bool {
-    expires_at().is_some_and(|not_after| not_after > chrono::Utc::now().timestamp())
+    validity().is_some_and(|validity| validity.not_after > chrono::Utc::now().timestamp())
 }
 
 impl ResolvesClientCert for ClientIdentity {
@@ -87,7 +96,7 @@ impl ResolvesClientCert for ClientIdentity {
     ) -> Option<Arc<CertifiedKey>> {
         let presented = self.presented.read().ok()?;
         let presented = presented.as_ref()?;
-        let usable = presented.not_after > chrono::Utc::now().timestamp()
+        let usable = presented.validity.not_after > chrono::Utc::now().timestamp()
             && presented.key.key.choose_scheme(schemes).is_some();
         usable.then(|| presented.key.clone())
     }

@@ -3,6 +3,7 @@ use rcgen::{CertificateParams, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
 use std::path::Path;
 
 pub mod client_identity;
+pub mod renewal;
 
 const KEY_FILE: &str = "/var/lib/csfx-agent/agent.key";
 const CSR_FILE: &str = "/var/lib/csfx-agent/agent.csr";

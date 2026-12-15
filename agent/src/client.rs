@@ -10,7 +10,8 @@ use tracing::warn;
 use uuid::Uuid;
 
 pub use csfx_agent_api::{
-    ContainerStatus, HeartbeatRequest, HeartbeatResponse, RegisterRequest, RegisterResponse,
+    ContainerStatus, HeartbeatRequest, HeartbeatResponse, IssueCertificateRequest,
+    IssueCertificateResponse, RegisterRequest, RegisterResponse, RotateCertificateRequest,
     SignedRelease,
 };
 
@@ -338,6 +339,26 @@ impl ApiClient {
         }
         check_status(response, "promote master").await?;
         Ok(true)
+    }
+
+    pub async fn issue_certificate(
+        &self,
+        agent_id: Uuid,
+        request: &IssueCertificateRequest,
+    ) -> Result<IssueCertificateResponse> {
+        let path = format!("/api/registry/agents/{agent_id}/certificate");
+        let builder = self.request(Method::POST, &path).json(request);
+        self.send_json(builder, "issue certificate").await
+    }
+
+    pub async fn rotate_certificate(
+        &self,
+        agent_id: Uuid,
+        request: &RotateCertificateRequest,
+    ) -> Result<IssueCertificateResponse> {
+        let path = format!("/api/registry/agents/{agent_id}/rotate-certificate");
+        let builder = self.request(Method::POST, &path).json(request);
+        self.send_json(builder, "rotate certificate").await
     }
 
     pub async fn register(&self, body: &RegisterRequest) -> Result<RegisterResponse> {
