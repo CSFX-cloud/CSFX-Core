@@ -39,7 +39,7 @@ pub async fn issue_certificate(
 
     let issued = state
         .pki_service
-        .issue_certificate(agent_id, &request.csr_pem)
+        .rotate_certificate(agent_id, &request.csr_pem)
         .await
         .map_err(|e| {
             api_error(
