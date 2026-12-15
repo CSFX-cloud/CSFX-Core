@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Context, Result};
 use rustls::{
     client::ResolvesClientCert,
-    pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
+    pki_types::{pem::PemObject, CertificateDer},
     sign::{CertifiedKey, SigningKey},
     ClientConfig, RootCertStore, SignatureScheme,
 };
@@ -42,12 +42,6 @@ fn validity_of(leaf: &CertificateDer<'_>) -> Result<Validity> {
     })
 }
 
-fn file_signing_key() -> Result<Arc<dyn SigningKey>> {
-    let key_pem = AgentPki::load_key_pem()?;
-    let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).context("Invalid agent key")?;
-    rustls::crypto::ring::sign::any_ecdsa_type(&key).context("Unsupported agent key")
-}
-
 fn certified_key(chain_pem: &str, signer: Arc<dyn SigningKey>) -> Result<Presented> {
     let chain = CertificateDer::pem_slice_iter(chain_pem.as_bytes())
         .collect::<Result<Vec<_>, _>>()
@@ -63,7 +57,7 @@ pub fn reload() -> Result<()> {
     let presented = if AgentPki::has_certificate() {
         Some(certified_key(
             &AgentPki::load_cert_pem()?,
-            file_signing_key()?,
+            super::agent_key::tls_signing_key()?,
         )?)
     } else {
         None
@@ -121,6 +115,7 @@ pub fn client_config(ca_pem: &str) -> Result<ClientConfig> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustls::pki_types::PrivateKeyDer;
 
     fn signed_chain(expiry_year: i32) -> (String, Arc<dyn SigningKey>) {
         crate::client::install_test_crypto_provider();

@@ -284,7 +284,7 @@ async fn register(
         tags: None,
         csr_pem: Some(agent_pki.csr_pem().to_string()),
         machine_id: info.machine_id,
-        attestation: None,
+        attestation: pki::agent_key::attestation(agent_pki.csr_pem())?,
     };
     let resp = client
         .register(&request)

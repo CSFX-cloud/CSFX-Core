@@ -4,6 +4,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::{
+    agent_key,
     client_identity::{self, Validity},
     AgentPki,
 };
@@ -22,16 +23,17 @@ fn renewal_delay(validity: Option<Validity>, now: i64) -> Duration {
 
 async fn renew(client: &ApiClient, agent_id: Uuid) -> Result<()> {
     let csr_pem = AgentPki::load_or_generate()?.csr_pem().to_string();
+    let attestation = agent_key::attestation(&csr_pem)?;
     let issued = if client_identity::is_valid() {
         let request = RotateCertificateRequest {
             new_csr_pem: csr_pem,
-            attestation: None,
+            attestation,
         };
         client.rotate_certificate(agent_id, &request).await?
     } else {
         let request = IssueCertificateRequest {
             csr_pem,
-            attestation: None,
+            attestation,
         };
         client.issue_certificate(agent_id, &request).await?
     };
