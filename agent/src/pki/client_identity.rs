@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use rustls::{
-    client::ResolvesClientCert,
+    client::{ResolvesClientCert, Resumption},
     pki_types::{pem::PemObject, CertificateDer},
     sign::{CertifiedKey, SigningKey},
     ClientConfig, RootCertStore, SignatureScheme,
@@ -107,9 +107,11 @@ pub fn client_config(ca_pem: &str) -> Result<ClientConfig> {
             .add(certificate.context("Invalid cluster CA")?)
             .context("Unusable cluster CA")?;
     }
-    Ok(ClientConfig::builder()
+    let mut config = ClientConfig::builder()
         .with_root_certificates(roots)
-        .with_client_cert_resolver(IDENTITY.clone()))
+        .with_client_cert_resolver(IDENTITY.clone());
+    config.resumption = Resumption::disabled();
+    Ok(config)
 }
 
 #[cfg(test)]
