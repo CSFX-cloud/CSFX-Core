@@ -90,14 +90,14 @@ pub(crate) fn signing_role(agent_role: Option<&str>) -> &'static str {
 pub struct PkiService {
     openbao: OpenBao,
     db: DatabaseConnection,
-    cert_ttl_hours: i64,
+    cert_ttl: String,
     require_attestation: bool,
     ca_cert_pem: String,
     tickets: TicketSigner,
 }
 
 pub struct CertificatePolicy {
-    pub ttl_hours: i64,
+    pub ttl: String,
     pub require_attestation: bool,
 }
 
@@ -111,7 +111,7 @@ impl PkiService {
         Self {
             openbao,
             db,
-            cert_ttl_hours: policy.ttl_hours,
+            cert_ttl: policy.ttl,
             require_attestation: policy.require_attestation,
             ca_cert_pem,
             tickets: TicketSigner::default(),
@@ -217,7 +217,7 @@ impl PkiService {
             &format!("{AGENT_SIGN_PATH}/{role}"),
             csr_pem,
             &agent_common_name(agent_id),
-            &format!("{}h", self.cert_ttl_hours),
+            &self.cert_ttl,
         )
         .await?;
 

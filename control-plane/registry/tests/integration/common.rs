@@ -38,7 +38,7 @@ pub fn pki_service(db: DatabaseConnection) -> PkiService {
         openbao(),
         fake_pki::root_pem().to_string(),
         CertificatePolicy {
-            ttl_hours: 24,
+            ttl: "24h".to_string(),
             require_attestation: false,
         },
     )

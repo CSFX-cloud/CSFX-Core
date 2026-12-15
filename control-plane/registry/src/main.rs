@@ -25,10 +25,7 @@ async fn main() -> anyhow::Result<()> {
     shared::spawn_log_writer(log_receiver, db_conn.clone());
 
     let certificate_policy = services::pki::CertificatePolicy {
-        ttl_hours: std::env::var("CSFX_CERT_TTL_HOURS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(8),
+        ttl: std::env::var("CSFX_CERT_TTL").unwrap_or_else(|_| "8h".to_string()),
         require_attestation: std::env::var("CSFX_REQUIRE_ATTESTATION").is_ok_and(|v| v == "true"),
     };
 
