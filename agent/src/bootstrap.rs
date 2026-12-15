@@ -292,6 +292,7 @@ async fn register(
         .context("Registration request failed")?;
 
     store_certificate(&resp)?;
+    client.reconnect()?;
 
     let cfg = config::DaemonConfig {
         gateway_url: gateway_url.to_string(),

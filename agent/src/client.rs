@@ -5,7 +5,7 @@ use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError, RwLock};
 use tracing::warn;
 use uuid::Uuid;
 
@@ -249,7 +249,8 @@ struct JournalBatch {
 }
 
 pub struct ApiClient {
-    client: Client,
+    client: RwLock<Client>,
+    ca_pem: Option<String>,
     gateway_url: String,
     api_key: Option<String>,
     wg_public_key: String,
@@ -265,7 +266,8 @@ impl ApiClient {
         ca_pem: Option<&str>,
     ) -> Result<Self> {
         Ok(Self {
-            client: build_http_client(ca_pem)?,
+            client: RwLock::new(build_http_client(ca_pem)?),
+            ca_pem: ca_pem.map(str::to_string),
             gateway_url,
             api_key: None,
             wg_public_key,
@@ -283,10 +285,19 @@ impl ApiClient {
         &self.gateway_url
     }
 
+    pub fn reconnect(&self) -> Result<()> {
+        let client = build_http_client(self.ca_pem.as_deref())?;
+        *self.client.write().unwrap_or_else(PoisonError::into_inner) = client;
+        Ok(())
+    }
+
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
-        let builder = self
+        let client = self
             .client
-            .request(method, format!("{}{}", self.gateway_url, path));
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let builder = client.request(method, format!("{}{}", self.gateway_url, path));
         match &self.api_key {
             Some(api_key) => builder.header("X-API-Key", api_key),
             None => builder,

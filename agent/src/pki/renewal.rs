@@ -39,6 +39,7 @@ async fn renew(client: &ApiClient, agent_id: Uuid) -> Result<()> {
     };
     AgentPki::save_certificate(&issued.certificate_pem, &issued.ca_cert_pem)?;
     client_identity::reload().context("Failed to load the renewed certificate")?;
+    client.reconnect()?;
     info!(agent_id = %agent_id, serial = issued.serial_number, expires_at = %issued.expires_at, "PKI: certificate renewed");
     Ok(())
 }
