@@ -125,3 +125,21 @@ mod tests {
             .is_none());
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IssueCertificateRequest {
+    pub csr_pem: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RotateCertificateRequest {
+    pub new_csr_pem: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IssueCertificateResponse {
+    pub certificate_pem: String,
+    pub ca_cert_pem: String,
+    pub serial_number: i64,
+    pub expires_at: String,
+}
