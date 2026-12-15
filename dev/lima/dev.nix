@@ -3,6 +3,7 @@
 let
   binDir = "/opt/csfx-dev/aarch64-unknown-linux-musl/debug";
   rbdSimDir = "/var/lib/csfx-agent/rbd-sim";
+  swtpmPort = 2321;
 
   rbdSim = pkgs.writeShellApplication {
     name = "rbd";
@@ -46,6 +47,7 @@ in
       enableQemu = true;
       advertiseInterface = "enp0s2";
       localDns.servers = [ "127.0.0.1" ];
+      tpmTcti = "swtpm:host=127.0.0.1,port=${toString swtpmPort}";
     };
     csfx-ingress = {
       enable = true;
@@ -89,6 +91,17 @@ in
       csfx-agent.environment.CSFX_SSH_CONTROL = lib.mkForce "0";
       csfx-agent.environment.CSFX_RBD_SIM_DIR = rbdSimDir;
       csfx-agent.path = [ rbdSim ];
+      csfx-agent.after = [ "csfx-swtpm.service" ];
+      csfx-agent.wants = [ "csfx-swtpm.service" ];
+      csfx-swtpm = {
+        description = "Software TPM standing in for the node TPM";
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          ExecStart = "${pkgs.swtpm}/bin/swtpm socket --tpm2 --tpmstate dir=/var/lib/csfx-swtpm --server type=tcp,port=${toString swtpmPort},bindaddr=127.0.0.1 --ctrl type=tcp,port=${toString (swtpmPort + 1)},bindaddr=127.0.0.1 --flags not-need-init,startup-clear";
+          StateDirectory = "csfx-swtpm";
+          Restart = "on-failure";
+        };
+      };
       "csfx-vmm-firecracker@".serviceConfig = {
         ExecStartPre = lib.mkForce "${binDir}/csfx-agent --vmm-prepare firecracker %i";
         ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec firecracker %i";
