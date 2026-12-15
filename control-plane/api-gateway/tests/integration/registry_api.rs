@@ -3,6 +3,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::common::harness;
+use crate::support_a::{insert_agent, insert_api_key, keyed};
 
 const ADMIN_CASES: [(&str, &str, &str); 13] = [
     ("POST", "/agents/pre-register", "/admin/agents/pre-register"),
@@ -39,21 +40,17 @@ const VIEWER_ALLOWED: [&str; 4] = [
     "/agents/{id}/endpoint",
 ];
 
-const AGENT_CASES: [(&str, &str, &str); 5] = [
+const OPEN_CASES: [(&str, &str, &str); 3] = [
     ("POST", "/agents/register", "/agents/register"),
-    ("POST", "/agents/{id}/heartbeat", "/agents/{id}/heartbeat"),
     (
         "POST",
         "/agents/{id}/certificate",
         "/agents/{id}/certificate",
-    ),
-    (
-        "POST",
-        "/agents/{id}/rotate-certificate",
-        "/agents/{id}/rotate-certificate",
     ),
     ("GET", "/pki/crl", "/pki/crl"),
 ];
+
+const AGENT_CASES: [&str; 2] = ["/agents/{id}/heartbeat", "/agents/{id}/rotate-certificate"];
 
 fn resolve(template: &str, id: Uuid) -> String {
     template.replace("{id}", &id.to_string())
@@ -144,7 +141,7 @@ async fn agent_routes_are_forwarded_without_a_user_session() {
     let harness = harness().await;
     let id = Uuid::new_v4();
 
-    for (method, path, backend) in AGENT_CASES {
+    for (method, path, backend) in OPEN_CASES {
         let method: Method = method.parse().unwrap();
         let uri = format!("/api/registry{}", resolve(path, id));
 
@@ -154,6 +151,30 @@ async fn agent_routes_are_forwarded_without_a_user_session() {
 
         assert_eq!(status, StatusCode::OK, "{}", uri);
         assert_eq!(echoed["path"], resolve(backend, id), "{}", uri);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn agent_routes_require_the_agent_key_for_its_own_id() {
+    let harness = harness().await;
+    let agent = insert_agent(&harness.db, "worker", "Online").await;
+    let key = insert_api_key(&harness.db, agent.id).await;
+    let body = Some(json!({"new_csr_pem": "x"}));
+
+    for path in AGENT_CASES {
+        let own = format!("/api/registry{}", resolve(path, agent.id));
+        let foreign = format!("/api/registry{}", resolve(path, Uuid::new_v4()));
+
+        let (status, _) = harness.send(Method::POST, &own, None, body.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{}", own);
+
+        let (status, echoed) = keyed(&harness, Method::POST, &own, &key, body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{}", own);
+        assert_eq!(echoed["path"], resolve(path, agent.id), "{}", own);
+
+        let (status, _) = keyed(&harness, Method::POST, &foreign, &key, body.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{}", foreign);
     }
 }
 

@@ -26,6 +26,7 @@ uuid = { workspace = true }
 sha2 = { workspace = true }
 base64 = { workspace = true }
 ring = { workspace = true }
+rustls = { workspace = true }
 chrono = { workspace = true }
 http = { workspace = true }
 
@@ -35,6 +36,7 @@ serde_json = { workspace = true }
 reqwest = { workspace = true, features = ["json"] }
 
 [dev-dependencies]
+rcgen = { workspace = true }
 migration = { path = "../migration" }
 tokio = { workspace = true, features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }

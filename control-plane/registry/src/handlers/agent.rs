@@ -229,24 +229,6 @@ pub async fn heartbeat(
         return Err(api_error(StatusCode::FORBIDDEN, "Agent ID mismatch"));
     }
 
-    if let Some(cert_pem) = headers.get("X-Client-Cert").and_then(|v| v.to_str().ok()) {
-        let valid = crate::db::certificates::verify_client_cert(&state.db, agent_id, cert_pem)
-            .await
-            .map_err(|e| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Certificate verification failed: {}", e),
-                )
-            })?;
-
-        if !valid {
-            return Err(api_error(
-                StatusCode::FORBIDDEN,
-                "Invalid or revoked client certificate",
-            ));
-        }
-    }
-
     if let Some(wg_endpoint) = request.wg_endpoint.as_deref() {
         verify_wg_endpoint(&state, agent_id, wg_endpoint).await?;
     }
