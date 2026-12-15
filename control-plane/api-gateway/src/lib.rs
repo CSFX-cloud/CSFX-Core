@@ -21,6 +21,7 @@ pub mod ingress_sync;
 pub mod init;
 pub mod oidc;
 pub use shared::openbao;
+pub mod client_certificate;
 pub mod prune;
 pub mod rbac_service;
 pub mod recovery;

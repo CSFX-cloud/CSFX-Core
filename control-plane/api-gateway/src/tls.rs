@@ -1,5 +1,10 @@
 use axum_server::tls_rustls::RustlsConfig;
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, SanType};
+use rustls::{
+    pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
+    server::{danger::ClientCertVerifier, WebPkiClientVerifier},
+    RootCertStore, ServerConfig,
+};
 use serde_json::json;
 use shared::openbao::OpenBao;
 use std::{net::IpAddr, sync::Arc, time::Duration};
@@ -141,29 +146,65 @@ async fn obtain(
     }
 }
 
-fn restrict_alpn_to_http1(config: &RustlsConfig) {
-    let mut inner = (*config.get_inner()).clone();
-    inner.alpn_protocols = vec![b"http/1.1".to_vec()];
-    config.reload_from_config(Arc::new(inner));
+fn client_verifier() -> anyhow::Result<Option<Arc<dyn ClientCertVerifier>>> {
+    let Some(ca_pem) = shared::http::cluster_ca_pem() else {
+        tracing::warn!("cluster ca unavailable, agent client certificates are not requested");
+        return Ok(None);
+    };
+    let mut roots = RootCertStore::empty();
+    for certificate in CertificateDer::pem_slice_iter(ca_pem.as_bytes()) {
+        roots.add(certificate?)?;
+    }
+    let verifier = WebPkiClientVerifier::builder(Arc::new(roots))
+        .allow_unauthenticated()
+        .build()?;
+    Ok(Some(verifier))
 }
 
-async fn install(config: &RustlsConfig, certificate: ServingCertificate) -> anyhow::Result<()> {
-    config
-        .reload_from_pem(
-            certificate.cert_pem.into_bytes(),
-            certificate.key_pem.into_bytes(),
-        )
-        .await?;
-    restrict_alpn_to_http1(config);
+fn server_config(
+    cert_pem: &[u8],
+    key_pem: &[u8],
+    verifier: Option<Arc<dyn ClientCertVerifier>>,
+) -> anyhow::Result<Arc<ServerConfig>> {
+    let chain = CertificateDer::pem_slice_iter(cert_pem).collect::<Result<Vec<_>, _>>()?;
+    let key = PrivateKeyDer::from_pem_slice(key_pem)?;
+    let builder = ServerConfig::builder();
+    let builder = match verifier {
+        Some(verifier) => builder.with_client_cert_verifier(verifier),
+        None => builder.with_no_client_auth(),
+    };
+    let mut config = builder.with_single_cert(chain, key)?;
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(Arc::new(config))
+}
+
+fn install(
+    config: &RustlsConfig,
+    certificate: ServingCertificate,
+    verifier: Option<Arc<dyn ClientCertVerifier>>,
+) -> anyhow::Result<()> {
+    config.reload_from_config(server_config(
+        certificate.cert_pem.as_bytes(),
+        certificate.key_pem.as_bytes(),
+        verifier,
+    )?);
     Ok(())
 }
 
-fn spawn_renewal(
+struct Renewal {
     config: RustlsConfig,
     openbao: Option<OpenBao>,
     names: SubjectNames,
-    first: Duration,
-) {
+    verifier: Option<Arc<dyn ClientCertVerifier>>,
+}
+
+fn spawn_renewal(renewal: Renewal, first: Duration) {
+    let Renewal {
+        config,
+        openbao,
+        names,
+        verifier,
+    } = renewal;
     tokio::spawn(async move {
         let mut wait = first;
         loop {
@@ -171,7 +212,7 @@ fn spawn_renewal(
             wait = match obtain(openbao.as_ref(), &names).await {
                 Ok(certificate) => {
                     let renew_in = certificate.renew_in;
-                    match install(&config, certificate).await {
+                    match install(&config, certificate, verifier.clone()) {
                         Ok(()) => renew_in,
                         Err(error) => {
                             tracing::warn!(error = %error, "TLS certificate reload failed");
@@ -188,30 +229,43 @@ fn spawn_renewal(
     });
 }
 
-async fn configured_files() -> anyhow::Result<Option<RustlsConfig>> {
+async fn configured_files(
+    verifier: Option<Arc<dyn ClientCertVerifier>>,
+) -> anyhow::Result<Option<RustlsConfig>> {
     let cert_path = std::env::var("TLS_CERT").unwrap_or_default();
     let key_path = std::env::var("TLS_KEY").unwrap_or_default();
     if cert_path.is_empty() || key_path.is_empty() {
         return Ok(None);
     }
-    let config =
-        RustlsConfig::from_pem(std::fs::read(&cert_path)?, std::fs::read(&key_path)?).await?;
-    restrict_alpn_to_http1(&config);
+    let config = server_config(
+        &std::fs::read(&cert_path)?,
+        &std::fs::read(&key_path)?,
+        verifier,
+    )?;
     tracing::info!(cert = %cert_path, "TLS loaded from files");
-    Ok(Some(config))
+    Ok(Some(RustlsConfig::from_config(config)))
 }
 
 pub async fn serving_config(openbao: Option<OpenBao>) -> anyhow::Result<RustlsConfig> {
-    if let Some(config) = configured_files().await? {
+    let verifier = client_verifier()?;
+    if let Some(config) = configured_files(verifier.clone()).await? {
         return Ok(config);
     }
     let names = subject_names();
     let initial = obtain(openbao.as_ref(), &names).await?;
     let renew_in = initial.renew_in;
-    let config =
-        RustlsConfig::from_pem(initial.cert_pem.into_bytes(), initial.key_pem.into_bytes()).await?;
-    restrict_alpn_to_http1(&config);
-    spawn_renewal(config.clone(), openbao, names, renew_in);
+    let config = RustlsConfig::from_config(server_config(
+        initial.cert_pem.as_bytes(),
+        initial.key_pem.as_bytes(),
+        verifier.clone(),
+    )?);
+    let renewal = Renewal {
+        config: config.clone(),
+        openbao,
+        names,
+        verifier,
+    };
+    spawn_renewal(renewal, renew_in);
     Ok(config)
 }
 
