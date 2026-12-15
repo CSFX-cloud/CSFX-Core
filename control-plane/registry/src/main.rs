@@ -27,7 +27,7 @@ async fn main() -> anyhow::Result<()> {
     let cert_ttl_hours: i64 = std::env::var("CSFX_CERT_TTL_HOURS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(24);
+        .unwrap_or(8);
 
     let openbao =
         shared::openbao::OpenBao::from_environment().expect("Failed to configure OpenBao client");
