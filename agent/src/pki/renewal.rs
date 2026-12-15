@@ -8,7 +8,9 @@ use super::{
     client_identity::{self, Validity},
     AgentPki,
 };
-use crate::client::{ApiClient, IssueCertificateRequest, RotateCertificateRequest};
+use crate::client::{
+    ApiClient, IssueCertificateRequest, IssueCertificateResponse, RotateCertificateRequest,
+};
 
 const RETRY_DELAY: Duration = Duration::from_secs(60);
 
@@ -21,21 +23,43 @@ fn renewal_delay(validity: Option<Validity>, now: i64) -> Duration {
     Duration::from_secs(u64::try_from(renew_at - now).unwrap_or(0))
 }
 
+async fn rotate(
+    client: &ApiClient,
+    agent_id: Uuid,
+    csr_pem: &str,
+) -> Result<IssueCertificateResponse> {
+    let request = RotateCertificateRequest {
+        new_csr_pem: csr_pem.to_string(),
+        attestation: agent_key::attestation(csr_pem)?,
+    };
+    client.rotate_certificate(agent_id, &request).await
+}
+
+async fn issue(
+    client: &ApiClient,
+    agent_id: Uuid,
+    csr_pem: &str,
+) -> Result<IssueCertificateResponse> {
+    let request = IssueCertificateRequest {
+        csr_pem: csr_pem.to_string(),
+        attestation: agent_key::attestation(csr_pem)?,
+    };
+    client.issue_certificate(agent_id, &request).await
+}
+
 async fn renew(client: &ApiClient, agent_id: Uuid) -> Result<()> {
     let csr_pem = AgentPki::load_or_generate()?.csr_pem().to_string();
-    let attestation = agent_key::attestation(&csr_pem)?;
-    let issued = if client_identity::is_valid() {
-        let request = RotateCertificateRequest {
-            new_csr_pem: csr_pem,
-            attestation,
-        };
-        client.rotate_certificate(agent_id, &request).await?
+    let rotated = if client_identity::is_valid() {
+        rotate(client, agent_id, &csr_pem)
+            .await
+            .inspect_err(|error| warn!(agent_id = %agent_id, error = %error, "PKI: rotation refused, requesting a new certificate"))
+            .ok()
     } else {
-        let request = IssueCertificateRequest {
-            csr_pem,
-            attestation,
-        };
-        client.issue_certificate(agent_id, &request).await?
+        None
+    };
+    let issued = match rotated {
+        Some(issued) => issued,
+        None => issue(client, agent_id, &csr_pem).await?,
     };
     AgentPki::save_certificate(&issued.certificate_pem, &issued.ca_cert_pem)?;
     client_identity::reload().context("Failed to load the renewed certificate")?;
