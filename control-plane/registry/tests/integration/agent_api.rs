@@ -72,6 +72,15 @@ async fn certificate_issue_rotate_and_revoke_flow() {
         .unwrap()
         .contains("BEGIN CERTIFICATE"));
 
+    let (status, _) = post_as_agent(
+        &app,
+        &format!("/agents/{}/certificate", agent_id),
+        &key,
+        json!({"csr_pem": common::csr_pem()}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
     let (status, rotated) = post_as_agent(
         &app,
         &format!("/agents/{}/rotate-certificate", agent_id),

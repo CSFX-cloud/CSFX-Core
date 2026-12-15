@@ -47,6 +47,18 @@ pub async fn issue_certificate(
         return Err(api_error(StatusCode::FORBIDDEN, "Agent ID mismatch"));
     }
 
+    let holds_valid_certificate = state
+        .pki_service
+        .holds_valid_certificate(agent_id)
+        .await
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if holds_valid_certificate {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "Agent holds a valid certificate, rotate it over mutual TLS",
+        ));
+    }
+
     let issued = state
         .pki_service
         .issue_certificate(agent_id, &request.csr_pem, request.attestation.as_ref())

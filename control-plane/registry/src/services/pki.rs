@@ -194,6 +194,13 @@ impl PkiService {
         Ok(())
     }
 
+    pub async fn holds_valid_certificate(&self, agent_id: Uuid) -> Result<bool> {
+        let active = crate::db::certificates::get_active_certificate(&self.db, agent_id)
+            .await
+            .map_err(|e| anyhow!("DB error: {}", e))?;
+        Ok(active.is_some_and(|certificate| certificate.expires_at > Utc::now().naive_utc()))
+    }
+
     pub async fn issue_certificate(
         &self,
         agent_id: Uuid,
