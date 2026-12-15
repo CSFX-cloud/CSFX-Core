@@ -346,6 +346,7 @@ fn registration(machine_id: Option<&str>) -> RegisterRequest {
         tags: None,
         csr_pem: Some("csr".to_string()),
         machine_id: machine_id.map(str::to_string),
+        attestation: None,
     }
 }
 

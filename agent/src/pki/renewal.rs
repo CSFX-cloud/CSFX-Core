@@ -25,10 +25,14 @@ async fn renew(client: &ApiClient, agent_id: Uuid) -> Result<()> {
     let issued = if client_identity::is_valid() {
         let request = RotateCertificateRequest {
             new_csr_pem: csr_pem,
+            attestation: None,
         };
         client.rotate_certificate(agent_id, &request).await?
     } else {
-        let request = IssueCertificateRequest { csr_pem };
+        let request = IssueCertificateRequest {
+            csr_pem,
+            attestation: None,
+        };
         client.issue_certificate(agent_id, &request).await?
     };
     AgentPki::save_certificate(&issued.certificate_pem, &issued.ca_cert_pem)?;
