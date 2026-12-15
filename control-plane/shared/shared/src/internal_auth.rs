@@ -1,3 +1,6 @@
+mod assertion;
+mod shared_secret;
+
 use axum::{
     extract::Request,
     http::{HeaderMap, HeaderValue, StatusCode},
@@ -5,19 +8,32 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use reqwest::RequestBuilder;
-use ring::hmac;
-use std::sync::OnceLock;
+use rustls::pki_types::{pem::PemObject, CertificateDer};
+use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::service_identity::{self, service_name};
+
+pub use shared_secret::TOKEN_ENV as INTERNAL_TOKEN_ENV;
+
 pub const INTERNAL_TOKEN_HEADER: &str = "x-csfx-internal-token";
+pub const SERVICE_CHAIN_HEADER: &str = "x-csfx-service-chain";
 const HEALTH_PATH: &str = "/health";
-const TOKEN_VERSION: &str = "v1";
 const MAX_SKEW_SECONDS: u64 = 60;
-pub const INTERNAL_TOKEN_ENV: &str = "CSFX_INTERNAL_TOKEN";
 pub const GATEWAY_INTERNAL_ADDR_ENV: &str = "GATEWAY_INTERNAL_ADDR";
 pub const GATEWAY_INTERNAL_URL_ENV: &str = "API_GATEWAY_INTERNAL_URL";
 const DEFAULT_GATEWAY_INTERNAL_ADDR: &str = "127.0.0.1:8020";
 const DEFAULT_GATEWAY_INTERNAL_URL: &str = "http://127.0.0.1:8020";
+
+static TRUST_ANCHORS: LazyLock<Vec<CertificateDer<'static>>> = LazyLock::new(|| {
+    crate::http::cluster_ca_pem()
+        .map(|pem| {
+            CertificateDer::pem_slice_iter(pem.as_bytes())
+                .filter_map(Result::ok)
+                .collect()
+        })
+        .unwrap_or_default()
+});
 
 pub fn gateway_internal_addr() -> String {
     std::env::var(GATEWAY_INTERNAL_ADDR_ENV)
@@ -29,47 +45,18 @@ pub fn gateway_internal_url() -> String {
         .unwrap_or_else(|_| DEFAULT_GATEWAY_INTERNAL_URL.to_string())
 }
 
-const CALLER_KEY_PREFIX: &str = "CSFX_INTERNAL_KEY_FROM_";
-const RECEIVER_KEY_PREFIX: &str = "CSFX_INTERNAL_KEY_TO_";
-
-pub fn ensure_configured() -> Result<(), &'static str> {
-    let has_pair_key =
-        has_variable_prefix(CALLER_KEY_PREFIX) || has_variable_prefix(RECEIVER_KEY_PREFIX);
-    if has_pair_key || configured_token().is_some() {
-        return Ok(());
+pub fn start() -> Result<(), &'static str> {
+    match crate::openbao::OpenBao::from_environment() {
+        Ok(openbao) => {
+            service_identity::spawn(openbao);
+            Ok(())
+        }
+        Err(error) if shared_secret::configured().is_some() => {
+            tracing::warn!(error = %error, "service identity unavailable, using the shared development token");
+            Ok(())
+        }
+        Err(_) => Err("no service identity is configured"),
     }
-    Err("no internal service key is configured")
-}
-
-fn has_variable_prefix(prefix: &str) -> bool {
-    std::env::vars_os().any(|(name, _)| name.to_string_lossy().starts_with(prefix))
-}
-
-fn pair_variable(prefix: &str, service: &str) -> String {
-    format!("{prefix}{}", service.to_ascii_uppercase().replace('-', "_"))
-}
-
-fn configured(variable: &str) -> Option<String> {
-    std::env::var(variable)
-        .ok()
-        .filter(|secret| !secret.is_empty())
-}
-
-fn signing_secret(receiver: &str) -> Option<String> {
-    configured(&pair_variable(RECEIVER_KEY_PREFIX, receiver)).or_else(configured_token)
-}
-
-fn verifying_secret(caller: &str) -> Option<String> {
-    if has_variable_prefix(CALLER_KEY_PREFIX) {
-        return configured(&pair_variable(CALLER_KEY_PREFIX, caller));
-    }
-    configured_token()
-}
-
-pub fn configured_token() -> Option<String> {
-    std::env::var(INTERNAL_TOKEN_ENV)
-        .ok()
-        .filter(|token| !token.is_empty())
 }
 
 fn unix_now() -> u64 {
@@ -78,75 +65,60 @@ fn unix_now() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-fn caller_name() -> &'static str {
-    static NAME: OnceLock<String> = OnceLock::new();
-    NAME.get_or_init(|| {
-        std::env::current_exe()
-            .ok()
-            .and_then(|path| {
-                path.file_stem()
-                    .map(|stem| stem.to_string_lossy().into_owned())
-            })
-            .map(|name| {
-                name.chars()
-                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                    .collect::<String>()
-            })
-            .unwrap_or_else(|| "unknown".to_string())
-    })
-}
-
-fn payload(caller: &str, issued_at: u64) -> String {
-    format!("{TOKEN_VERSION}.{caller}.{issued_at}")
-}
-
-fn sign(secret: &str, caller: &str, issued_at: u64) -> String {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
-    let payload = payload(caller, issued_at);
-    let tag = hmac::sign(&key, payload.as_bytes());
-    format!("{payload}.{}", crate::hex::encode(tag.as_ref()))
-}
-
-fn verified_caller(token: &str, secret: &str, now: u64) -> Option<String> {
-    let mut parts = token.split('.');
-    let (version, caller, issued_at, tag) =
-        (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    if parts.next().is_some() || version != TOKEN_VERSION {
-        return None;
-    }
-    let issued_at: u64 = issued_at.parse().ok()?;
-    if now.abs_diff(issued_at) > MAX_SKEW_SECONDS {
-        return None;
-    }
-    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
-    hmac::verify(
-        &key,
-        payload(caller, issued_at).as_bytes(),
-        &crate::hex::decode(tag)?,
-    )
-    .ok()?;
-    Some(caller.to_string())
+fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name)?.to_str().ok()
 }
 
 pub fn authorized_caller(headers: &HeaderMap) -> Option<String> {
-    let token = headers.get(INTERNAL_TOKEN_HEADER)?.to_str().ok()?;
-    let secret = verifying_secret(token.split('.').nth(1)?)?;
-    verified_caller(token, &secret, unix_now())
+    let token = header(headers, INTERNAL_TOKEN_HEADER)?;
+    let now = unix_now();
+    if token.starts_with(assertion::VERSION) {
+        let verifier = assertion::Verifier {
+            receiver: service_name(),
+            anchors: &TRUST_ANCHORS,
+            now,
+            max_skew: MAX_SKEW_SECONDS,
+        };
+        return assertion::verify(token, header(headers, SERVICE_CHAIN_HEADER)?, &verifier);
+    }
+    shared_secret::verify(token, &shared_secret::configured()?, now, MAX_SKEW_SECONDS)
 }
 
 pub fn is_authorized(headers: &HeaderMap) -> bool {
     authorized_caller(headers).is_some()
 }
 
-pub fn signed_token(receiver: &str) -> Option<String> {
-    signing_secret(receiver).map(|secret| sign(&secret, caller_name(), unix_now()))
+pub fn development_token() -> Option<String> {
+    shared_secret::configured()
+        .map(|secret| shared_secret::sign(&secret, service_name(), unix_now()))
+}
+
+fn sensitive(value: &str) -> Option<HeaderValue> {
+    let mut value = HeaderValue::from_str(value).ok()?;
+    value.set_sensitive(true);
+    Some(value)
+}
+
+fn certificate_headers(receiver: &str) -> Option<HeaderMap> {
+    let credential = service_identity::current()?;
+    let signed = assertion::sign(&credential, service_name(), receiver, unix_now())
+        .inspect_err(|error| tracing::warn!(receiver = %receiver, error = %error, "service assertion could not be signed"))
+        .ok()?;
+    let mut headers = HeaderMap::new();
+    headers.insert(INTERNAL_TOKEN_HEADER, sensitive(&signed.token)?);
+    headers.insert(
+        SERVICE_CHAIN_HEADER,
+        HeaderValue::from_str(&signed.chain).ok()?,
+    );
+    Some(headers)
 }
 
 pub fn token_headers(receiver: &str) -> HeaderMap {
+    if let Some(headers) = certificate_headers(receiver) {
+        return headers;
+    }
     let mut headers = HeaderMap::new();
-    let token = signed_token(receiver).and_then(|token| HeaderValue::from_str(&token).ok());
-    if let Some(mut value) = token {
-        value.set_sensitive(true);
+    if let Some(value) = development_token().as_deref().and_then(sensitive) {
         headers.insert(INTERNAL_TOKEN_HEADER, value);
     }
     headers
@@ -175,35 +147,6 @@ pub async fn require_service_token(request: Request, next: Next) -> Response {
 mod tests {
     use super::*;
 
-    #[test]
-    fn signed_tokens_verify_and_name_the_caller() {
-        let token = sign("secret", "scheduler", 1000);
-        assert_eq!(
-            verified_caller(&token, "secret", 1010).as_deref(),
-            Some("scheduler")
-        );
-    }
-
-    #[test]
-    fn tokens_are_rejected_when_wrong_stale_or_tampered() {
-        let token = sign("secret", "scheduler", 1000);
-        assert!(verified_caller(&token, "other", 1000).is_none());
-        assert!(verified_caller(&token, "secret", 1000 + MAX_SKEW_SECONDS + 1).is_none());
-        assert!(verified_caller(&token, "secret", 1000 - MAX_SKEW_SECONDS - 1).is_none());
-        assert!(verified_caller(&token.replace("scheduler", "registry"), "secret", 1000).is_none());
-        assert!(verified_caller("v1.scheduler.1000", "secret", 1000).is_none());
-        assert!(verified_caller("secret", "secret", 1000).is_none());
-        assert!(verified_caller(&format!("{token}.extra"), "secret", 1000).is_none());
-    }
-
-    #[test]
-    fn pair_keys_name_the_other_side() {
-        assert_eq!(
-            pair_variable(RECEIVER_KEY_PREFIX, "volume-manager"),
-            "CSFX_INTERNAL_KEY_TO_VOLUME_MANAGER"
-        );
-    }
-
     #[tokio::test]
     async fn middleware_guards_everything_except_health() {
         use axum::{body::Body, middleware::from_fn, routing::get, Router};
@@ -214,7 +157,7 @@ mod tests {
             .route("/health", get(|| async { "ok" }))
             .route("/data", get(|| async { "data" }))
             .layer(from_fn(require_service_token));
-        let valid = signed_token("registry").unwrap();
+        let valid = development_token().unwrap();
         let call = |path: &str, token: Option<&str>| {
             let mut request = axum::http::Request::builder().uri(path);
             if let Some(token) = token {

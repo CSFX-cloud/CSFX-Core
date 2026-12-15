@@ -67,7 +67,7 @@ async fn main() {
     let log_receiver = telemetry::init_tracing();
     tracing::info!("api-gateway starting");
 
-    if let Err(error) = shared::internal_auth::ensure_configured() {
+    if let Err(error) = shared::internal_auth::start() {
         tracing::error!(error = %error, "invalid gateway configuration");
         std::process::exit(1);
     }
