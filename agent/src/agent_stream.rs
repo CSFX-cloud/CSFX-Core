@@ -9,7 +9,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::backoff;
-use crate::pki::AgentPki;
+use crate::pki::{client_identity, AgentPki};
 
 const MIN_RECONNECT_DELAY: Duration = Duration::from_secs(1);
 const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(60);
@@ -32,16 +32,7 @@ pub fn spawn(gateway_url: String, api_key: String, agent_id: Uuid) -> mpsc::Unbo
 }
 
 fn build_connector() -> Result<Connector, anyhow::Error> {
-    let ca_pem = AgentPki::load_ca_pem()?;
-    let mut root_store = rustls::RootCertStore::empty();
-    for cert in rustls_pemfile::certs(&mut ca_pem.as_bytes()) {
-        root_store.add(cert?)?;
-    }
-
-    let config = rustls::ClientConfig::builder()
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-
+    let config = client_identity::client_config(&AgentPki::load_ca_pem()?)?;
     Ok(Connector::Rustls(Arc::new(config)))
 }
 

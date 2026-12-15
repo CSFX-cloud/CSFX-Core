@@ -1,5 +1,5 @@
 use anyhow::{anyhow, bail, Context, Result};
-use reqwest::{Certificate, Client, Identity};
+use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::net::{IpAddr, SocketAddr};
@@ -7,7 +7,7 @@ use std::time::Duration;
 use tracing::warn;
 
 use crate::client::JoinPlan;
-use crate::pki::AgentPki;
+use crate::pki::{client_identity, AgentPki};
 
 const OPENBAO_PORT: u16 = 8200;
 const SERVER_NAME: &str = "openbao.csfx.invalid";
@@ -59,11 +59,10 @@ pub fn openbao_nodes(plan: &JoinPlan) -> Vec<String> {
         .collect()
 }
 
-fn client(ca: &Certificate, identity: &Identity, address: IpAddr) -> Result<Client> {
+fn client(ca_pem: &str, address: IpAddr) -> Result<Client> {
     Client::builder()
         .timeout(REQUEST_TIMEOUT)
-        .tls_certs_only([ca.clone()])
-        .identity(identity.clone())
+        .tls_backend_preconfigured(client_identity::client_config(ca_pem)?)
         .resolve(SERVER_NAME, SocketAddr::new(address, OPENBAO_PORT))
         .build()
         .context("Failed to build OpenBao client")
@@ -124,17 +123,10 @@ pub async fn fetch(plan: &JoinPlan) -> Result<ClusterSecrets> {
     if addresses.is_empty() {
         bail!("join plan names no OpenBao node");
     }
-    let ca =
-        Certificate::from_pem(AgentPki::load_ca_pem()?.as_bytes()).context("Invalid cluster CA")?;
-    let identity_pem = format!(
-        "{}\n{}",
-        AgentPki::load_cert_pem()?,
-        AgentPki::load_key_pem()?
-    );
-    let identity = Identity::from_pem(identity_pem.as_bytes()).context("Invalid agent identity")?;
+    let ca_pem = AgentPki::load_ca_pem()?;
     for attempt in 1..=FETCH_ATTEMPTS {
         for address in &addresses {
-            match read_bundle(&client(&ca, &identity, *address)?).await {
+            match read_bundle(&client(&ca_pem, *address)?).await {
                 Ok(secrets) => return Ok(secrets),
                 Err(error) => {
                     warn!(node = %address, attempt, error = %error, "OpenBao refused the cluster bundle")

@@ -197,10 +197,10 @@ pub(crate) fn build_http_client(ca_pem: Option<&str>) -> Result<Client> {
         .timeout(std::time::Duration::from_secs(30))
         .default_headers(headers);
     let builder = match ca_pem {
-        Some(pem) => builder.tls_certs_only([
-            reqwest::Certificate::from_pem(pem.as_bytes()).context("Invalid cluster CA")?
-        ]),
-        None => builder.danger_accept_invalid_certs(true),
+        Some(pem) => {
+            builder.tls_backend_preconfigured(crate::pki::client_identity::client_config(pem)?)
+        }
+        None => builder.tls_danger_accept_invalid_certs(true),
     };
     builder.build().context("Failed to build HTTP client")
 }
@@ -251,7 +251,6 @@ pub struct ApiClient {
     client: Client,
     gateway_url: String,
     api_key: Option<String>,
-    cert_pem: Option<String>,
     wg_public_key: String,
     wg_endpoint: Option<String>,
     mesh_peers: Mutex<Option<(String, Vec<ResourceGroupPeer>)>>,
@@ -268,7 +267,6 @@ impl ApiClient {
             client: build_http_client(ca_pem)?,
             gateway_url,
             api_key: None,
-            cert_pem: None,
             wg_public_key,
             wg_endpoint,
             mesh_peers: Mutex::new(None),
@@ -277,11 +275,6 @@ impl ApiClient {
 
     pub fn with_api_key(mut self, api_key: String) -> Self {
         self.api_key = Some(api_key);
-        self
-    }
-
-    pub fn with_certificate(mut self, cert_pem: String) -> Self {
-        self.cert_pem = Some(cert_pem);
         self
     }
 
@@ -384,10 +377,7 @@ impl ApiClient {
             ssh_host_key: crate::system::read_ssh_host_key(),
         };
         let path = format!("/api/registry/agents/{agent_id}/heartbeat");
-        let mut builder = self.request(Method::POST, &path).json(&body);
-        if let Some(cert_pem) = &self.cert_pem {
-            builder = builder.header("X-Client-Cert", cert_pem.replace('\n', "\\n"));
-        }
+        let builder = self.request(Method::POST, &path).json(&body);
         self.send_json(builder, "send heartbeat").await
     }
 

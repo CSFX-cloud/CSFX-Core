@@ -73,7 +73,8 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
         .await?
     };
 
-    let api_client = Arc::new(with_certificate(api_client).with_api_key(api_key.clone()));
+    load_client_identity();
+    let api_client = Arc::new(api_client.with_api_key(api_key.clone()));
     info!(agent_id = %agent_id, "Agent registered, starting heartbeat loop");
     bring_up_mgmt_interface(&wg_identity).await;
 
@@ -122,19 +123,11 @@ fn load_registration() -> Result<(uuid::Uuid, String)> {
     Ok((cfg.agent_id, creds.api_key))
 }
 
-fn with_certificate(api_client: client::ApiClient) -> client::ApiClient {
-    if !pki::AgentPki::has_certificate() {
-        return api_client;
-    }
-    match pki::AgentPki::load_cert_pem() {
-        Ok(cert_pem) => {
-            info!("mTLS: client certificate loaded");
-            api_client.with_certificate(cert_pem)
-        }
-        Err(e) => {
-            warn!(error = %e, "mTLS: failed to load certificate, continuing without");
-            api_client
-        }
+fn load_client_identity() {
+    match pki::client_identity::reload() {
+        Ok(()) if pki::client_identity::is_valid() => info!("mTLS: client certificate loaded"),
+        Ok(()) => warn!("mTLS: no valid client certificate available"),
+        Err(e) => warn!(error = %e, "mTLS: failed to load client certificate"),
     }
 }
 
@@ -317,6 +310,7 @@ fn store_certificate(resp: &client::RegisterResponse) -> Result<()> {
         return Ok(());
     };
     pki::AgentPki::save_certificate(cert_pem, ca_pem).context("Failed to save certificate")?;
+    pki::client_identity::reload().context("Failed to load the issued certificate")?;
     info!("PKI: certificate received and stored");
     Ok(())
 }
