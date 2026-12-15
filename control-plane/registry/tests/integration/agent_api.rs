@@ -374,7 +374,7 @@ async fn registered_master(state: &registry::server::AppState) -> Victim {
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     state
         .pki_service
-        .issue_certificate(id, &common::csr_pem_for(&key))
+        .issue_certificate(id, &common::csr_pem_for(&key), None)
         .await
         .unwrap();
     let api_key = state

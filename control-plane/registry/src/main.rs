@@ -24,10 +24,13 @@ async fn main() -> anyhow::Result<()> {
     log_info!("main", "Database connection established");
     shared::spawn_log_writer(log_receiver, db_conn.clone());
 
-    let cert_ttl_hours: i64 = std::env::var("CSFX_CERT_TTL_HOURS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(8);
+    let certificate_policy = services::pki::CertificatePolicy {
+        ttl_hours: std::env::var("CSFX_CERT_TTL_HOURS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(8),
+        require_attestation: std::env::var("CSFX_REQUIRE_ATTESTATION").is_ok_and(|v| v == "true"),
+    };
 
     let openbao =
         shared::openbao::OpenBao::from_environment().expect("Failed to configure OpenBao client");
@@ -36,7 +39,7 @@ async fn main() -> anyhow::Result<()> {
         db_conn.clone(),
         openbao.clone(),
         ca_cert_pem,
-        cert_ttl_hours,
+        certificate_policy,
     );
 
     let token_manager = Arc::new(services::tokens::TokenManager::new(db_conn.clone()));

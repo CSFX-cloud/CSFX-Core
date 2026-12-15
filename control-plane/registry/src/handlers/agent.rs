@@ -155,7 +155,11 @@ pub async fn register_agent(
     };
 
     let (certificate_pem, ca_cert_pem) = if let Some(ref csr) = csr_pem {
-        match state.pki_service.issue_certificate(agent.id, csr).await {
+        match state
+            .pki_service
+            .issue_certificate(agent.id, csr, request.attestation.as_ref())
+            .await
+        {
             Ok(issued) => (
                 Some(issued.certificate_pem),
                 Some(state.pki_service.ca_cert_pem()),
