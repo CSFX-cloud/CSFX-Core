@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 const PERSISTENT_HANDLE: &str = "0x81010010";
 const DEVICE: &str = "/dev/tpmrm0";
 const TCTI_ENV: &str = "TPM2TOOLS_TCTI";
+const KEY_ALGORITHM: &str = "ecc256:ecdsa-sha256:null";
 const KEY_ATTRIBUTES: &str =
     "fixedtpm|fixedparent|sensitivedataorigin|userwithauth|restricted|sign";
 const QUOTE_PCRS: &str = "sha256:0,1,2,3,4,5,6,7";
@@ -67,12 +68,11 @@ fn read(path: &str) -> Result<Vec<u8>> {
     std::fs::read(path).with_context(|| format!("Failed to read TPM output {path}"))
 }
 
-pub fn ensure_key() -> Result<()> {
-    let _tpm = exclusive()?;
-    if run("tpm2_readpublic", &["-c", PERSISTENT_HANDLE]).is_ok() {
-        return Ok(());
-    }
-    let scratch = Scratch::new()?;
+fn flush_transient_objects() -> Result<()> {
+    run("tpm2_flushcontext", &["-t"])
+}
+
+fn create_key(scratch: &Scratch) -> Result<()> {
     let (primary, public, private, loaded) = (
         scratch.path("primary.ctx"),
         scratch.path("key.pub"),
@@ -83,13 +83,14 @@ pub fn ensure_key() -> Result<()> {
         "tpm2_createprimary",
         &["-C", "o", "-g", "sha256", "-G", "ecc", "-c", &primary],
     )?;
+    flush_transient_objects()?;
     run(
         "tpm2_create",
         &[
             "-C",
             &primary,
             "-G",
-            "ecc256:ecdsa-sha256",
+            KEY_ALGORITHM,
             "-a",
             KEY_ATTRIBUTES,
             "-u",
@@ -98,6 +99,7 @@ pub fn ensure_key() -> Result<()> {
             &private,
         ],
     )?;
+    flush_transient_objects()?;
     run(
         "tpm2_load",
         &["-C", &primary, "-u", &public, "-r", &private, "-c", &loaded],
@@ -105,8 +107,19 @@ pub fn ensure_key() -> Result<()> {
     run(
         "tpm2_evictcontrol",
         &["-C", "o", "-c", &loaded, PERSISTENT_HANDLE],
-    )?;
-    run("tpm2_flushcontext", &["-t"])?;
+    )
+}
+
+pub fn ensure_key() -> Result<()> {
+    let _tpm = exclusive()?;
+    if run("tpm2_readpublic", &["-c", PERSISTENT_HANDLE]).is_ok() {
+        return Ok(());
+    }
+    let scratch = Scratch::new()?;
+    flush_transient_objects()?;
+    let created = create_key(&scratch);
+    flush_transient_objects()?;
+    created?;
     tracing::info!(handle = PERSISTENT_HANDLE, "TPM: agent key created");
     Ok(())
 }
