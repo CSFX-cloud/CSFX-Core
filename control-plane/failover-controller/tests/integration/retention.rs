@@ -41,7 +41,8 @@ async fn metrics_are_thinned_after_the_raw_window_and_dropped_after_the_limit() 
     let _guard = STALE_LOCK.lock().await;
     let db = database().await;
     let agent = insert_agent(&db, "Online", Some(0), None).await;
-    let hour_start = 48 * HOUR + 600;
+    let into_current_hour = chrono::Utc::now().timestamp().rem_euclid(HOUR);
+    let hour_start = 48 * HOUR + into_current_hour - HOUR / 2;
     for offset in [0, 60, 120] {
         insert_metric(&db, agent.id, (1.0, 1.0, 1.0), hour_start + offset).await;
     }
