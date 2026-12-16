@@ -1,8 +1,7 @@
 <script lang="ts">
     import { untrack } from "svelte";
-    import Trash2Icon from "@lucide/svelte/icons/trash-2";
+    import { Plus, Trash2 } from "@lucide/svelte";
     import { auth } from "$lib/auth/store.svelte";
-    import { Button } from "$lib/components/ui/button/index.js";
     import { createDnsRecord, deleteDnsRecord, getDnsZone, listDnsRecords, type DnsRecord, type DnsZone } from "$lib/api/ingress";
 
     let { groupId }: { groupId: string } = $props();
@@ -60,75 +59,82 @@
     }
 </script>
 
-<section class="flex flex-col gap-3">
-    <div>
-        <h2 class="text-base font-semibold tracking-tight">Local DNS</h2>
-        <p class="text-sm text-muted-foreground mt-0.5">
-            {#if zone}
-                The platform serves the zone <span class="font-mono">{zone.zone}</span>{zone.servers.length > 0 ? ` from ${zone.servers.join(", ")}` : ""}.
-                Gateway endpoints and routes inside the zone resolve automatically, the control plane answers to <span class="font-mono">{zone.console_host}</span>.
-            {:else}
-                The platform serves a local zone. Gateway endpoints and routes inside it resolve automatically.
-            {/if}
-            Trust the cluster CA to use HTTPS: <a class="underline" href="/api/setup/ca.crt" download="csfx-ca.crt">download CA</a>.
-        </p>
-    </div>
+<div class="cx-sections">
+    {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
 
-    {#if error}
-        <p class="text-xs text-destructive">{error}</p>
-    {/if}
+    <section class="cx-section" aria-labelledby="dns-title">
+        <div class="cx-section__head">
+            <div>
+                <h2 id="dns-title">Local DNS</h2>
+                <p>
+                    {#if zone}
+                        The platform serves the zone <code>{zone.zone}</code>{zone.servers.length > 0 ? ` from ${zone.servers.join(", ")}` : ""}.
+                        Gateway endpoints and routes inside the zone resolve automatically, the control plane answers to <code>{zone.console_host}</code>.
+                    {:else}
+                        The platform serves a local zone. Gateway endpoints and routes inside it resolve automatically.
+                    {/if}
+                    Trust the cluster CA to use HTTPS: <a class="cx-link" href="/api/setup/ca.crt" download="csfx-ca.crt">download CA</a>.
+                </p>
+            </div>
+        </div>
+        <form
+            class="cx-form"
+            onsubmit={(event) => {
+                event.preventDefault();
+                if (canSubmit) handleCreate();
+            }}
+        >
+            <div class="cx-form__row">
+                <div><label for="dns-name">Name</label><p>Hostname the record answers for.</p></div>
+                <div class="cx-form__fields">
+                    <input id="dns-name" class="cx-control" placeholder={`db.${zone?.zone ?? "csfx.internal"}`} autocomplete="off" bind:value={name} />
+                </div>
+            </div>
+            <div class="cx-form__row">
+                <div><label for="dns-value">Target</label><p>An address for A records, a hostname for CNAME records.</p></div>
+                <div class="cx-form__fields">
+                    <select class="cx-control" aria-label="Type" bind:value={recordType}>
+                        <option value="A">A</option>
+                        <option value="CNAME">CNAME</option>
+                    </select>
+                    <input id="dns-value" class="cx-control" placeholder={recordType === "A" ? "10.0.0.9" : "target.example.com"} autocomplete="off" bind:value={value} />
+                </div>
+            </div>
+            <div class="cx-form__foot">
+                <p>Manual records live next to the ones the platform creates.</p>
+                <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={!canSubmit} aria-busy={busy}>
+                    <Plus class="cx-i" aria-hidden="true" />
+                    Add record
+                </button>
+            </div>
+        </form>
+    </section>
 
-    <div class="grid gap-3 rounded-lg border p-4 sm:grid-cols-4 sm:items-end">
-        <div class="flex flex-col gap-1">
-            <label class="text-xs text-muted-foreground" for="dns-name">Name</label>
-            <input id="dns-name" class="border rounded px-3 py-1.5 text-sm bg-background" placeholder={`db.${zone?.zone ?? "csfx.internal"}`} bind:value={name} />
-        </div>
-        <div class="flex flex-col gap-1">
-            <label class="text-xs text-muted-foreground" for="dns-type">Type</label>
-            <select id="dns-type" class="border rounded px-3 py-1.5 text-sm bg-background" bind:value={recordType}>
-                <option value="A">A</option>
-                <option value="CNAME">CNAME</option>
-            </select>
-        </div>
-        <div class="flex flex-col gap-1">
-            <label class="text-xs text-muted-foreground" for="dns-value">Value</label>
-            <input id="dns-value" class="border rounded px-3 py-1.5 text-sm bg-background" placeholder={recordType === "A" ? "10.0.0.9" : "target.example.com"} bind:value={value} />
-        </div>
-        <div>
-            <Button size="sm" onclick={handleCreate} disabled={!canSubmit}>Add record</Button>
-        </div>
-    </div>
-
-    {#if records.length === 0}
-        <p class="text-sm text-muted-foreground">No manual records yet.</p>
-    {:else}
-        <div class="border rounded-lg overflow-hidden">
-            <table class="w-full text-sm">
-                <thead class="bg-muted/30 text-xs text-muted-foreground">
-                    <tr>
-                        <th class="px-4 py-2 text-left font-medium">Name</th>
-                        <th class="px-4 py-2 text-left font-medium">Type</th>
-                        <th class="px-4 py-2 text-left font-medium">Value</th>
-                        <th class="px-4 py-2 text-left font-medium">TTL</th>
-                        <th class="px-4 py-2"></th>
-                    </tr>
-                </thead>
+    <section class="cx-section" aria-labelledby="dns-records">
+        <div class="cx-section__head"><div><h2 id="dns-records">Manual records</h2></div></div>
+        <div class="cx-table-frame">
+            <table class="cx-table cx-data-table">
+                <thead><tr><th>Name</th><th>Type</th><th>Value</th><th>TTL</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                 <tbody>
-                    {#each records as record}
-                        <tr class="border-t">
-                            <td class="px-4 py-2 font-mono text-xs">{record.name}</td>
-                            <td class="px-4 py-2">{record.record_type}</td>
-                            <td class="px-4 py-2 font-mono text-xs">{record.value}</td>
-                            <td class="px-4 py-2">{record.ttl}</td>
-                            <td class="px-4 py-2 text-right">
-                                <Button variant="ghost" size="icon-sm" onclick={() => handleDelete(record)} aria-label="Remove record" title="Remove record">
-                                    <Trash2Icon class="size-4" />
-                                </Button>
+                    {#each records as record (record.id)}
+                        <tr>
+                            <td><code>{record.name}</code></td>
+                            <td class="cx-soft">{record.record_type}</td>
+                            <td><code>{record.value}</code></td>
+                            <td class="cx-num">{record.ttl}</td>
+                            <td>
+                                <div class="db-actions" style="justify-content: flex-end">
+                                    <button class="cx-icon-btn cx-icon-btn--sm nd-danger" type="button" aria-label="Remove {record.name}" title="Remove record" onclick={() => handleDelete(record)}>
+                                        <Trash2 class="cx-i" aria-hidden="true" />
+                                    </button>
+                                </div>
                             </td>
                         </tr>
+                    {:else}
+                        <tr><td colspan="5" class="cx-soft">No manual records yet.</td></tr>
                     {/each}
                 </tbody>
             </table>
         </div>
-    {/if}
-</section>
+    </section>
+</div>

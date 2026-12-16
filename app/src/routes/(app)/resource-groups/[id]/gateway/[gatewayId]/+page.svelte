@@ -2,13 +2,16 @@
     import { untrack } from "svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
-    import Icon from "@iconify/svelte";
-    import Trash2Icon from "@lucide/svelte/icons/trash-2";
+    import { Plus, Trash2 } from "@lucide/svelte";
     import { auth } from "$lib/auth/store.svelte";
     import { createIngress, deleteGateway, deleteIngress, listIngress, type IngressRoute } from "$lib/api/ingress";
     import { addSiteDomain, updateSite, type SiteSummary } from "$lib/api/sites";
-    import { Button } from "$lib/components/ui/button/index.js";
-    import { badgeClass, statusLabel } from "$lib/utils/tone";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import SummaryStrip from "$lib/components/design-system/summary-strip.svelte";
+    import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import ContainerLogsTab from "$lib/components/resource-group/container-logs-tab.svelte";
     import DnsRecordsPanel from "$lib/components/resource-group/dns-records-panel.svelte";
@@ -19,10 +22,10 @@
     const rg = useResourceGroupState();
     const gatewayId = page.params.gatewayId ?? "";
     const base = `/resource-groups/${rg.rgId}`;
-    const tabs: [Tab, string][] = [
-        ["routes", "Routes"],
-        ["logs", "Logs"],
-        ["dns", "Local DNS"],
+    const tabs: { id: Tab; label: string }[] = [
+        { id: "routes", label: "Routes" },
+        { id: "logs", label: "Logs" },
+        { id: "dns", label: "Local DNS" },
     ];
 
     let tab = $state<Tab>("routes");
@@ -48,6 +51,21 @@
     );
     const ports = $derived(candidates.find((workload) => workload.id === workloadId)?.ports ?? []);
     const canSubmit = $derived(hostname.trim() !== "" && workloadId !== "" && (selectedSite !== null || containerPort !== null) && !busy);
+
+    const summary = $derived(
+        gateway
+            ? [
+                  { label: "HTTP port", value: gateway.http_port, detail: "", mono: true },
+                  { label: "HTTPS port", value: gateway.https_port, detail: "", mono: true },
+                  { label: "Connected routes", value: routes.length + siteRoutes.length, detail: "" },
+              ]
+            : [],
+    );
+
+    $effect(() => {
+        breadcrumb.set(gateway?.name ?? gatewayId.slice(0, 8));
+        return () => breadcrumb.set(null);
+    });
 
     $effect(() => {
         void workloadId;
@@ -129,146 +147,144 @@
     }
 </script>
 
-<header class="flex shrink-0 items-center gap-3 px-4 py-4">
-    <Button variant="ghost" size="icon-sm" onclick={() => goto(base)} aria-label="Back to resource group">
-        <Icon icon="mdi:arrow-left" width={16} height={16} />
-    </Button>
-    {#if gateway}
-        <ServiceIcon name="api-gateway" size="lg" />
-        <div class="min-w-0">
-            <div class="flex items-center gap-2">
-                <span class="text-base font-semibold leading-tight truncate">{gateway.name}</span>
-                {#if gatewayWorkload}
-                    <span class="{badgeClass(gatewayWorkload.status)} shrink-0">{statusLabel(gatewayWorkload.status)}</span>
-                {/if}
-            </div>
-            <p class="text-xs text-muted-foreground font-mono truncate">{gateway.endpoint} - ports {gateway.http_port} / {gateway.https_port}</p>
-        </div>
-        <div class="ml-auto flex items-center gap-0.5 shrink-0">
-            <Button variant="ghost" size="icon-sm" onclick={handleDeleteGateway} class="text-red-500 hover:text-red-500" aria-label="Delete gateway" title="Delete gateway">
-                <Icon icon="mdi:trash-can-outline" width={16} height={16} />
-            </Button>
-        </div>
-    {/if}
-</header>
-
-<div class="flex-1 overflow-y-auto">
+<div class="db-content">
     {#if rg.loading}
-        <p class="px-6 py-8 text-sm text-muted-foreground">Loading...</p>
+        <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
     {:else if !gateway}
-        <p class="px-6 py-8 text-sm text-muted-foreground">Gateway not found.</p>
+        <p class="cx-hint cx-hint--error">Gateway not found.</p>
     {:else}
-        <div class="px-6 pt-4">
-            <div class="flex gap-0 border-b">
-                {#each tabs as [key, label] (key)}
-                    <button
-                        class="px-3 py-2 text-xs font-medium border-b-2 transition-colors {tab === key ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}"
-                        onclick={() => (tab = key)}
+        <PageHeader kind="API gateway" title={gateway.name}>
+            {#snippet icon()}<ServiceIcon name="api-gateway" plain />{/snippet}
+            {#snippet status()}
+                {#if gatewayWorkload}<StatusIndicator status={gatewayWorkload.status} />{/if}
+            {/snippet}
+            {#snippet meta()}
+                <CopyableId id={gateway?.endpoint ?? ""} label="Copy endpoint" />
+                <span>Group <b><a href={base}>{rg.group?.name ?? "Resource group"}</a></b></span>
+            {/snippet}
+            {#snippet actions()}
+                <button class="cx-icon-btn nd-danger" type="button" aria-label="Delete gateway" title="Delete gateway" onclick={handleDeleteGateway}>
+                    <Trash2 class="cx-i" aria-hidden="true" />
+                </button>
+            {/snippet}
+            <PageTabs {tabs} active={tab} label="Gateway sections" onselect={(id) => (tab = id)} />
+        </PageHeader>
+
+        {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
+
+        {#if tab === "routes"}
+            <div class="cx-sections">
+                <SummaryStrip items={summary} label="Gateway summary" />
+
+                <section class="cx-section" aria-labelledby="gw-connect">
+                    <div class="cx-section__head">
+                        <div>
+                            <h2 id="gw-connect">Connect a service</h2>
+                            <p>Changes reach the gateway within about ten seconds.</p>
+                        </div>
+                    </div>
+                    <form
+                        class="cx-form"
+                        onsubmit={(event) => {
+                            event.preventDefault();
+                            if (canSubmit) handleCreate();
+                        }}
                     >
-                        {label}
-                    </button>
-                {/each}
-            </div>
-        </div>
-
-        <div class="flex flex-col gap-4 px-6 py-4">
-            {#if error}
-                <p class="text-xs text-destructive">{error}</p>
-            {/if}
-
-            {#if tab === "routes"}
-                <p class="text-sm text-muted-foreground">
-                    Connect services of this resource group to the gateway. Hostnames inside the local zone resolve automatically, point other hostnames at the agent that runs the gateway. Changes reach the gateway within about ten seconds.
-                </p>
-
-                <div class="grid gap-3 rounded-lg border p-4 sm:grid-cols-5 sm:items-end">
-                    <div class="flex flex-col gap-1 sm:col-span-2">
-                        <label class="text-xs text-muted-foreground" for="route-hostname">Hostname</label>
-                        <input id="route-hostname" class="border rounded px-3 py-1.5 text-sm bg-background" placeholder="app.csfx.internal" bind:value={hostname} />
-                    </div>
-                    <div class="flex flex-col gap-1">
-                        <label class="text-xs text-muted-foreground" for="route-workload">Service</label>
-                        <select id="route-workload" class="border rounded px-3 py-1.5 text-sm bg-background" bind:value={workloadId}>
-                            <option value="">Select</option>
-                            <optgroup label="Containers">
-                                {#each candidates as workload}
-                                    <option value={workload.id}>{workload.name}</option>
-                                {/each}
-                            </optgroup>
-                            {#if staticSites.length > 0}
-                                <optgroup label="Static sites">
-                                    {#each staticSites as site (site.id)}
-                                        <option value={site.id}>{site.name}</option>
+                        <div class="cx-form__row">
+                            <div><label for="route-hostname">Hostname</label><p>Hostnames inside the local zone resolve automatically, point other hostnames at the agent that runs the gateway.</p></div>
+                            <div class="cx-form__fields">
+                                <input id="route-hostname" class="cx-control" placeholder="app.csfx.internal" autocomplete="off" bind:value={hostname} />
+                            </div>
+                        </div>
+                        <div class="cx-form__row">
+                            <div><label for="route-workload">Service</label><p>A container with published ports or a static site of this resource group.</p></div>
+                            <div class="cx-form__fields">
+                                <select id="route-workload" class="cx-control" bind:value={workloadId}>
+                                    <option value="">Select</option>
+                                    <optgroup label="Containers">
+                                        {#each candidates as workload (workload.id)}
+                                            <option value={workload.id}>{workload.name}</option>
+                                        {/each}
+                                    </optgroup>
+                                    {#if staticSites.length > 0}
+                                        <optgroup label="Static sites">
+                                            {#each staticSites as site (site.id)}
+                                                <option value={site.id}>{site.name}</option>
+                                            {/each}
+                                        </optgroup>
+                                    {/if}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="cx-form__row">
+                            <div><label for="route-port">Port</label><p>Container port that receives the traffic.</p></div>
+                            <div class="cx-form__fields">
+                                <select id="route-port" class="cx-control" bind:value={containerPort} disabled={selectedSite !== null || ports.length === 0}>
+                                    {#each ports as mapping (mapping.container_port)}
+                                        <option value={mapping.container_port}>{mapping.container_port}</option>
                                     {/each}
-                                </optgroup>
-                            {/if}
-                        </select>
-                    </div>
-                    <div class="flex flex-col gap-1">
-                        <label class="text-xs text-muted-foreground" for="route-port">Port</label>
-                        <select id="route-port" class="border rounded px-3 py-1.5 text-sm bg-background" bind:value={containerPort} disabled={selectedSite !== null || ports.length === 0}>
-                            {#each ports as mapping}
-                                <option value={mapping.container_port}>{mapping.container_port}</option>
-                            {/each}
-                        </select>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <label class="flex items-center gap-2 text-sm">
-                            <input type="checkbox" bind:checked={tls} disabled={selectedSite !== null} />
-                            TLS
-                        </label>
-                        <Button size="sm" onclick={handleCreate} disabled={!canSubmit}>Connect</Button>
-                    </div>
-                </div>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="cx-form__foot">
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px">
+                                <input type="checkbox" bind:checked={tls} disabled={selectedSite !== null} />
+                                TLS
+                            </label>
+                            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={!canSubmit} aria-busy={busy}>
+                                <Plus class="cx-i" aria-hidden="true" />
+                                Connect
+                            </button>
+                        </div>
+                    </form>
+                </section>
 
-                {#if routes.length + siteRoutes.length === 0}
-                    <p class="text-sm text-muted-foreground">No services connected yet.</p>
-                {:else}
-                    <div class="border rounded-lg overflow-hidden">
-                        <table class="w-full text-sm">
-                            <thead class="bg-muted/30 text-xs text-muted-foreground">
-                                <tr>
-                                    <th class="px-4 py-2 text-left font-medium">Hostname</th>
-                                    <th class="px-4 py-2 text-left font-medium">Service</th>
-                                    <th class="px-4 py-2 text-left font-medium">Port</th>
-                                    <th class="px-4 py-2 text-left font-medium">TLS</th>
-                                    <th class="px-4 py-2"></th>
-                                </tr>
-                            </thead>
+                <section class="cx-section" aria-labelledby="gw-routes">
+                    <div class="cx-section__head"><div><h2 id="gw-routes">Routes</h2></div></div>
+                    <div class="cx-table-frame">
+                        <table class="cx-table cx-data-table">
+                            <thead><tr><th>Hostname</th><th>Service</th><th>Port</th><th>TLS</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                             <tbody>
-                                {#each routes as route}
-                                    <tr class="border-t">
-                                        <td class="px-4 py-2 font-mono text-xs">{route.hostname}</td>
-                                        <td class="px-4 py-2">{workloadName(route.workload_id)}</td>
-                                        <td class="px-4 py-2">{route.container_port}</td>
-                                        <td class="px-4 py-2">{route.tls ? "yes" : "no"}</td>
-                                        <td class="px-4 py-2 text-right">
-                                            <Button variant="ghost" size="icon-sm" onclick={() => handleDeleteRoute(route)} aria-label="Remove route" title="Remove route">
-                                                <Trash2Icon class="size-4" />
-                                            </Button>
+                                {#each routes as route (route.id)}
+                                    <tr>
+                                        <td><code>{route.hostname}</code></td>
+                                        <td>{workloadName(route.workload_id)}</td>
+                                        <td class="cx-num">{route.container_port}</td>
+                                        <td class="cx-soft">{route.tls ? "yes" : "no"}</td>
+                                        <td>
+                                            <div class="db-actions" style="justify-content: flex-end">
+                                                <button class="cx-icon-btn cx-icon-btn--sm nd-danger" type="button" aria-label="Remove {route.hostname}" title="Remove route" onclick={() => handleDeleteRoute(route)}>
+                                                    <Trash2 class="cx-i" aria-hidden="true" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 {/each}
                                 {#each siteRoutes as entry (entry.hostname)}
-                                    <tr class="border-t">
-                                        <td class="px-4 py-2 font-mono text-xs">{entry.hostname}</td>
-                                        <td class="px-4 py-2">{entry.site.name}</td>
-                                        <td class="px-4 py-2">static</td>
-                                        <td class="px-4 py-2">yes</td>
-                                        <td class="px-4 py-2 text-right">
-                                            <a class="text-xs text-muted-foreground hover:text-foreground" href="{base}/site/{entry.site.id}">Manage</a>
+                                    <tr>
+                                        <td><code>{entry.hostname}</code></td>
+                                        <td>{entry.site.name}</td>
+                                        <td class="cx-soft">static</td>
+                                        <td class="cx-soft">yes</td>
+                                        <td>
+                                            <div class="db-actions" style="justify-content: flex-end">
+                                                <a class="cx-link" href="{base}/site/{entry.site.id}">Manage</a>
+                                            </div>
                                         </td>
                                     </tr>
                                 {/each}
+                                {#if routes.length + siteRoutes.length === 0}
+                                    <tr><td colspan="5" class="cx-soft">No services connected yet.</td></tr>
+                                {/if}
                             </tbody>
                         </table>
                     </div>
-                {/if}
-            {:else if tab === "logs"}
-                <ContainerLogsTab workloadId={gateway.workload_id} running />
-            {:else}
-                <DnsRecordsPanel groupId={rg.rgId} />
-            {/if}
-        </div>
+                </section>
+            </div>
+        {:else if tab === "logs"}
+            <ContainerLogsTab workloadId={gateway.workload_id} running />
+        {:else}
+            <DnsRecordsPanel groupId={rg.rgId} />
+        {/if}
     {/if}
 </div>
