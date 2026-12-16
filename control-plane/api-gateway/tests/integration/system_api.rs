@@ -226,6 +226,7 @@ async fn update_and_release_routes_require_system_permission() {
         (Method::POST, "/api/system/update/pause"),
         (Method::POST, "/api/system/update/resume"),
         (Method::GET, "/api/system/releases"),
+        (Method::GET, "/api/system/releases/1.0.0/sbom"),
     ];
     for (method, uri) in cases {
         let body = Some(json!({"version": "1.0.0"}));
