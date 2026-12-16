@@ -10,7 +10,10 @@
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
-    import WorkloadTabs from "$lib/components/workload/workload-tabs.svelte";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
+    import SummaryStrip from "$lib/components/design-system/summary-strip.svelte";
 
     type Tab = "images" | "access";
 
@@ -33,6 +36,12 @@
     let error = $state<string | null>(null);
 
     const imageCount = $derived(repositories.reduce((count, repository) => count + repository.tags.length, 0));
+
+    const summary = $derived([
+        { label: "Repositories", value: repositories.length, detail: "" },
+        { label: "Images", value: imageCount, detail: "" },
+        { label: "Access tokens", value: registry?.tokens.length ?? 0, detail: "" },
+    ]);
 
     async function load() {
         try {
@@ -74,42 +83,23 @@
     {:else if !registry}
         <p class="cx-hint cx-hint--error">{error ?? "Registry not found"}</p>
     {:else}
-        <div class="db-head">
-            <div class="rs-name">
-                <ServiceIcon name="container-registry" size="xl" />
-                <div>
-                    <h1 class="db-title">{registry.name}</h1>
-                    <p class="db-sub">
-                        <code>{host}/{registry.prefix}</code>
-                        <a class="cx-link" href={base}>{rg.group?.name ?? "Resource group"}</a>
-                    </p>
-                </div>
-            </div>
-            <div class="db-actions">
+        <PageHeader kind="Container registry" title={registry.name}>
+            {#snippet icon()}<ServiceIcon name="container-registry" plain />{/snippet}
+            {#snippet meta()}
+                <CopyableId id="{host}/{registry?.prefix}" label="Copy registry path" />
+                <span>Group <b><a href={base}>{rg.group?.name ?? "Resource group"}</a></b></span>
+            {/snippet}
+            {#snippet actions()}
                 <button class="cx-icon-btn nd-danger" type="button" disabled={busy} aria-label="Delete registry" title="Delete registry" onclick={remove}>
                     <Trash2 class="cx-i" aria-hidden="true" />
                 </button>
-            </div>
-        </div>
-
-        <section class="db-stats" aria-label="Registry summary">
-            <div class="cx-stat">
-                <p class="cx-stat__label">Repositories</p>
-                <p class="db-stat-value">{repositories.length}</p>
-            </div>
-            <div class="cx-stat">
-                <p class="cx-stat__label">Images</p>
-                <p class="db-stat-value">{imageCount}</p>
-            </div>
-            <div class="cx-stat">
-                <p class="cx-stat__label">Access tokens</p>
-                <p class="db-stat-value">{registry.tokens.length}</p>
-            </div>
-        </section>
+            {/snippet}
+            <PageTabs tabs={TABS} active={tab} label="Registry sections" onselect={(id) => (tab = id)} />
+        </PageHeader>
 
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
 
-        <WorkloadTabs tabs={TABS} active={tab} label="Registry sections" onselect={(id) => (tab = id)} />
+        <SummaryStrip items={summary} label="Registry summary" />
 
         {#if tab === "images"}
             <ImagesTab rgId={rg.rgId} {registry} {host} onLoaded={(loaded) => (repositories = loaded)} onError={(message) => (error = message)} />
