@@ -10,7 +10,7 @@ async fn main() -> anyhow::Result<()> {
         .expect("failed to install ring crypto provider");
 
     dotenvy::dotenv().ok();
-    shared::internal_auth::ensure_configured().map_err(anyhow::Error::msg)?;
+    shared::internal_auth::start().map_err(anyhow::Error::msg)?;
 
     let log_receiver = logger::init_logger();
 
@@ -24,10 +24,10 @@ async fn main() -> anyhow::Result<()> {
     log_info!("main", "Database connection established");
     shared::spawn_log_writer(log_receiver, db_conn.clone());
 
-    let cert_ttl_hours: i64 = std::env::var("CSFX_CERT_TTL_HOURS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(24);
+    let certificate_policy = services::pki::CertificatePolicy {
+        ttl: std::env::var("CSFX_CERT_TTL").unwrap_or_else(|_| "8h".to_string()),
+        require_attestation: std::env::var("CSFX_REQUIRE_ATTESTATION").is_ok_and(|v| v == "true"),
+    };
 
     let openbao =
         shared::openbao::OpenBao::from_environment().expect("Failed to configure OpenBao client");
@@ -36,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
         db_conn.clone(),
         openbao.clone(),
         ca_cert_pem,
-        cert_ttl_hours,
+        certificate_policy,
     );
 
     let token_manager = Arc::new(services::tokens::TokenManager::new(db_conn.clone()));

@@ -9,8 +9,12 @@ use http_body_util::BodyExt;
 use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P256_SHA256};
 use registry::server::{create_router, AppState};
 use registry::services::{
-    api_keys::ApiKeyManager, bootstrap_tokens::BootstrapTokenManager, mgmt_ipam::MgmtIpamService,
-    pki::PkiService, registry::AgentRegistry, tokens::TokenManager,
+    api_keys::ApiKeyManager,
+    bootstrap_tokens::BootstrapTokenManager,
+    mgmt_ipam::MgmtIpamService,
+    pki::{CertificatePolicy, PkiService},
+    registry::AgentRegistry,
+    tokens::TokenManager,
 };
 use sea_orm::DatabaseConnection;
 use serde_json::Value;
@@ -29,7 +33,15 @@ fn openbao() -> OpenBao {
 }
 
 pub fn pki_service(db: DatabaseConnection) -> PkiService {
-    PkiService::new(db, openbao(), fake_pki::root_pem().to_string(), 24)
+    PkiService::new(
+        db,
+        openbao(),
+        fake_pki::root_pem().to_string(),
+        CertificatePolicy {
+            ttl: "24h".to_string(),
+            require_attestation: false,
+        },
+    )
 }
 
 pub fn app_state(db: DatabaseConnection) -> AppState {

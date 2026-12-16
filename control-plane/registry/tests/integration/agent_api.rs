@@ -72,6 +72,15 @@ async fn certificate_issue_rotate_and_revoke_flow() {
         .unwrap()
         .contains("BEGIN CERTIFICATE"));
 
+    let (status, _) = post_as_agent(
+        &app,
+        &format!("/agents/{}/certificate", agent_id),
+        &key,
+        json!({"csr_pem": common::csr_pem()}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
     let (status, rotated) = post_as_agent(
         &app,
         &format!("/agents/{}/rotate-certificate", agent_id),
@@ -166,7 +175,7 @@ async fn proxy_ticket_requires_the_service_token() {
     let app = common::router().await;
     let body = json!({"agent_id": Uuid::new_v4(), "workload_id": "workload-1"});
     let peer = "8.8.8.8:9000".parse().unwrap();
-    let valid = shared::internal_auth::signed_token("api-gateway").unwrap();
+    let valid = shared::internal_auth::development_token().unwrap();
 
     for (headers, expected) in [
         (vec![], StatusCode::FORBIDDEN),
@@ -374,7 +383,7 @@ async fn registered_master(state: &registry::server::AppState) -> Victim {
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     state
         .pki_service
-        .issue_certificate(id, &common::csr_pem_for(&key))
+        .issue_certificate(id, &common::csr_pem_for(&key), None)
         .await
         .unwrap();
     let api_key = state

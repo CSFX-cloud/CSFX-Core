@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -23,6 +24,8 @@ pub struct RegisterRequest {
     pub csr_pem: Option<String>,
     #[serde(default)]
     pub machine_id: Option<String>,
+    #[serde(default)]
+    pub attestation: Option<TpmAttestation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,4 +127,40 @@ mod tests {
             .get("cpu_cores")
             .is_none());
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TpmAttestation {
+    pub quote: String,
+    pub signature: String,
+    pub issued_at: i64,
+}
+
+pub fn attestation_qualifying_data(csr_pem: &str, issued_at: i64) -> Vec<u8> {
+    let mut digest = Sha256::new();
+    digest.update(csr_pem.trim().as_bytes());
+    digest.update(issued_at.to_be_bytes());
+    digest.finalize().to_vec()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IssueCertificateRequest {
+    pub csr_pem: String,
+    #[serde(default)]
+    pub attestation: Option<TpmAttestation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RotateCertificateRequest {
+    pub new_csr_pem: String,
+    #[serde(default)]
+    pub attestation: Option<TpmAttestation>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IssueCertificateResponse {
+    pub certificate_pem: String,
+    pub ca_cert_pem: String,
+    pub serial_number: i64,
+    pub expires_at: String,
 }

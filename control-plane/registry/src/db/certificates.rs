@@ -1,9 +1,6 @@
 use anyhow::Result;
 use entity::{agent_certificates, certificate_revocations};
-use sea_orm::{
-    sea_query::Query, ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter,
-    Set,
-};
+use sea_orm::{ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
 pub async fn create_certificate(
@@ -74,32 +71,4 @@ pub async fn get_revoked_serials(db: &DatabaseConnection) -> Result<Vec<i64>> {
         .into_iter()
         .map(|r| r.serial_number)
         .collect())
-}
-
-pub async fn is_revoked(db: &DatabaseConnection, serial_number: i64) -> Result<bool> {
-    Ok(certificate_revocations::Entity::find()
-        .filter(certificate_revocations::Column::SerialNumber.eq(serial_number))
-        .one(db)
-        .await?
-        .is_some())
-}
-
-pub async fn verify_client_cert(
-    db: &DatabaseConnection,
-    agent_id: Uuid,
-    cert_pem: &str,
-) -> Result<bool> {
-    let normalized = cert_pem.replace("\\n", "\n");
-    let revoked = Query::select()
-        .column(certificate_revocations::Column::SerialNumber)
-        .from(certificate_revocations::Entity)
-        .to_owned();
-    Ok(agent_certificates::Entity::find()
-        .filter(agent_certificates::Column::AgentId.eq(agent_id))
-        .filter(agent_certificates::Column::IsActive.eq(true))
-        .filter(agent_certificates::Column::CertificatePem.eq(normalized))
-        .filter(agent_certificates::Column::SerialNumber.not_in_subquery(revoked))
-        .one(db)
-        .await?
-        .is_some())
 }

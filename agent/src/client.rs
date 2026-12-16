@@ -5,12 +5,13 @@ use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError, RwLock};
 use tracing::warn;
 use uuid::Uuid;
 
 pub use csfx_agent_api::{
-    ContainerStatus, HeartbeatRequest, HeartbeatResponse, RegisterRequest, RegisterResponse,
+    ContainerStatus, HeartbeatRequest, HeartbeatResponse, IssueCertificateRequest,
+    IssueCertificateResponse, RegisterRequest, RegisterResponse, RotateCertificateRequest,
     SignedRelease,
 };
 
@@ -197,10 +198,10 @@ pub(crate) fn build_http_client(ca_pem: Option<&str>) -> Result<Client> {
         .timeout(std::time::Duration::from_secs(30))
         .default_headers(headers);
     let builder = match ca_pem {
-        Some(pem) => builder.tls_certs_only([
-            reqwest::Certificate::from_pem(pem.as_bytes()).context("Invalid cluster CA")?
-        ]),
-        None => builder.danger_accept_invalid_certs(true),
+        Some(pem) => {
+            builder.tls_backend_preconfigured(crate::pki::client_identity::client_config(pem)?)
+        }
+        None => builder.tls_danger_accept_invalid_certs(true),
     };
     builder.build().context("Failed to build HTTP client")
 }
@@ -248,10 +249,10 @@ struct JournalBatch {
 }
 
 pub struct ApiClient {
-    client: Client,
+    client: RwLock<Client>,
+    ca_pem: Option<String>,
     gateway_url: String,
     api_key: Option<String>,
-    cert_pem: Option<String>,
     wg_public_key: String,
     wg_endpoint: Option<String>,
     mesh_peers: Mutex<Option<(String, Vec<ResourceGroupPeer>)>>,
@@ -265,10 +266,10 @@ impl ApiClient {
         ca_pem: Option<&str>,
     ) -> Result<Self> {
         Ok(Self {
-            client: build_http_client(ca_pem)?,
+            client: RwLock::new(build_http_client(ca_pem)?),
+            ca_pem: ca_pem.map(str::to_string),
             gateway_url,
             api_key: None,
-            cert_pem: None,
             wg_public_key,
             wg_endpoint,
             mesh_peers: Mutex::new(None),
@@ -280,19 +281,23 @@ impl ApiClient {
         self
     }
 
-    pub fn with_certificate(mut self, cert_pem: String) -> Self {
-        self.cert_pem = Some(cert_pem);
-        self
-    }
-
     pub fn gateway_url(&self) -> &str {
         &self.gateway_url
     }
 
+    pub fn reconnect(&self) -> Result<()> {
+        let client = build_http_client(self.ca_pem.as_deref())?;
+        *self.client.write().unwrap_or_else(PoisonError::into_inner) = client;
+        Ok(())
+    }
+
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
-        let builder = self
+        let client = self
             .client
-            .request(method, format!("{}{}", self.gateway_url, path));
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let builder = client.request(method, format!("{}{}", self.gateway_url, path));
         match &self.api_key {
             Some(api_key) => builder.header("X-API-Key", api_key),
             None => builder,
@@ -347,6 +352,26 @@ impl ApiClient {
         Ok(true)
     }
 
+    pub async fn issue_certificate(
+        &self,
+        agent_id: Uuid,
+        request: &IssueCertificateRequest,
+    ) -> Result<IssueCertificateResponse> {
+        let path = format!("/api/registry/agents/{agent_id}/certificate");
+        let builder = self.request(Method::POST, &path).json(request);
+        self.send_json(builder, "issue certificate").await
+    }
+
+    pub async fn rotate_certificate(
+        &self,
+        agent_id: Uuid,
+        request: &RotateCertificateRequest,
+    ) -> Result<IssueCertificateResponse> {
+        let path = format!("/api/registry/agents/{agent_id}/rotate-certificate");
+        let builder = self.request(Method::POST, &path).json(request);
+        self.send_json(builder, "rotate certificate").await
+    }
+
     pub async fn register(&self, body: &RegisterRequest) -> Result<RegisterResponse> {
         loop {
             let response = self
@@ -384,10 +409,7 @@ impl ApiClient {
             ssh_host_key: crate::system::read_ssh_host_key(),
         };
         let path = format!("/api/registry/agents/{agent_id}/heartbeat");
-        let mut builder = self.request(Method::POST, &path).json(&body);
-        if let Some(cert_pem) = &self.cert_pem {
-            builder = builder.header("X-Client-Cert", cert_pem.replace('\n', "\\n"));
-        }
+        let builder = self.request(Method::POST, &path).json(&body);
         self.send_json(builder, "send heartbeat").await
     }
 

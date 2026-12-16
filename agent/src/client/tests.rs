@@ -346,6 +346,7 @@ fn registration(machine_id: Option<&str>) -> RegisterRequest {
         tags: None,
         csr_pem: Some("csr".to_string()),
         machine_id: machine_id.map(str::to_string),
+        attestation: None,
     }
 }
 
@@ -381,9 +382,7 @@ async fn heartbeat_carries_identity_metrics_and_certificate() {
             },
         ),
     );
-    let client = serve(app)
-        .await
-        .with_certificate("line1\nline2".to_string());
+    let client = serve(app).await;
     let statuses = vec![ContainerStatus {
         workload_id: "w".to_string(),
         container_id: "c".to_string(),
@@ -404,7 +403,6 @@ async fn heartbeat_carries_identity_metrics_and_certificate() {
 
     let (headers, body) = seen.lock().unwrap().take().unwrap();
     assert_eq!(headers["x-api-key"], "k");
-    assert_eq!(headers["x-client-cert"], "line1\\nline2");
     assert_eq!(body["wg_public_key"], "pub");
     assert!(body.get("wg_tunnel_ip").is_none());
     assert_eq!(body["container_statuses"][0]["workload_id"], "w");

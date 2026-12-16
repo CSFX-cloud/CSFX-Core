@@ -31,6 +31,7 @@ sea-orm = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 axum-server = { workspace = true }
 tower-http = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
 http = { workspace = true }
 rcgen = { workspace = true }
 rustls = { workspace = true }
@@ -84,6 +85,5 @@ tracing-opentelemetry = { workspace = true }
 
 [dev-dependencies]
 test-support = { path = "../shared/test-support" }
-tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 x509-parser = { workspace = true }

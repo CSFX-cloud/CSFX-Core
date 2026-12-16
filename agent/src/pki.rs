@@ -2,6 +2,13 @@ use anyhow::{Context, Result};
 use rcgen::{CertificateParams, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
 use std::path::Path;
 
+use agent_key::KeySource;
+
+pub mod agent_key;
+pub mod client_identity;
+pub mod renewal;
+mod tpm;
+
 const KEY_FILE: &str = "/var/lib/csfx-agent/agent.key";
 const CSR_FILE: &str = "/var/lib/csfx-agent/agent.csr";
 const CERT_FILE: &str = "/var/lib/csfx-agent/agent.crt";
@@ -13,7 +20,8 @@ pub struct AgentPki {
 
 impl AgentPki {
     pub fn load_or_generate() -> Result<Self> {
-        if Path::new(KEY_FILE).exists() && Path::new(CSR_FILE).exists() {
+        let has_key = Path::new(KEY_FILE).exists() || agent_key::source() == KeySource::Tpm;
+        if has_key && Path::new(CSR_FILE).exists() {
             let csr_pem = std::fs::read_to_string(CSR_FILE).context("Failed to read agent CSR")?;
 
             tracing::info!("PKI: loaded existing keypair and CSR");
@@ -23,28 +31,33 @@ impl AgentPki {
         Self::generate()
     }
 
-    fn generate() -> Result<Self> {
-        let key_pair = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)
-            .context("Failed to generate ECDSA keypair")?;
-
+    fn request(key: &impl rcgen::SigningKey) -> Result<String> {
         let mut params = CertificateParams::default();
         params
             .distinguished_name
             .push(DnType::OrganizationName, "CS-Foundry");
+        params
+            .serialize_request(key)
+            .context("Failed to serialize CSR")?
+            .pem()
+            .context("Failed to encode CSR as PEM")
+    }
 
-        let csr = params
-            .serialize_request(&key_pair)
-            .context("Failed to serialize CSR")?;
-
-        let key_pem = key_pair.serialize_pem();
-        let csr_pem = csr.pem().context("Failed to encode CSR as PEM")?;
-
-        std::fs::write(KEY_FILE, &key_pem).context("Failed to write agent key")?;
-        set_permissions_600(KEY_FILE)?;
+    fn generate() -> Result<Self> {
+        let csr_pem = match agent_key::source() {
+            KeySource::Tpm => Self::request(&agent_key::TpmKey::load()?)?,
+            KeySource::File => {
+                let key_pair = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)
+                    .context("Failed to generate ECDSA keypair")?;
+                let csr_pem = Self::request(&key_pair)?;
+                std::fs::write(KEY_FILE, key_pair.serialize_pem())
+                    .context("Failed to write agent key")?;
+                set_permissions_600(KEY_FILE)?;
+                csr_pem
+            }
+        };
         std::fs::write(CSR_FILE, &csr_pem).context("Failed to write agent CSR")?;
-
-        tracing::info!("PKI: generated new ECDSA keypair and CSR");
-
+        tracing::info!(source = ?agent_key::source(), "PKI: generated new key and CSR");
         Ok(Self { csr_pem })
     }
 

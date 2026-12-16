@@ -1,4 +1,5 @@
 pub mod agent_api_keys;
+pub mod agent_attestation_keys;
 pub mod agent_certificates;
 pub mod agent_metrics;
 pub mod agent_rg_wg_ports;
@@ -59,6 +60,7 @@ pub mod workload_stacks;
 pub mod workloads;
 
 pub use agent_api_keys::Entity as AgentApiKeys;
+pub use agent_attestation_keys::Entity as AgentAttestationKeys;
 pub use agent_certificates::Entity as AgentCertificates;
 pub use agent_metrics::Entity as AgentMetrics;
 pub use agents::Entity as Agents;

@@ -1,4 +1,5 @@
 pub mod api_keys;
+pub mod attestation;
 pub mod bootstrap_tokens;
 pub mod identity_proof;
 pub mod mgmt_ipam;

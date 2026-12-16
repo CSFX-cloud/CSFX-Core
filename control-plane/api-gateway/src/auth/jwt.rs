@@ -12,6 +12,8 @@ pub const TOKEN_LIFETIME_HOURS: i64 = 24;
 const MIN_JWT_SECRET_BYTES: usize = 32;
 const TICKET_LIFETIME_SECONDS: i64 = 30;
 const TICKET_REPLAY_WINDOW: StdDuration = StdDuration::from_secs(120);
+const SESSION_AUDIENCE: &str = "csfx-session";
+const TICKET_AUDIENCE: &str = "csfx-ticket";
 
 static REDEEMED_TICKETS: LazyLock<TtlCache<()>> =
     LazyLock::new(|| TtlCache::new(TICKET_REPLAY_WINDOW));
@@ -28,9 +30,10 @@ pub enum JwtSecretError {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
-    pub sub: String, // Subject (user ID)
-    pub exp: i64,    // Expiration time
-    pub iat: i64,    // Issued at
+    pub sub: String,
+    pub aud: String,
+    pub exp: i64,
+    pub iat: i64,
     pub jti: Uuid,
     pub user_id: Uuid,
     pub username: String,
@@ -43,6 +46,7 @@ impl Claims {
 
         Claims {
             sub: user_id.to_string(),
+            aud: SESSION_AUDIENCE.to_string(),
             exp: exp.timestamp(),
             iat: now.timestamp(),
             jti: Uuid::new_v4(),
@@ -62,12 +66,18 @@ pub fn create_jwt(user_id: Uuid, username: String) -> Result<String, jsonwebtoke
     )
 }
 
+fn validation_for(audience: &str) -> Validation {
+    let mut validation = Validation::default();
+    validation.set_audience(&[audience]);
+    validation
+}
+
 pub fn verify_jwt(token: &str) -> Result<TokenData<Claims>, jsonwebtoken::errors::Error> {
     let secret = get_jwt_secret();
     decode::<Claims>(
         token,
         &DecodingKey::from_secret(secret.as_ref())?,
-        &Validation::default(),
+        &validation_for(SESSION_AUDIENCE),
     )
 }
 
@@ -98,6 +108,7 @@ pub const NODE_METRICS_PURPOSE: &str = "node-metrics";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TicketClaims {
+    pub aud: String,
     pub jti: Uuid,
     pub subject: Uuid,
     pub user_id: Uuid,
@@ -113,6 +124,7 @@ pub fn create_ticket(
 ) -> Result<String, jsonwebtoken::errors::Error> {
     let now = Utc::now();
     let claims = TicketClaims {
+        aud: TICKET_AUDIENCE.to_string(),
         jti: Uuid::new_v4(),
         subject,
         user_id,
@@ -135,7 +147,7 @@ pub fn verify_ticket(
     let data = decode::<TicketClaims>(
         token,
         &DecodingKey::from_secret(get_jwt_secret().as_ref())?,
-        &Validation::default(),
+        &validation_for(TICKET_AUDIENCE),
     )?;
 
     if data.claims.purpose != purpose || data.claims.subject != subject {
@@ -160,6 +172,18 @@ mod tests {
         let ticket = create_ticket(EXEC_PURPOSE, subject, Uuid::new_v4()).unwrap();
         assert!(verify_ticket(&ticket, EXEC_PURPOSE, subject).is_ok());
         assert!(verify_ticket(&ticket, EXEC_PURPOSE, subject).is_err());
+    }
+
+    #[test]
+    fn sessions_and_tickets_are_not_interchangeable() {
+        std::env::set_var("JWT_SECRET", "t".repeat(MIN_JWT_SECRET_BYTES));
+        let user_id = Uuid::new_v4();
+        let session = create_jwt(user_id, "user".to_string()).unwrap();
+        let ticket = create_ticket(EXEC_PURPOSE, user_id, user_id).unwrap();
+        assert!(verify_jwt(&session).is_ok());
+        assert!(verify_ticket(&session, EXEC_PURPOSE, user_id).is_err());
+        assert!(verify_jwt(&ticket).is_err());
+        assert!(verify_ticket(&ticket, EXEC_PURPOSE, user_id).is_ok());
     }
 
     #[test]

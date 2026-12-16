@@ -14,7 +14,17 @@ use crate::{
         RevokeCertificateRequest, RotateCertificateRequest,
     },
     server::AppState,
+    services::attestation::AttestationRejected,
 };
+
+fn issuance_failed(error: anyhow::Error) -> ApiError {
+    let status = if error.downcast_ref::<AttestationRejected>().is_some() {
+        StatusCode::FORBIDDEN
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    api_error(status, format!("Failed to issue certificate: {error}"))
+}
 
 pub async fn issue_certificate(
     State(state): State<AppState>,
@@ -37,16 +47,23 @@ pub async fn issue_certificate(
         return Err(api_error(StatusCode::FORBIDDEN, "Agent ID mismatch"));
     }
 
+    let holds_valid_certificate = state
+        .pki_service
+        .holds_valid_certificate(agent_id)
+        .await
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if holds_valid_certificate {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "Agent holds a valid certificate, rotate it over mutual TLS",
+        ));
+    }
+
     let issued = state
         .pki_service
-        .issue_certificate(agent_id, &request.csr_pem)
+        .issue_certificate(agent_id, &request.csr_pem, request.attestation.as_ref())
         .await
-        .map_err(|e| {
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to issue certificate: {}", e),
-            )
-        })?;
+        .map_err(issuance_failed)?;
 
     Ok(Json(IssueCertificateResponse {
         certificate_pem: issued.certificate_pem,
@@ -79,14 +96,9 @@ pub async fn rotate_certificate(
 
     let issued = state
         .pki_service
-        .rotate_certificate(agent_id, &request.new_csr_pem)
+        .issue_certificate(agent_id, &request.new_csr_pem, request.attestation.as_ref())
         .await
-        .map_err(|e| {
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to rotate certificate: {}", e),
-            )
-        })?;
+        .map_err(issuance_failed)?;
 
     Ok(Json(IssueCertificateResponse {
         certificate_pem: issued.certificate_pem,

@@ -2,23 +2,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct IssueCertificateRequest {
-    pub csr_pem: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct IssueCertificateResponse {
-    pub certificate_pem: String,
-    pub ca_cert_pem: String,
-    pub serial_number: i64,
-    pub expires_at: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct RotateCertificateRequest {
-    pub new_csr_pem: String,
-}
+pub use csfx_agent_api::{
+    IssueCertificateRequest, IssueCertificateResponse, RotateCertificateRequest,
+};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RevokeCertificateRequest {

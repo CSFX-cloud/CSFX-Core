@@ -94,6 +94,7 @@ fn backend_url() -> &'static str {
             std::env::set_var(name, &url);
         }
         std::env::set_var("JWT_SECRET", "integration-test-secret-0123456789abcdef");
+        std::env::set_var("CSFX_AGENT_CLIENT_CERTIFICATE", "optional");
         url
     })
 }

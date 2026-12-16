@@ -1,4 +1,4 @@
-use crate::AppState;
+use crate::{client_certificate::ClientCertificate, AppState};
 use axum::{
     extract::FromRequestParts,
     http::{request::Parts, HeaderMap, StatusCode},
@@ -14,6 +14,8 @@ const KEY_CACHE_TTL: Duration = Duration::from_secs(5);
 static VERIFIED_KEYS: LazyLock<TtlCache<Uuid>> = LazyLock::new(|| TtlCache::new(KEY_CACHE_TTL));
 
 const PROTOCOL_HEADER: &str = "X-Csfx-Agent-Protocol";
+const CLIENT_CERTIFICATE_POLICY_ENV: &str = "CSFX_AGENT_CLIENT_CERTIFICATE";
+const OPTIONAL_POLICY: &str = "optional";
 pub const MIN_AGENT_PROTOCOL: u32 = 1;
 
 pub struct AgentApiKey {
@@ -61,6 +63,30 @@ fn check_protocol(headers: &HeaderMap) -> Result<(), AgentRejection> {
     }
 }
 
+fn certificate_required() -> bool {
+    std::env::var(CLIENT_CERTIFICATE_POLICY_ENV).map_or(true, |policy| policy != OPTIONAL_POLICY)
+}
+
+fn cache_key(key_hash: &str, leaf: Option<&[u8]>) -> String {
+    match leaf {
+        Some(leaf) => format!("{key_hash}:{}", shared::agent_auth::hash_bytes(leaf)),
+        None => key_hash.to_string(),
+    }
+}
+
+async fn certificate_accepted(
+    state: &AppState,
+    agent_id: Uuid,
+    leaf: Option<&[u8]>,
+) -> Result<bool, StatusCode> {
+    let Some(leaf) = leaf else {
+        return Ok(!certificate_required());
+    };
+    shared::agent_auth::certificate_is_active(&state.agent_db, agent_id, leaf)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 impl FromRequestParts<AppState> for AgentApiKey {
     type Rejection = AgentRejection;
 
@@ -75,15 +101,27 @@ impl FromRequestParts<AppState> for AgentApiKey {
             .and_then(|v| v.to_str().ok())
             .ok_or(StatusCode::UNAUTHORIZED)?;
 
-        let key_hash = shared::agent_auth::hash_key(raw_key);
-        if let Some(agent_id) = VERIFIED_KEYS.get(&key_hash) {
+        let leaf = parts
+            .extensions
+            .get::<ClientCertificate>()
+            .and_then(|certificate| certificate.0.clone());
+        let leaf = leaf.as_deref().map(|leaf| leaf.as_ref());
+        let cache_key = cache_key(&shared::agent_auth::hash_key(raw_key), leaf);
+        if let Some(agent_id) = VERIFIED_KEYS.get(&cache_key) {
             return Ok(AgentApiKey { agent_id });
         }
         let agent_id = shared::agent_auth::agent_for_key(&state.agent_db, raw_key)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .ok_or(StatusCode::UNAUTHORIZED)?;
-        VERIFIED_KEYS.insert(&key_hash, agent_id);
+        if !certificate_accepted(state, agent_id, leaf).await? {
+            tracing::warn!(agent_id = %agent_id, presented = leaf.is_some(), "agent request rejected without its active client certificate");
+            return Err(AgentRejection::Protocol(
+                StatusCode::FORBIDDEN,
+                "agent requests require the active agent client certificate",
+            ));
+        }
+        VERIFIED_KEYS.insert(&cache_key, agent_id);
 
         Ok(AgentApiKey { agent_id })
     }
@@ -106,6 +144,16 @@ mod tests {
             Err(AgentRejection::Protocol(status, _)) => Some(status),
             _ => None,
         }
+    }
+
+    #[test]
+    fn cache_entries_are_bound_to_the_presented_certificate() {
+        assert_eq!(cache_key("key", None), "key");
+        assert_ne!(
+            cache_key("key", Some(b"one")),
+            cache_key("key", Some(b"two"))
+        );
+        assert_ne!(cache_key("key", Some(b"one")), cache_key("key", None));
     }
 
     #[test]

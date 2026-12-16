@@ -10,7 +10,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    auth::rbac::{CanManageSystem, CanViewAgents},
+    auth::{
+        agent::AgentApiKey,
+        rbac::{CanManageSystem, CanViewAgents},
+    },
     routes::{
         cluster::revoke_ceph_key,
         proxy::{proxy, ProxyError},
@@ -25,6 +28,7 @@ const GATEWAY_PREFIX: &str = "/registry";
 enum Access {
     Manage,
     View,
+    Agent,
     Open,
 }
 
@@ -48,12 +52,12 @@ const ROUTES: [(Method, &str, Access); 18] = [
     (Method::GET, "/admin/agents/{id}/endpoint", Access::View),
     (Method::GET, "/pki/crl", Access::Open),
     (Method::POST, "/agents/register", Access::Open),
-    (Method::POST, "/agents/{id}/heartbeat", Access::Open),
+    (Method::POST, "/agents/{id}/heartbeat", Access::Agent),
     (Method::POST, "/agents/{id}/certificate", Access::Open),
     (
         Method::POST,
         "/agents/{id}/rotate-certificate",
-        Access::Open,
+        Access::Agent,
     ),
 ];
 
@@ -118,6 +122,27 @@ async fn view(
     passthrough(&state, method, &uri, params, &headers, body).await
 }
 
+async fn agent(
+    agent: AgentApiKey,
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    params: RawPathParams,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ProxyError> {
+    let own_path = params
+        .iter()
+        .all(|(_, value)| Uuid::parse_str(value).ok() == Some(agent.agent_id));
+    if !own_path {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "agents may only act on their own registration" })),
+        ));
+    }
+    passthrough(&state, method, &uri, params, &headers, body).await
+}
+
 async fn open(
     State(state): State<AppState>,
     method: Method,
@@ -148,6 +173,7 @@ pub fn registry_routes() -> Router<AppState> {
             let route = match access {
                 Access::Manage => on(filter, manage),
                 Access::View => on(filter, view),
+                Access::Agent => on(filter, agent),
                 Access::Open => on(filter, open),
             };
             router.route(&format!("{GATEWAY_PREFIX}{path}"), route)

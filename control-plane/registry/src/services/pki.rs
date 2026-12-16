@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
 use entity::entities::agents;
-use rcgen::CertificateSigningRequestParams;
+use rcgen::{CertificateSigningRequestParams, PublicKeyData};
 use sea_orm::{DatabaseConnection, EntityTrait};
 use serde_json::json;
 use shared::{
@@ -10,7 +10,11 @@ use shared::{
 };
 use uuid::Uuid;
 
-use super::ticket_signer::{ProxyTicket, TicketSigner};
+use super::{
+    attestation::{self, AttestationRejected, Evidence},
+    ticket_signer::{ProxyTicket, TicketSigner},
+};
+use csfx_agent_api::TpmAttestation;
 
 pub struct IssuedCertificate {
     pub certificate_pem: String,
@@ -86,9 +90,15 @@ pub(crate) fn signing_role(agent_role: Option<&str>) -> &'static str {
 pub struct PkiService {
     openbao: OpenBao,
     db: DatabaseConnection,
-    cert_ttl_hours: i64,
+    cert_ttl: String,
+    require_attestation: bool,
     ca_cert_pem: String,
     tickets: TicketSigner,
+}
+
+pub struct CertificatePolicy {
+    pub ttl: String,
+    pub require_attestation: bool,
 }
 
 impl PkiService {
@@ -96,12 +106,13 @@ impl PkiService {
         db: DatabaseConnection,
         openbao: OpenBao,
         ca_cert_pem: String,
-        cert_ttl_hours: i64,
+        policy: CertificatePolicy,
     ) -> Self {
         Self {
             openbao,
             db,
-            cert_ttl_hours,
+            cert_ttl: policy.ttl,
+            require_attestation: policy.require_attestation,
             ca_cert_pem,
             tickets: TicketSigner::default(),
         }
@@ -121,20 +132,92 @@ impl PkiService {
         ))
     }
 
+    async fn admit(
+        &self,
+        agent_id: Uuid,
+        csr_pem: &str,
+        attestation: Option<&TpmAttestation>,
+    ) -> Result<()> {
+        let pinned = crate::db::attestation_keys::find(&self.db, agent_id).await?;
+        let Some(attestation) = attestation else {
+            if pinned.is_some() || self.require_attestation {
+                return Err(AttestationRejected::Missing.into());
+            }
+            return Ok(());
+        };
+        let public_key = CertificateSigningRequestParams::from_pem(csr_pem)
+            .map_err(|e| anyhow!("Invalid CSR PEM: {}", e))?
+            .public_key
+            .der_bytes()
+            .to_vec();
+        let quote = attestation::verify(&Evidence {
+            public_key: &public_key,
+            csr_pem,
+            attestation,
+            now: Utc::now().timestamp(),
+        })?;
+        match pinned {
+            Some(pinned) => Ok(attestation::check_pin(&pinned, &public_key, &quote)?),
+            None => {
+                crate::db::attestation_keys::pin(&self.db, agent_id, public_key, quote).await?;
+                crate::log_info!(
+                    "pki",
+                    &format!("Pinned tpm attestation key agent={agent_id}")
+                );
+                Ok(())
+            }
+        }
+    }
+
+    async fn revoke_previous(&self, agent_id: Uuid) -> Result<()> {
+        let Some(previous) = crate::db::certificates::get_active_certificate(&self.db, agent_id)
+            .await
+            .map_err(|e| anyhow!("DB error: {}", e))?
+        else {
+            return Ok(());
+        };
+        crate::db::certificates::revoke_certificate(
+            &self.db,
+            previous.serial_number,
+            agent_id,
+            "rotation".to_string(),
+        )
+        .await
+        .map_err(|e| anyhow!("Failed to revoke old cert: {}", e))?;
+        crate::log_info!(
+            "pki",
+            &format!(
+                "Revoked old certificate agent={} serial={}",
+                agent_id, previous.serial_number
+            )
+        );
+        Ok(())
+    }
+
+    pub async fn holds_valid_certificate(&self, agent_id: Uuid) -> Result<bool> {
+        let active = crate::db::certificates::get_active_certificate(&self.db, agent_id)
+            .await
+            .map_err(|e| anyhow!("DB error: {}", e))?;
+        Ok(active.is_some_and(|certificate| certificate.expires_at > Utc::now().naive_utc()))
+    }
+
     pub async fn issue_certificate(
         &self,
         agent_id: Uuid,
         csr_pem: &str,
+        attestation: Option<&TpmAttestation>,
     ) -> Result<IssuedCertificate> {
         CertificateSigningRequestParams::from_pem(csr_pem)
             .map_err(|e| anyhow!("Invalid CSR PEM: {}", e))?;
+        self.admit(agent_id, csr_pem, attestation).await?;
+        self.revoke_previous(agent_id).await?;
         let role = self.agent_role(agent_id).await?;
         let signed = sign_csr(
             &self.openbao,
             &format!("{AGENT_SIGN_PATH}/{role}"),
             csr_pem,
             &agent_common_name(agent_id),
-            &format!("{}h", self.cert_ttl_hours),
+            &self.cert_ttl,
         )
         .await?;
 
@@ -162,36 +245,6 @@ impl PkiService {
             serial_number: signed.serial_number,
             expires_at: signed.expires_at,
         })
-    }
-
-    pub async fn rotate_certificate(
-        &self,
-        agent_id: Uuid,
-        new_csr_pem: &str,
-    ) -> Result<IssuedCertificate> {
-        if let Some(old_cert) = crate::db::certificates::get_active_certificate(&self.db, agent_id)
-            .await
-            .map_err(|e| anyhow!("DB error: {}", e))?
-        {
-            crate::db::certificates::revoke_certificate(
-                &self.db,
-                old_cert.serial_number,
-                agent_id,
-                "rotation".to_string(),
-            )
-            .await
-            .map_err(|e| anyhow!("Failed to revoke old cert: {}", e))?;
-
-            crate::log_info!(
-                "pki",
-                &format!(
-                    "Revoked old certificate agent={} serial={}",
-                    agent_id, old_cert.serial_number
-                )
-            );
-        }
-
-        self.issue_certificate(agent_id, new_csr_pem).await
     }
 
     pub async fn revoke_agent_certificate(&self, agent_id: Uuid, reason: String) -> Result<()> {

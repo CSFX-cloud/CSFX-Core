@@ -11,7 +11,7 @@ async fn issues_and_stores_certificate() {
     let pki = common::pki_service(db.clone());
 
     let issued = pki
-        .issue_certificate(agent_id, &common::csr_pem())
+        .issue_certificate(agent_id, &common::csr_pem(), None)
         .await
         .unwrap();
 
@@ -33,7 +33,7 @@ async fn rejects_invalid_csr() {
     let agent_id = common::insert_agent(&db).await;
 
     let error = common::pki_service(db)
-        .issue_certificate(agent_id, "not a csr")
+        .issue_certificate(agent_id, "not a csr", None)
         .await
         .err()
         .unwrap();
@@ -48,12 +48,12 @@ async fn rotation_revokes_previous_certificate() {
     let agent_id = common::insert_agent(&db).await;
     let pki = common::pki_service(db);
     let first = pki
-        .issue_certificate(agent_id, &common::csr_pem())
+        .issue_certificate(agent_id, &common::csr_pem(), None)
         .await
         .unwrap();
 
     let second = pki
-        .rotate_certificate(agent_id, &common::csr_pem())
+        .issue_certificate(agent_id, &common::csr_pem(), None)
         .await
         .unwrap();
 
@@ -78,7 +78,7 @@ async fn revocation_requires_active_certificate() {
         .unwrap();
 
     let issued = pki
-        .issue_certificate(agent_id, &common::csr_pem())
+        .issue_certificate(agent_id, &common::csr_pem(), None)
         .await
         .unwrap();
     pki.revoke_active_certificate(agent_id, "test".to_string())
@@ -104,4 +104,36 @@ async fn proxy_ticket_payload_names_agent_and_workload() {
     assert!(!ticket.signature.is_empty());
     let chain = String::from_utf8(URL_SAFE_NO_PAD.decode(ticket.chain).unwrap()).unwrap();
     assert_eq!(chain.matches("-----BEGIN CERTIFICATE-----").count(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn pinned_agents_need_an_attestation_for_every_certificate() {
+    let db = common::migrated_database().await;
+    let agent_id = common::insert_agent(&db).await;
+    let quote = registry::services::attestation::Quote {
+        extra_data: Vec::new(),
+        pcr_selection: vec![0],
+        pcr_digest: vec![1],
+    };
+    registry::db::attestation_keys::pin(&db, agent_id, b"key".to_vec(), quote)
+        .await
+        .unwrap();
+
+    let error = common::pki_service(db.clone())
+        .issue_certificate(agent_id, &common::csr_pem(), None)
+        .await
+        .err()
+        .unwrap();
+
+    assert_eq!(
+        error.downcast_ref::<registry::services::attestation::AttestationRejected>(),
+        Some(&registry::services::attestation::AttestationRejected::Missing)
+    );
+    assert!(
+        registry::db::certificates::get_active_certificate(&db, agent_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

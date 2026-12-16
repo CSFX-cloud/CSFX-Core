@@ -15,6 +15,7 @@ const CREDENTIAL_CLIENT_CERTIFICATE: &str = "openbao-client-certificate";
 const CREDENTIAL_CLIENT_KEY: &str = "openbao-client-key";
 const CREDENTIAL_ROLE_ID: &str = "openbao-role-id";
 const CREDENTIAL_SECRET_ID: &str = "openbao-secret-id";
+const CERTIFICATE_ROLE_PREFIX: &str = "csfx-service-";
 const ADDRESSES_VARIABLE: &str = "OPENBAO_ADDRS";
 const VIP_VARIABLE: &str = "CSFX_VIP_ADDRESS";
 const LOCAL_ADDRESS: &str = "https://127.0.0.1:8200";
@@ -94,10 +95,14 @@ struct Tls {
     identity: Identity,
 }
 
+enum Login {
+    AppRole { role_id: String, secret_id: String },
+    Certificate { role: String },
+}
+
 struct Inner {
     nodes: Vec<Node>,
-    role_id: String,
-    secret_id: String,
+    login: Login,
     session: RwLock<Option<Session>>,
 }
 
@@ -145,6 +150,50 @@ fn read_credential(directory: &Path, name: &'static str) -> Result<String, OpenB
     std::fs::read_to_string(directory.join(name))
         .map(|value| value.trim().to_string())
         .map_err(|source| OpenBaoError::Credential { name, source })
+}
+
+fn optional_credential(
+    directory: &Path,
+    name: &'static str,
+) -> Result<Option<String>, OpenBaoError> {
+    match read_credential(directory, name) {
+        Ok(value) => Ok(Some(value)),
+        Err(OpenBaoError::Credential { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn login_for(directory: &Path) -> Result<Login, OpenBaoError> {
+    let role_id = optional_credential(directory, CREDENTIAL_ROLE_ID)?;
+    let secret_id = optional_credential(directory, CREDENTIAL_SECRET_ID)?;
+    Ok(match (role_id, secret_id) {
+        (Some(role_id), Some(secret_id)) => Login::AppRole { role_id, secret_id },
+        _ => Login::Certificate {
+            role: format!(
+                "{CERTIFICATE_ROLE_PREFIX}{}",
+                crate::service_identity::service_name()
+            ),
+        },
+    })
+}
+
+fn login_request(login: &Login) -> Result<(&'static str, Value), OpenBaoError> {
+    match login {
+        Login::AppRole { role_id, secret_id } => {
+            if role_id.is_empty() || secret_id.is_empty() {
+                return Err(OpenBaoError::NotBootstrapped);
+            }
+            Ok((
+                "auth/approle/login",
+                json!({ "role_id": role_id, "secret_id": secret_id }),
+            ))
+        }
+        Login::Certificate { role } => Ok(("auth/cert/login", json!({ "name": role }))),
+    }
 }
 
 fn load_tls(directory: &Path) -> Result<Tls, OpenBaoError> {
@@ -201,8 +250,7 @@ impl OpenBao {
         Ok(Self {
             inner: Arc::new(Inner {
                 nodes,
-                role_id: read_credential(&directory, CREDENTIAL_ROLE_ID)?,
-                secret_id: read_credential(&directory, CREDENTIAL_SECRET_ID)?,
+                login: login_for(&directory)?,
                 session: RwLock::new(None),
             }),
         })
@@ -285,16 +333,10 @@ impl OpenBao {
     }
 
     async fn login(&self) -> Result<String, OpenBaoError> {
-        if self.inner.role_id.is_empty() || self.inner.secret_id.is_empty() {
-            return Err(OpenBaoError::NotBootstrapped);
-        }
-        let credentials = json!({
-            "role_id": self.inner.role_id,
-            "secret_id": self.inner.secret_id,
-        });
+        let (path, credentials) = login_request(&self.inner.login)?;
         let call = Call {
             method: &Method::POST,
-            path: "auth/approle/login",
+            path,
             body: Some(&credentials),
             wrap_ttl: None,
         };
@@ -429,6 +471,32 @@ mod tests {
             .private_key_pem
             .is_none());
         assert!(PkiCertificate::from_response(&json!({"data": {}})).is_err());
+    }
+
+    #[test]
+    fn logins_use_approle_credentials_or_the_service_certificate() {
+        let directory = std::env::temp_dir().join(format!("openbao-login-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let certificate = login_for(&directory).unwrap();
+        let (path, body) = login_request(&certificate).unwrap();
+        assert_eq!(path, "auth/cert/login");
+        assert!(body["name"]
+            .as_str()
+            .unwrap()
+            .starts_with(CERTIFICATE_ROLE_PREFIX));
+
+        std::fs::write(directory.join(CREDENTIAL_ROLE_ID), "role\n").unwrap();
+        std::fs::write(directory.join(CREDENTIAL_SECRET_ID), "").unwrap();
+        let approle = login_for(&directory).unwrap();
+        assert!(matches!(
+            login_request(&approle),
+            Err(OpenBaoError::NotBootstrapped)
+        ));
+        std::fs::write(directory.join(CREDENTIAL_SECRET_ID), "secret").unwrap();
+        let (path, body) = login_request(&login_for(&directory).unwrap()).unwrap();
+        assert_eq!(path, "auth/approle/login");
+        assert_eq!(body["role_id"], "role");
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

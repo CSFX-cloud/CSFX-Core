@@ -66,6 +66,7 @@ pub const SERVICE_ROLES: &[ServiceRole] = &[
         name: "csfx_registry",
         write: &[
             "agent_api_keys",
+            "agent_attestation_keys",
             "agent_certificates",
             "agent_metrics",
             "agents",

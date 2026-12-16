@@ -1,6 +1,7 @@
 use api_gateway::{
-    cache_sync, db, gateway_reconciler, idempotency, ingress_sync, init, openbao, prune, recovery,
-    routes, service_client, site_client, telemetry, tls, vault_service, AppState,
+    cache_sync, client_certificate, db, gateway_reconciler, idempotency, ingress_sync, init,
+    openbao, prune, recovery, routes, service_client, site_client, telemetry, tls, vault_service,
+    AppState,
 };
 use std::net::SocketAddr;
 #[cfg(debug_assertions)]
@@ -66,7 +67,7 @@ async fn main() {
     let log_receiver = telemetry::init_tracing();
     tracing::info!("api-gateway starting");
 
-    if let Err(error) = shared::internal_auth::ensure_configured() {
+    if let Err(error) = shared::internal_auth::start() {
         tracing::error!(error = %error, "invalid gateway configuration");
         std::process::exit(1);
     }
@@ -153,7 +154,8 @@ async fn main() {
             .await
             .expect("failed to generate TLS config");
         tracing::info!(version = env!("CARGO_PKG_VERSION"), addr = %addr, "listening (HTTPS)");
-        axum_server::bind_rustls(addr, config)
+        axum_server::bind(addr)
+            .acceptor(client_certificate::ClientCertificateAcceptor::new(config))
             .serve(app.into_make_service_with_connect_info::<SocketAddr>())
             .await
             .unwrap();

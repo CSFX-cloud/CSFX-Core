@@ -68,6 +68,7 @@ pub(crate) async fn authenticated_client(gateway_url: &str) -> Result<ApiClient>
     wait_for_registration().await?;
     let credentials = config::load_credentials().context("Failed to load credentials")?;
     let ca_pem = pki::AgentPki::load_ca_pem().context("Failed to load cluster CA")?;
+    pki::client_identity::reload().context("Failed to load the agent client certificate")?;
     let client = ApiClient::new(gateway_url.to_string(), String::new(), None, Some(&ca_pem))?;
     Ok(client.with_api_key(credentials.api_key))
 }
@@ -266,13 +267,10 @@ fn remove_etcd_peer_material() -> Result<()> {
 }
 
 fn render_cp_env(secrets: &ClusterSecrets) -> String {
-    let optional = [
-        ("CSFX_SITE_SECRET", &secrets.site_secret),
-        ("CSFX_INTERNAL_TOKEN", &secrets.internal_token),
-    ]
-    .into_iter()
-    .filter_map(|(name, value)| value.as_ref().map(|value| format!("{name}={value}\n")))
-    .collect::<String>();
+    let optional = secrets
+        .site_secret
+        .as_ref()
+        .map_or_else(String::new, |value| format!("CSFX_SITE_SECRET={value}\n"));
     format!(
         "DATABASE_URL=postgres://csfx:{}@localhost:5432/csfx\nJWT_SECRET={}\nETCD_ENDPOINTS=http://localhost:2379\nGARAGE_ADMIN_TOKEN={}\nOBJECT_STORAGE_ENCRYPTION_KEY={}\n{optional}",
         secrets.db_password,
@@ -325,7 +323,6 @@ mod tests {
             registry_role_id: "registry-role".into(),
             registry_secret_id: "registry-secret".into(),
             site_secret: Some("site".into()),
-            internal_token: Some("internal".into()),
         }
     }
 
@@ -345,17 +342,15 @@ mod tests {
         assert!(env.contains("JWT_SECRET=jwt\n"));
         assert!(env.contains("ETCD_ENDPOINTS=http://localhost:2379\n"));
         assert!(env.contains("OBJECT_STORAGE_ENCRYPTION_KEY=enc\n"));
-        assert!(env.ends_with("CSFX_SITE_SECRET=site\nCSFX_INTERNAL_TOKEN=internal\n"));
+        assert!(env.ends_with("CSFX_SITE_SECRET=site\n"));
     }
 
     #[test]
     fn cp_env_omits_the_site_secret_when_the_cluster_has_none() {
         let mut older = secrets();
         older.site_secret = None;
-        older.internal_token = None;
         let env = render_cp_env(&older);
         assert!(!env.contains("CSFX_SITE_SECRET"));
-        assert!(!env.contains("CSFX_INTERNAL_TOKEN"));
     }
 
     #[test]

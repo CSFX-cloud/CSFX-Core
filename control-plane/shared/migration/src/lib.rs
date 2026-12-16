@@ -89,6 +89,7 @@ mod m20261212_000000_add_privileged_maintenance_functions;
 mod m20261212_010000_add_audit_forward_sequence;
 mod m20261212_020000_add_audit_forward_lock;
 mod m20261213_000000_add_workload_events;
+mod m20261215_000000_add_agent_attestation_keys;
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -177,6 +178,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261212_010000_add_audit_forward_sequence::Migration),
             Box::new(m20261212_020000_add_audit_forward_lock::Migration),
             Box::new(m20261213_000000_add_workload_events::Migration),
+            Box::new(m20261215_000000_add_agent_attestation_keys::Migration),
         ]
     }
 }
