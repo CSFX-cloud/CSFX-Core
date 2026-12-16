@@ -1,5 +1,4 @@
 import type { AlertEvent } from "$lib/api/events";
-import type { Bucket, Volume, Workload } from "$lib/api/resource-groups";
 import type { UsageHistoryPoint } from "$lib/api/nodes";
 
 export type Tone = "success" | "warning" | "danger";
@@ -32,12 +31,6 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const TIMEZONE_SUFFIX = /(Z|[+-]\d{2}:?\d{2})$/;
-
-export function countServices(workloads: Workload[], volumes: Volume[], buckets: Bucket[]): ServiceCounts {
-    const vms = workloads.filter((workload) => workload.runtime_class === "vm").length;
-    const containers = workloads.length - vms;
-    return { vms, containers, volumes: volumes.length, buckets: buckets.length, total: workloads.length + volumes.length + buckets.length };
-}
 
 export function usageTone(percent: number): "" | "warning" | "danger" {
     if (percent >= DANGER_USAGE) return "danger";

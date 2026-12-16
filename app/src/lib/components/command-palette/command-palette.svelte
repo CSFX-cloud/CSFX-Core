@@ -11,6 +11,8 @@
     import { theme } from "$lib/utils/theme.svelte";
 
     const TILE_COUNT = 6;
+    const SEARCH_DEBOUNCE_MS = 250;
+    const MIN_SEARCH_LENGTH = 2;
 
     let query = $state("");
     let selected = $state(-1);
@@ -27,9 +29,8 @@
         if (loading) return;
         loading = true;
         try {
-            [nodes, workloads, resourceGroups, buckets, alerts] = await Promise.all([
+            [nodes, resourceGroups, buckets, alerts] = await Promise.all([
                 listNodes(),
-                listWorkloads(),
                 listResourceGroups(),
                 listBuckets(),
                 listEvents({ status: "open" }),
@@ -40,6 +41,23 @@
             loading = false;
         }
     }
+
+    $effect(() => {
+        const term = query.trim();
+        if (!commandPalette.open || term.length < MIN_SEARCH_LENGTH) {
+            workloads = [];
+            return;
+        }
+        let stale = false;
+        const timer = setTimeout(async () => {
+            const found = await listWorkloads({ search: term }).catch((): Workload[] => []);
+            if (!stale) workloads = found;
+        }, SEARCH_DEBOUNCE_MS);
+        return () => {
+            stale = true;
+            clearTimeout(timer);
+        };
+    });
 
     const groupName = (id: string | null) => resourceGroups.find((group) => group.id === id)?.name ?? "None";
     const workloadHref = (w: Workload) => (w.runtime_class === "vm" && w.resource_group_id ? `/resource-groups/${w.resource_group_id}/vm/${w.id}` : `/resource-groups/${w.resource_group_id}`);

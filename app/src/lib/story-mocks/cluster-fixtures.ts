@@ -89,5 +89,8 @@ export const clusterRoutes: Record<string, unknown> = {
     "/system/stats": sampleClusterStats,
     "/system/stats/history": sampleHealthHistory,
     "/system/stats/usage": usageHistory(),
-    "/events": (url: URL) => sampleEvents.filter((entry) => !url.searchParams.has("agent_id") || entry.agent_id === url.searchParams.get("agent_id")),
+    "/events": (url: URL) =>
+        sampleEvents
+            .filter((entry) => !url.searchParams.has("agent_id") || entry.agent_id === url.searchParams.get("agent_id"))
+            .filter((entry) => !url.searchParams.has("status") || entry.status === url.searchParams.get("status")),
 };

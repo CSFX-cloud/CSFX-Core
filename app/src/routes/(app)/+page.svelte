@@ -12,18 +12,11 @@
         type UsageHistoryPoint,
         type UsageRange,
     } from "$lib/api/nodes";
-    import { listEvents, type AlertEvent } from "$lib/api/events";
-    import {
-        listBuckets,
-        listVolumes,
-        listWorkloads,
-        type Bucket,
-        type Volume,
-        type Workload,
-    } from "$lib/api/resource-groups";
+    import { navCounts } from "$lib/components/shell/nav-counts.svelte";
+    import { notifications } from "$lib/components/shell/notifications.svelte";
     import { poll, type PollTask } from "$lib/polling/poller";
     import { clusterUptimePercent, toUsageSample } from "$lib/utils/cluster-metrics";
-    import { alertTitle, countServices } from "$lib/utils/dashboard";
+    import { alertTitle } from "$lib/utils/dashboard";
     import { Plus } from "@lucide/svelte";
     import AlertsPanel from "$lib/components/dashboard/alerts-panel.svelte";
     import ServersPanel from "$lib/components/dashboard/servers-panel.svelte";
@@ -44,19 +37,15 @@
     let usageRange = $state<UsageRange>("1h");
     let uptimePercent = $state<number | null>(null);
     let nodes = $state<Node[]>([]);
-    let workloads = $state<Workload[]>([]);
-    let volumes = $state<Volume[]>([]);
-    let buckets = $state<Bucket[]>([]);
-    let events = $state<AlertEvent[]>([]);
     let loading = $state(true);
     let failures = $state<Record<string, string>>({});
 
     const error = $derived(Object.values(failures)[0] ?? null);
     const latestUsage = $derived(stats ? toUsageSample(stats) : null);
-    const serviceCounts = $derived(countServices(workloads, volumes, buckets));
+    const serviceCounts = $derived({ vms: navCounts.vms, containers: navCounts.containers, volumes: navCounts.volumes, buckets: navCounts.buckets, total: navCounts.resources });
     const nodeTotal = $derived(stats?.node_count ?? nodes.length);
     const nodesOnline = $derived(stats?.online_count ?? nodes.filter((node) => node.status.toLowerCase() === "online").length);
-    const openEvents = $derived(events.filter((event) => event.status === "open"));
+    const openEvents = $derived(notifications.open);
     const hasCritical = $derived(openEvents.some((event) => event.severity === "critical"));
     const attention = $derived(openEvents.map((event) => ({ name: alertTitle(event), tone: event.severity === "critical" ? ("danger" as const) : ("warning" as const) })));
     const pending = (value: string) => (loading ? "—" : value);
@@ -83,11 +72,8 @@
             stats = await getClusterStats();
         });
     const refreshNodes = () => guarded("nodes", async () => (nodes = await listNodes()));
-    const refreshEvents = () => guarded("events", async () => (events = await listEvents()));
-
-    const refreshWorkloads = () => guarded("workloads", async () => (workloads = await listWorkloads()));
-    const refreshVolumes = () => guarded("volumes", async () => (volumes = await listVolumes()));
-    const refreshBuckets = () => guarded("buckets", async () => (buckets = await listBuckets()));
+    const refreshEvents = () => guarded("events", notifications.load);
+    const refreshCounts = () => guarded("resources", navCounts.load);
 
     const refreshUptime = () =>
         guarded("uptime", async () => {
@@ -107,15 +93,13 @@
         const tasks: PollTask[] = [
             [refreshLive, LIVE_INTERVAL_MS],
             [refreshNodes, SERVICES_INTERVAL_MS],
-            [refreshWorkloads, SERVICES_INTERVAL_MS],
-            [refreshVolumes, SERVICES_INTERVAL_MS],
-            [refreshBuckets, SERVICES_INTERVAL_MS],
+            [refreshCounts, SERVICES_INTERVAL_MS],
             [refreshEvents, SERVICES_INTERVAL_MS],
             [refreshUptime, UPTIME_INTERVAL_MS],
             [refreshUsage, USAGE_INTERVAL_MS],
         ];
         untrack(() => {
-            Promise.allSettled([refreshNodes(), refreshWorkloads(), refreshVolumes(), refreshBuckets(), refreshEvents()]).then(() => (loading = false));
+            Promise.allSettled([refreshNodes(), refreshCounts(), refreshEvents()]).then(() => (loading = false));
             refreshLive();
             refreshUptime();
         });
@@ -151,7 +135,7 @@
         </div>
         <div class="db-col">
             <ServicesPanel counts={serviceCounts} {loading} />
-            <AlertsPanel {events} now={Date.now()} {loading} />
+            <AlertsPanel events={notifications.recent} now={Date.now()} {loading} />
         </div>
     </div>
 </div>

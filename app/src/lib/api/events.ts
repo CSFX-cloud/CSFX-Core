@@ -13,8 +13,9 @@ export interface AlertEvent {
     message: string | null;
 }
 
-export function listEvents(filters?: { status?: string; agentId?: string }): Promise<AlertEvent[]> {
+export function listEvents(filters?: { status?: string; agentId?: string; limit?: number }): Promise<AlertEvent[]> {
     const params = new URLSearchParams();
+    if (filters?.limit) params.set('limit', String(filters.limit));
     if (filters?.status) params.set('status', filters.status);
     if (filters?.agentId) params.set('agent_id', filters.agentId);
     const query = params.toString();
@@ -23,6 +24,9 @@ export function listEvents(filters?: { status?: string; agentId?: string }): Pro
 
 export const resolveEvent = (eventId: string) =>
     api<void>('POST', `/events/${eventId}/resolve`);
+
+export const resolveEvents = (ids: string[]) =>
+    api<void>('POST', '/events/resolve', { ids });
 
 export const setMaintenance = (agentId: string, minutes: number) =>
     api<void>('POST', `/agents/${agentId}/maintenance`, { minutes });
