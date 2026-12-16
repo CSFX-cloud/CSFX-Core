@@ -72,6 +72,7 @@ pub async fn list_workload_events(
 
 pub async fn list_workloads(
     State(state): State<AppState>,
+    Query(filter): Query<db::workloads::WorkloadFilter>,
     Query(page): Query<PageParams>,
 ) -> impl IntoResponse {
     let Ok(after) = page.cursor_id() else {
@@ -81,7 +82,7 @@ pub async fn list_workloads(
         )
             .into_response();
     };
-    match state.scheduler.list_workloads(after, &page).await {
+    match state.scheduler.list_workloads(&filter, after, &page).await {
         Ok(workloads) => {
             let (workloads, next) = split_page(workloads, &page, |w| w.id.to_string());
             (StatusCode::OK, cursor_headers(next), Json(workloads)).into_response()

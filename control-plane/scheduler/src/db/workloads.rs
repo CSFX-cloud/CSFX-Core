@@ -1,9 +1,9 @@
 use chrono::Utc;
 use entity::entities::workloads;
-use sea_orm::sea_query::{Expr, Func, SimpleExpr};
+use sea_orm::sea_query::{extension::postgres::PgExpr, Expr, Func, SimpleExpr};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr,
-    EntityTrait, QueryFilter,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait,
+    DatabaseConnection, DbErr, EntityTrait, QueryFilter, Select,
 };
 use shared::env_secrets;
 use std::collections::HashSet;
@@ -256,12 +256,42 @@ fn apply_vm_resources(active: &mut workloads::ActiveModel, req: &UpdateWorkloadR
     }
 }
 
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct WorkloadFilter {
+    pub agent_id: Option<Uuid>,
+    pub search: Option<String>,
+}
+
+fn contains(column: workloads::Column, text: &str) -> SimpleExpr {
+    let escaped = text
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    Expr::col(column).ilike(format!("%{escaped}%"))
+}
+
+fn filtered(filter: &WorkloadFilter) -> Select<workloads::Entity> {
+    let mut query = workloads::Entity::find();
+    if let Some(agent_id) = filter.agent_id {
+        query = query.filter(workloads::Column::AssignedAgentId.eq(agent_id));
+    }
+    if let Some(text) = filter.search.as_deref() {
+        query = query.filter(
+            Condition::any()
+                .add(contains(workloads::Column::Name, text))
+                .add(contains(workloads::Column::Image, text)),
+        );
+    }
+    query
+}
+
 pub async fn get_page(
     db: &DatabaseConnection,
+    filter: &WorkloadFilter,
     after: Option<Uuid>,
     params: &PageParams,
 ) -> Result<Vec<WorkloadResponse>, sea_orm::DbErr> {
-    let query = workloads::Entity::find();
+    let query = filtered(filter);
     let rows = keyset_by_id(query, workloads::Column::Id, after, params)
         .all(db)
         .await?;

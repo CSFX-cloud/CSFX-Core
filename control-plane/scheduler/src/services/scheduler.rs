@@ -321,10 +321,11 @@ impl SchedulerService {
 
     pub async fn list_workloads(
         &self,
+        filter: &crate::db::workloads::WorkloadFilter,
         after: Option<Uuid>,
         params: &shared::pagination::PageParams,
     ) -> Result<Vec<crate::models::workload::WorkloadResponse>, String> {
-        crate::db::workloads::get_page(&self.db, after, params)
+        crate::db::workloads::get_page(&self.db, filter, after, params)
             .await
             .map_err(|e| format!("Failed to list workloads: {}", e))
     }
