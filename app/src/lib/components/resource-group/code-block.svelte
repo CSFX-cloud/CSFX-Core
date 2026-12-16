@@ -9,7 +9,7 @@
     const lineNumbers = $derived(Array.from({ length: code.split("\n").length }, (_, index) => index + 1).join("\n"));
 </script>
 
-<section class="cx-panel cb" aria-label={filename}>
+<section class="cx-surface cb" aria-label={filename}>
     <div class="cb__head">
         <div class="cb__title">
             <span class="cb__name">{filename}</span>

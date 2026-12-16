@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Bucket } from "$lib/api/resource-groups";
-    import WorkloadTabs from "$lib/components/workload/workload-tabs.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { bucketEndpoint, bucketSnippets } from "$lib/utils/bucket-snippets";
     import CodeBlock from "./code-block.svelte";
 
@@ -27,7 +27,7 @@
     <p class="cx-hint">Create an access key in Settings and replace the placeholders below.</p>
 </section>
 
-<WorkloadTabs tabs={snippets} {active} label="Integration examples" onselect={(id) => (active = id)} />
+<PageTabs tabs={snippets} {active} label="Integration examples" onselect={(id) => (active = id)} />
 
 {#key current.id}
     <CodeBlock filename={current.filename} tag={current.tag} language={current.language} code={current.code} />
