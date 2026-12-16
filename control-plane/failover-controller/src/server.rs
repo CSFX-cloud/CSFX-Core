@@ -21,6 +21,7 @@ pub fn create_router(state: AppState) -> Router {
     let router = Router::new()
         .route("/health", get(health_check))
         .route("/events", get(events::list_events))
+        .route("/events/resolve", post(events::resolve_events))
         .route("/events/{event_id}/resolve", post(events::resolve_event))
         .route(
             "/agents/{agent_id}/maintenance",

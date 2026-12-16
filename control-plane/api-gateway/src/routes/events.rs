@@ -53,6 +53,15 @@ pub async fn resolve_event(
     failover(&state, Method::POST, &path, &headers, Bytes::new()).await
 }
 
+pub async fn resolve_events(
+    CanManageSystem(_claims): CanManageSystem,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ProxyError> {
+    failover(&state, Method::POST, "/events/resolve", &headers, body).await
+}
+
 pub async fn set_maintenance(
     CanManageSystem(_claims): CanManageSystem,
     State(state): State<AppState>,
@@ -77,6 +86,7 @@ pub async fn clear_maintenance(
 pub fn events_routes() -> Router<AppState> {
     Router::new()
         .route("/events", get(list_events))
+        .route("/events/resolve", post(resolve_events))
         .route("/events/{event_id}/resolve", post(resolve_event))
         .route("/agents/{agent_id}/maintenance", post(set_maintenance))
         .route("/agents/{agent_id}/maintenance", delete(clear_maintenance))

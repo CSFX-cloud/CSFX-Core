@@ -180,3 +180,26 @@ async fn events_page_with_cursor_without_gaps() {
     let (status, _, _) = call_page(&app, &uri).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn bulk_resolve_touches_only_the_requested_events() {
+    let (app, db) = router().await;
+    let agent = insert_agent(&db, "Online", Some(0), None).await;
+    let mut ids = Vec::new();
+    for event_type in ["offline", "degraded", "high_cpu"] {
+        let event = events::insert(&db, Some(agent.id), event_type, None, None)
+            .await
+            .unwrap();
+        ids.push(event.id);
+    }
+
+    let body = json!({ "ids": &ids[..2] });
+    let (status, _) = call(&app, Method::POST, "/events/resolve", Some(body)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let uri = format!("/events?agent_id={}&status=open", agent.id);
+    let (_, open) = call(&app, Method::GET, &uri, None).await;
+    assert_eq!(open.as_array().unwrap().len(), 1);
+    assert_eq!(open[0]["id"], json!(ids[2]));
+}
