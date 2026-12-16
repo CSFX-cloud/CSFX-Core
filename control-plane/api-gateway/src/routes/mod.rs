@@ -40,6 +40,7 @@ pub mod proxy;
 pub mod registries;
 pub mod registry;
 pub mod releases;
+pub mod resource_counts;
 pub mod resource_group_agent;
 pub mod resource_group_network;
 pub mod resource_group_site_links;
@@ -205,6 +206,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(ssh_access::routes())
         .merge(ssh_certificates::routes())
         .merge(system::routes())
+        .merge(resource_counts::routes())
         .merge(users::users_routes())
         .merge(volumes::volumes_routes())
         .merge(workloads::workloads_routes())

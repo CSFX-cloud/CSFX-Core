@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::common::{create_user, harness, Harness};
-use crate::support_a::insert_group;
+use crate::support_a::{insert_group, insert_workload, WorkloadSpec};
 
 async fn permission_ids(harness: &Harness, names: &[&str]) -> Vec<Uuid> {
     let mut ids = Vec::new();
@@ -208,4 +208,29 @@ async fn a_restricted_role_manager_cannot_widen_the_scope() {
         let status = status_of(&harness, &token, Method::POST, "/api/roles", Some(body)).await;
         assert_eq!(status, expected);
     }
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn resource_counts_follow_the_role_scope_and_permissions() {
+    let harness = harness().await;
+    let allowed = insert_group(&harness.db, harness.org_id).await;
+    let hidden = insert_group(&harness.db, harness.org_id).await;
+    for group in [allowed.id, allowed.id, hidden.id] {
+        insert_workload(&harness.db, WorkloadSpec::new(group, None, "running")).await;
+    }
+    let permissions = ["resource_groups.view", "workloads.view"];
+    let role = scoped_role(&harness, &permissions, Some(&[allowed.id])).await;
+    let token = token_with_role(&harness, &role).await;
+    let uri = "/api/system/resource-counts";
+
+    let (status, counts) = harness.send(Method::GET, uri, Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let expected =
+        json!({ "resource_groups": 1, "vms": 0, "containers": 2, "volumes": 0, "buckets": 0 });
+    assert_eq!(counts, expected);
+    assert_eq!(
+        harness.send(Method::GET, uri, None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 }
