@@ -11,6 +11,11 @@
 	import GeneralSettingsPage from "./settings/general/+page.svelte";
 
 	const BASE = `/resource-groups/${GROUP_ID}`;
+	const created = { resource_group_id: GROUP_ID, created_at: "2026-12-01T09:12:00Z" };
+	const inventory = {
+		vaults: [{ ...created, id: "vault-1", name: "kv-prod", sealed: false, soft_delete_days: 30 }],
+		registries: [{ ...created, id: "registry-1", name: "main", prefix: "web-prod/main/" }],
+	};
 
 	const { Story } = defineMeta({
 		title: "Pages/Resources/Resource group",
@@ -21,7 +26,7 @@
 
 <Story name="Overview" parameters={signedInPage(BASE)} play={clickElements(".rg-roll-btn")}>
 	<AppLayout>
-		<ResourceGroupContext><OverviewPage /></ResourceGroupContext>
+		<ResourceGroupContext {inventory}><OverviewPage /></ResourceGroupContext>
 	</AppLayout>
 </Story>
 

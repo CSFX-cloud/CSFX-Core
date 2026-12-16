@@ -1,15 +1,17 @@
 <script lang="ts">
     import { onMount, untrack, type Snippet } from "svelte";
     import { provideResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
-    import type { Gateway } from "$lib/api/ingress";
+    import type { ResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { liveWorkloads, sampleGroupState } from "./resource-group-fixtures";
 
     const TICK_MS = 1000;
 
-    let { gateways = [], children }: { gateways?: Gateway[]; children: Snippet } = $props();
+    type Inventory = Partial<Pick<ResourceGroupState, "gateways" | "vaults" | "registries">>;
+
+    let { inventory = {}, children }: { inventory?: Inventory; children: Snippet } = $props();
 
     const state = sampleGroupState();
-    state.gateways = untrack(() => gateways);
+    Object.assign(state, untrack(() => inventory));
 
     provideResourceGroupState(state);
 

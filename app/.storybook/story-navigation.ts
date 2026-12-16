@@ -38,6 +38,10 @@ const ROUTES: [RegExp, string][] = [
   [/^\/resource-groups\/[^/]+\/settings(\/.*)?$/, 'pages-resources-resource-group--settings'],
   [/^\/resource-groups\/[^/]+\/container\/[^/]+\/?$/, 'pages-resources-container--running'],
   [/^\/resource-groups\/[^/]+\/vm\/[^/]+\/?$/, 'pages-resources-virtual-machine--performance'],
+  [/^\/resource-groups\/[^/]+\/gateway\/[^/]+\/?$/, 'pages-resources-api-gateway--routes'],
+  [/^\/resource-groups\/[^/]+\/registry\/[^/]+\/?$/, 'pages-resources-container-registry--images'],
+  [/^\/resource-groups\/[^/]+\/vault\/[^/]+\/?$/, 'pages-resources-key-vault--secrets'],
+  [/^\/buckets\/[^/]+\/?$/, 'pages-resources-bucket--objects'],
 ];
 
 function storyIdFor(pathname: string): string | null {

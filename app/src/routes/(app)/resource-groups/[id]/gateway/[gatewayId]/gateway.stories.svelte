@@ -41,13 +41,13 @@
 </script>
 
 <Story name="Routes">
-	<AppLayout><ResourceGroupContext gateways={[gateway]}><GatewayPage /></ResourceGroupContext></AppLayout>
+	<AppLayout><ResourceGroupContext inventory={{ gateways: [gateway] }}><GatewayPage /></ResourceGroupContext></AppLayout>
 </Story>
 
 <Story name="Local DNS" play={clickElements(".cx-page-tabs button", 3)}>
-	<AppLayout><ResourceGroupContext gateways={[gateway]}><GatewayPage /></ResourceGroupContext></AppLayout>
+	<AppLayout><ResourceGroupContext inventory={{ gateways: [gateway] }}><GatewayPage /></ResourceGroupContext></AppLayout>
 </Story>
 
 <Story name="Empty" beforeEach={() => mockApi(routes([], []))}>
-	<AppLayout><ResourceGroupContext gateways={[gateway]}><GatewayPage /></ResourceGroupContext></AppLayout>
+	<AppLayout><ResourceGroupContext inventory={{ gateways: [gateway] }}><GatewayPage /></ResourceGroupContext></AppLayout>
 </Story>
