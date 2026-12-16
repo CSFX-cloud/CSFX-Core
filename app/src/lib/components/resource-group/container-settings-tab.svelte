@@ -3,7 +3,7 @@
     import { RefreshCw } from "@lucide/svelte";
     import { updateWorkload, type Workload } from "$lib/api/resource-groups";
 
-    let { workload, onRedeployed }: { workload: Workload; onRedeployed: () => Promise<void> } = $props();
+    let { workload, onRedeployed }: { workload: Workload; onRedeployed: () => Promise<unknown> } = $props();
 
     const initial = untrack(() => workload);
 

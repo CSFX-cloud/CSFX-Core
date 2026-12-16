@@ -6,7 +6,7 @@
     import { BYTES_PER_GIB, guestAddressError, MAX_EXTRA_NICS, NIC_MODELS } from "$lib/utils/vm-options";
     import { currentAddresses, initialForm, vmUpdateRequest, type VmEditForm } from "./vm-edit";
 
-    type Props = { workload: Workload; rgId: string; volumes: Volume[]; cidr: string; usedIps: string[]; onSaved: () => Promise<void> };
+    type Props = { workload: Workload; rgId: string; volumes: Volume[]; cidr: string; usedIps: string[]; onSaved: () => Promise<unknown> };
 
     let { workload, rgId, volumes, cidr, usedIps, onSaved }: Props = $props();
 

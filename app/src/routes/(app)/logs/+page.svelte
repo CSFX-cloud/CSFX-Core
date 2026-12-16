@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy } from "svelte";
+    import { onMount } from "svelte";
         import { page } from "$app/state";
     import { hideBreadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import { auth } from "$lib/auth/store.svelte";
@@ -16,6 +16,7 @@
     import { listNodes, type Node } from "$lib/api/nodes";
     import { listUsers, type OrganizationUser } from "$lib/api/users";
     import { CUSTOM_RANGE, csv, DEFAULT_RANGE, rangeStart } from "$lib/utils/logs";
+    import { poll } from "$lib/polling/poller";
     import ErrorState from "$lib/components/design-system/error-state.svelte";
     import SummaryStrip, { type SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
     import LogsFilterPanel from "$lib/components/logs/logs-filter-panel.svelte";
@@ -50,7 +51,6 @@
     let loading = $state(true);
     let refreshing = $state(false);
     let error = $state<string | null>(null);
-    let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
     let nodes = $state<Node[]>([]);
     let users = $state<OrganizationUser[]>([]);
@@ -103,8 +103,10 @@
             total = list.total;
             facets = facetResult;
             error = null;
+            return true;
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to load logs";
+            return false;
         } finally {
             loading = false;
             refreshing = false;
@@ -155,11 +157,7 @@
 
     onMount(() => {
         loadDirectories();
-        refreshTimer = setInterval(load, REFRESH_INTERVAL_MS);
-    });
-
-    onDestroy(() => {
-        if (refreshTimer) clearInterval(refreshTimer);
+        return poll([load, REFRESH_INTERVAL_MS]);
     });
 
     $effect(() => {

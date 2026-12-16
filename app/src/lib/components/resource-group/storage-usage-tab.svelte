@@ -16,7 +16,7 @@
         workload?: Workload;
         available: Volume[];
         restart: () => Promise<unknown>;
-        onChanged: () => Promise<void>;
+        onChanged: () => Promise<unknown>;
     };
 
     let { rows, title, rgId, workload, available, restart, onChanged }: Props = $props();

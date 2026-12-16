@@ -1,10 +1,12 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
     import { page } from "$app/state";
     import { auth } from "$lib/auth/store.svelte";
+    import { poll } from "$lib/polling/poller";
     import { provideResourceGroupState, ResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
 
-    const POLL_INTERVAL_MS = 2000;
+    const TRANSIENT_INTERVAL_MS = 2000;
+    const DETAIL_INTERVAL_MS = 5000;
+    const DETAIL_ROUTE = /\/(container\/\[workloadId\]|vm\/\[workloadId\]|stack\/\[stackId\])$/;
 
     let { children } = $props();
 
@@ -17,7 +19,7 @@
         void page.url.pathname;
         rg.actionError = null;
     });
-    let pollInterval: ReturnType<typeof setInterval> | null = null;
+    const pollInterval = $derived(rg.hasTransientStatus ? TRANSIENT_INTERVAL_MS : DETAIL_ROUTE.test(page.route.id ?? "") ? DETAIL_INTERVAL_MS : null);
 
     $effect(() => {
         if (auth.user && !loadStarted) {
@@ -28,16 +30,7 @@
     });
 
     $effect(() => {
-        if (rg.hasTransientStatus && !pollInterval) {
-            pollInterval = setInterval(rg.load, POLL_INTERVAL_MS);
-        } else if (!rg.hasTransientStatus && pollInterval) {
-            clearInterval(pollInterval);
-            pollInterval = null;
-        }
-    });
-
-    onDestroy(() => {
-        if (pollInterval) clearInterval(pollInterval);
+        if (pollInterval) return poll([rg.load, pollInterval]);
     });
 </script>
 

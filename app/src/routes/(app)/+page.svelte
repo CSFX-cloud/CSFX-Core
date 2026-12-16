@@ -21,6 +21,7 @@
         type Volume,
         type Workload,
     } from "$lib/api/resource-groups";
+    import { poll, type PollTask } from "$lib/polling/poller";
     import { clusterUptimePercent, toUsageSample } from "$lib/utils/cluster-metrics";
     import { alertTitle, countServices } from "$lib/utils/dashboard";
     import { Plus } from "@lucide/svelte";
@@ -70,8 +71,10 @@
         try {
             await task();
             delete failures[source];
+            return true;
         } catch (e) {
             failures[source] = e instanceof Error ? e.message : `Failed to load ${source}`;
+            return false;
         }
     }
 
@@ -101,7 +104,7 @@
 
     $effect(() => {
         if (!auth.user) return;
-        const tasks: [() => Promise<void>, number][] = [
+        const tasks: PollTask[] = [
             [refreshLive, LIVE_INTERVAL_MS],
             [refreshNodes, SERVICES_INTERVAL_MS],
             [refreshWorkloads, SERVICES_INTERVAL_MS],
@@ -109,22 +112,20 @@
             [refreshBuckets, SERVICES_INTERVAL_MS],
             [refreshEvents, SERVICES_INTERVAL_MS],
             [refreshUptime, UPTIME_INTERVAL_MS],
+            [refreshUsage, USAGE_INTERVAL_MS],
         ];
         untrack(() => {
             Promise.allSettled([refreshNodes(), refreshWorkloads(), refreshVolumes(), refreshBuckets(), refreshEvents()]).then(() => (loading = false));
             refreshLive();
             refreshUptime();
         });
-        const timers = tasks.map(([task, interval]) => setInterval(task, interval));
-        return () => timers.forEach(clearInterval);
+        return poll(...tasks);
     });
 
     $effect(() => {
         if (!auth.user) return;
         void usageRange;
         untrack(refreshUsage);
-        const timer = setInterval(refreshUsage, USAGE_INTERVAL_MS);
-        return () => clearInterval(timer);
     });
 </script>
 

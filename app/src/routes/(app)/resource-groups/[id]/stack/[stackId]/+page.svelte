@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, onMount } from "svelte";
+    import { onMount } from "svelte";
     import { RefreshCw, Square, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
@@ -23,7 +23,6 @@
 
     type Tab = "logs" | "events" | "services" | "storage" | "compose";
 
-    const POLL_INTERVAL_MS = 5000;
     const TABS: { id: Tab; label: string }[] = [
         { id: "logs", label: "Logs" },
         { id: "events", label: "Events" },
@@ -77,10 +76,6 @@
         breadcrumb.set(rg.group ? `${rg.group.name} / ${name}` : null);
         return () => breadcrumb.set(null);
     });
-
-    const pollInterval = setInterval(rg.load, POLL_INTERVAL_MS);
-
-    onDestroy(() => clearInterval(pollInterval));
 </script>
 
 <DeleteDialog bind:this={deleteDialog} />

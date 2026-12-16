@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
     import { Play, RefreshCw, Square, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
@@ -24,7 +23,6 @@
 
     type Tab = "console" | "events" | "insights" | "details" | "settings";
 
-    const POLL_INTERVAL_MS = 5000;
     const TABS: { id: Tab; label: string }[] = [
         { id: "console", label: "Console" },
         { id: "events", label: "Events" },
@@ -73,8 +71,9 @@
         );
     }
 
+    const agentId = $derived(workload?.assigned_agent_id);
+
     $effect(() => {
-        const agentId = workload?.assigned_agent_id;
         if (!agentId || !auth.user) return;
         getNode(agentId)
             .then((node) => (nodeIp = node.ip_address))
@@ -85,10 +84,6 @@
         breadcrumb.set(rg.group && name ? `${rg.group.name} / ${name}` : null);
         return () => breadcrumb.set(null);
     });
-
-    const pollInterval = setInterval(rg.load, POLL_INTERVAL_MS);
-
-    onDestroy(() => clearInterval(pollInterval));
 </script>
 
 <DeleteDialog bind:this={deleteDialog} />

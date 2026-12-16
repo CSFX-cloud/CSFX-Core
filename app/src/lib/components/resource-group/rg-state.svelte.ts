@@ -75,8 +75,10 @@ export class ResourceGroupState {
                 sites: this.sites,
                 registries: this.registries,
             } = inventory);
+            return true;
         } catch (e) {
             this.error = e instanceof Error ? e.message : "Failed to load";
+            return false;
         } finally {
             this.loading = false;
         }

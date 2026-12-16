@@ -75,7 +75,7 @@
         gateways: Gateway[];
         nodeNames: Map<string, string>;
         owners: Map<string, string>;
-        onChanged: () => Promise<void>;
+        onChanged: () => Promise<unknown>;
         onError: (message: string) => void;
     };
 

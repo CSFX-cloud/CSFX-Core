@@ -4,7 +4,7 @@
     import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
 
     type Mode = "existing" | "new";
-    type Props = { rgId: string; free: Volume[]; onPick: (volumeId: string) => void; onVolumeCreated: () => Promise<void> };
+    type Props = { rgId: string; free: Volume[]; onPick: (volumeId: string) => void; onVolumeCreated: () => Promise<unknown> };
 
     let { rgId, free, onPick, onVolumeCreated }: Props = $props();
 
