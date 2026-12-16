@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent, within } from "storybook/test";
 	import { mockApi } from "$lib/story-mocks/api-mock";
 	import { mockWorkloadSocket } from "$lib/story-mocks/workload-streams";
 	import { clickElements } from "$lib/story-mocks/play";
@@ -21,6 +22,12 @@
 			};
 		},
 	});
+
+	const openDeleteDialog = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(await canvas.findByRole("button", { name: "Delete" }));
+		await expect(await canvas.findByLabelText(/to confirm/)).toBeVisible();
+	};
 
 	const pageFor = (index: number) => signedInPage(`/resource-groups/${GROUP_ID}/container/${sampleWorkloads[index].id}`, { workloadId: sampleWorkloads[index].id });
 </script>
@@ -54,5 +61,9 @@
 </Story>
 
 <Story name="Failed" parameters={pageFor(3)}>
+	<AppLayout><ResourceGroupContext><ContainerPage /></ResourceGroupContext></AppLayout>
+</Story>
+
+<Story name="Delete dialog" parameters={pageFor(0)} play={openDeleteDialog}>
 	<AppLayout><ResourceGroupContext><ContainerPage /></ResourceGroupContext></AppLayout>
 </Story>
