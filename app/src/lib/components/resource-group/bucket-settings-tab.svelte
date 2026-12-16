@@ -95,15 +95,16 @@
     });
 </script>
 
+<div class="cx-sections">
 {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
 
-<section class="cx-panel st-panel" aria-labelledby="bs-keys">
-    <div><h3 id="bs-keys">Access keys</h3><p>Keys grant S3 access to this bucket.</p></div>
+<section class="cx-section" aria-labelledby="bs-keys">
+    <div class="cx-section__head"><div><h2 id="bs-keys">Access keys</h2><p>Keys grant S3 access to this bucket.</p></div></div>
     {#if keys.length === 0}
-        <p class="cx-hint">No access keys yet</p>
+        <p class="cx-hint cx-surface" style="text-align: center">No access keys yet.</p>
     {:else}
-        <div class="db-scroll">
-            <table class="cx-table">
+        <div class="cx-table-frame">
+            <table class="cx-table cx-data-table">
                 <thead><tr><th>Name</th><th>Key ID</th><th>Permissions</th><th>Expires</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                 <tbody>
                     {#each keys as key (key.id)}
@@ -138,47 +139,59 @@
     {/if}
 
     <form
-        class="st-row"
+        class="cx-form"
         onsubmit={(event) => {
             event.preventDefault();
             createKey();
         }}
     >
-        <input class="cx-input" placeholder="Key name" aria-label="Key name" autocomplete="off" bind:value={newKeyName} />
-        <input class="cx-input" type="date" aria-label="Expiry date (optional)" title="Expiry date (optional)" style="flex: 0 0 160px" bind:value={newKeyExpiry} />
-        <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" style="height: 44px" disabled={creating || !newKeyName} aria-busy={creating}>
-            {creating ? "Creating" : "Create key"}
-        </button>
+        <div class="cx-form__row">
+            <div><label for="bs-key-name">New key</label><p>The expiry date is optional.</p></div>
+            <div class="cx-form__fields">
+                <input class="cx-control" id="bs-key-name" placeholder="Key name" autocomplete="off" bind:value={newKeyName} />
+                <input class="cx-control" type="date" aria-label="Expiry date (optional)" bind:value={newKeyExpiry} />
+            </div>
+        </div>
+        <div class="cx-form__foot">
+            <p>The secret is shown once, right after the key is created.</p>
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={creating || !newKeyName} aria-busy={creating}>
+                {creating ? "Creating" : "Create key"}
+            </button>
+        </div>
     </form>
 </section>
 
-<section class="cx-panel st-panel" aria-labelledby="bs-config">
-    <div><h3 id="bs-config">Configuration</h3><p>Exposure and storage limits.</p></div>
+<section class="cx-section" aria-labelledby="bs-config">
+    <div class="cx-section__head"><div><h2 id="bs-config">Configuration</h2><p>Exposure and storage limits.</p></div></div>
     <form
-        class="rd-form"
+        class="cx-form"
         onsubmit={(event) => {
             event.preventDefault();
             saveSettings();
         }}
     >
-        <div class="cx-field">
-            <label class="cx-label" for="bs-exposure">Exposure</label>
-            <select class="cx-input" id="bs-exposure" bind:value={exposure}>
-                <option value="internal">Internal (resource group only)</option>
-                <option value="external">External (public endpoint)</option>
-            </select>
-        </div>
-        <div class="rd-row2">
-            <div class="cx-field">
-                <label class="cx-label" for="bs-quota">Size quota (GiB)</label>
-                <input class="cx-input" id="bs-quota" type="number" min="0" step="any" placeholder="Unlimited" bind:value={quotaGib} />
-            </div>
-            <div class="cx-field">
-                <label class="cx-label" for="bs-objects">Object quota</label>
-                <input class="cx-input" id="bs-objects" type="number" min="0" step="1" placeholder="Unlimited" bind:value={maxObjects} />
+        <div class="cx-form__row">
+            <div><label for="bs-exposure">Exposure</label><p>Who can reach the S3 endpoint.</p></div>
+            <div class="cx-form__fields">
+                <select class="cx-control" id="bs-exposure" bind:value={exposure}>
+                    <option value="internal">Internal (resource group only)</option>
+                    <option value="external">External (public endpoint)</option>
+                </select>
             </div>
         </div>
-        <div class="rd-form-foot">
+        <div class="cx-form__row">
+            <div><label for="bs-quota">Size quota (GiB)</label><p>Maximum total size of all objects.</p></div>
+            <div class="cx-form__fields">
+                <input class="cx-control" id="bs-quota" type="number" min="0" step="any" placeholder="Unlimited" bind:value={quotaGib} />
+            </div>
+        </div>
+        <div class="cx-form__row">
+            <div><label for="bs-objects">Object quota</label><p>Maximum number of objects.</p></div>
+            <div class="cx-form__fields">
+                <input class="cx-control" id="bs-objects" type="number" min="0" step="1" placeholder="Unlimited" bind:value={maxObjects} />
+            </div>
+        </div>
+        <div class="cx-form__foot">
             <p>{saved ? "Saved" : "Quotas cannot be reset to unlimited once set."}</p>
             <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={saving} aria-busy={saving}>
                 {saving ? "Saving" : "Save settings"}
@@ -186,3 +199,4 @@
         </div>
     </form>
 </section>
+</div>
