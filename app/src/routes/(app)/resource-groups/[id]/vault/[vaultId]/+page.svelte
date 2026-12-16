@@ -21,7 +21,11 @@
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import VaultAccessTab from "$lib/components/vault/vault-access-tab.svelte";
     import VaultSecretsTab from "$lib/components/vault/vault-secrets-tab.svelte";
-    import WorkloadTabs from "$lib/components/workload/workload-tabs.svelte";
+    import CopyableId from "$lib/components/design-system/copyable-id.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import SummaryStrip from "$lib/components/design-system/summary-strip.svelte";
 
     type Tab = "secrets" | "access";
 
@@ -42,6 +46,17 @@
     let loading = $state(true);
     let busy = $state(false);
     let error = $state<string | null>(null);
+
+    const summary = $derived(
+        vault
+            ? [
+                  { label: "Secrets", value: vault.secret_count, detail: "" },
+                  { label: "Reads, 24 h", value: vault.reads_24h, detail: `${vault.denied_24h} denied` },
+                  { label: "Access grants", value: vault.grant_count, detail: "" },
+                  { label: "Soft delete", value: vault.soft_delete_days, detail: "days" },
+              ]
+            : [],
+    );
 
     async function load() {
         try {
@@ -103,55 +118,34 @@
     {:else if !vault}
         <p class="cx-hint cx-hint--error">{error ?? "Vault not found"}</p>
     {:else}
-        <div class="db-head">
-            <div class="rs-name">
-                <ServiceIcon name="key-vault" size="xl" />
-                <div>
-                    <h1 class="db-title">{vault.name}</h1>
-                    <p class="db-sub">
-                        <span class="cx-badge {vault.sealed ? 'cx-badge--warning' : 'cx-badge--success'}">{vault.sealed ? "Sealed" : "Unsealed"}</span>
-                        <a class="cx-link" href={base}>{rg.group?.name ?? "Resource group"}</a>
-                    </p>
-                </div>
-            </div>
-            <div class="db-actions">
+        <PageHeader kind="Key vault" title={vault.name}>
+            {#snippet icon()}<ServiceIcon name="key-vault" plain />{/snippet}
+            {#snippet status()}
+                <StatusIndicator tone={vault?.sealed ? "warning" : "success"} label={vault?.sealed ? "Sealed" : "Unsealed"} />
+            {/snippet}
+            {#snippet meta()}
+                <CopyableId id={vaultId} />
+                <span>Group <b><a href={base}>{rg.group?.name ?? "Resource group"}</a></b></span>
+            {/snippet}
+            {#snippet actions()}
                 <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={busy} onclick={toggleSeal}>
-                    {#if vault.sealed}<LockOpen class="cx-i" aria-hidden="true" />Unseal vault{:else}<Lock class="cx-i" aria-hidden="true" />Seal vault{/if}
+                    {#if vault?.sealed}<LockOpen class="cx-i" aria-hidden="true" />Unseal vault{:else}<Lock class="cx-i" aria-hidden="true" />Seal vault{/if}
                 </button>
                 <button class="cx-icon-btn nd-danger" type="button" disabled={busy} aria-label="Delete vault" title="Delete vault" onclick={remove}>
                     <Trash2 class="cx-i" aria-hidden="true" />
                 </button>
-            </div>
-        </div>
+            {/snippet}
+            <PageTabs tabs={TABS} active={tab} label="Vault sections" onselect={(id) => (tab = id)} />
+        </PageHeader>
 
-        <section class="db-stats" aria-label="Vault summary">
-            <div class="cx-stat">
-                <p class="cx-stat__label">Secrets</p>
-                <p class="db-stat-value">{vault.secret_count}</p>
-            </div>
-            <div class="cx-stat">
-                <p class="cx-stat__label">Reads &middot; 24 h</p>
-                <p class="db-stat-value">{vault.reads_24h}</p>
-                <div class="cx-stat__foot">{vault.denied_24h} denied</div>
-            </div>
-            <div class="cx-stat">
-                <p class="cx-stat__label">Access grants</p>
-                <p class="db-stat-value">{vault.grant_count}</p>
-            </div>
-            <div class="cx-stat">
-                <p class="cx-stat__label">Soft delete</p>
-                <p class="db-stat-value">{vault.soft_delete_days} days</p>
-            </div>
-        </section>
+        {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
+
+        <SummaryStrip items={summary} label="Vault summary" />
 
         <div class="kv-sec">
             <ShieldCheck class="cx-i" aria-hidden="true" />
             <span><b>Secrets are encrypted at rest.</b> Resources get them as environment variables or files at start. Nothing is stored in code or images.</span>
         </div>
-
-        {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-
-        <WorkloadTabs tabs={TABS} active={tab} label="Vault sections" onselect={(id) => (tab = id)} />
 
         {#if tab === "secrets"}
             {#if vault.sealed}

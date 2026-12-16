@@ -32,19 +32,20 @@
 
 <TokenDialog bind:this={tokenDialog} {rgId} registryId={registry.id} onCreated={onChanged} />
 
-<section class="cx-panel" aria-labelledby="ra-title">
-    <div class="cx-panel__head">
+<div class="cx-sections">
+<section class="cx-section" aria-labelledby="ra-title">
+    <div class="cx-section__head">
         <div>
-            <h2 class="cx-panel__title" id="ra-title">Access tokens</h2>
-            <p class="cx-panel__sub">Tokens only reach images in {registry.prefix}</p>
+            <h2 id="ra-title">Access tokens</h2>
+            <p>Tokens only reach images in {registry.prefix}</p>
         </div>
         <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => tokenDialog?.open()}>
             <Plus class="cx-i" aria-hidden="true" />
             New token
         </button>
     </div>
-    <div class="db-scroll">
-        <table class="cx-table">
+    <div class="cx-table-frame">
+        <table class="cx-table cx-data-table">
             <thead><tr><th>Name</th><th>Username</th><th>Access</th><th>Last used</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
             <tbody>
                 {#each registry.tokens as token (token.id)}
@@ -71,3 +72,4 @@
 
 <CodeBlock filename="push an image" tag="shell" language="shell" code={usage} />
 <p class="cx-hint">The registry speaks plain http inside your network. Add {host} to the insecure registries of your docker client until TLS is set up.</p>
+</div>

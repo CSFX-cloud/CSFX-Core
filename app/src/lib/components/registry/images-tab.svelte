@@ -50,15 +50,15 @@
     onMount(load);
 </script>
 
-<section class="cx-panel" aria-labelledby="ri-title">
-    <div class="cx-panel__head">
+<section class="cx-section" aria-labelledby="ri-title">
+    <div class="cx-section__head">
         <div>
-            <h2 class="cx-panel__title" id="ri-title">Images</h2>
-            <p class="cx-panel__sub">Copy a reference to use it as the image of a container in this resource group.</p>
+            <h2 id="ri-title">Images</h2>
+            <p>Copy a reference to use it as the image of a container in this resource group.</p>
         </div>
     </div>
-    <div class="db-scroll">
-        <table class="cx-table">
+    <div class="cx-table-frame">
+        <table class="cx-table cx-data-table">
             <thead><tr><th>Repository</th><th>Tag</th><th>Size</th><th>Digest</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
             <tbody>
                 {#each rows as row (row.reference)}

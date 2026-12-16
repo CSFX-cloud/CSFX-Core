@@ -40,21 +40,21 @@
 
 <GrantDialog bind:this={grantDialog} {rgId} {vaultId} {secretNames} onGranted={onChanged} />
 
-<div class="rs-stack">
+<div class="cx-sections">
     <div class="rs-cols">
-        <section class="cx-panel" aria-labelledby="kv-access">
-            <div class="cx-panel__head">
+        <section class="cx-section" aria-labelledby="kv-access">
+            <div class="cx-section__head">
                 <div>
-                    <h2 class="cx-panel__title" id="kv-access">Who can use what</h2>
-                    <p class="cx-panel__sub">Resources sign in with their own identity, no passwords needed</p>
+                    <h2 id="kv-access">Who can use what</h2>
+                    <p>Resources sign in with their own identity, no passwords needed</p>
                 </div>
                 <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => grantDialog?.open()}>
                     <Plus class="cx-i" aria-hidden="true" />
                     Grant access
                 </button>
             </div>
-            <div class="db-scroll">
-                <table class="cx-table">
+            <div class="cx-table-frame">
+                <table class="cx-table cx-data-table">
                     <thead><tr><th>Who</th><th>Can</th><th>On</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                     <tbody>
                         {#each grants as grant (grant.id)}
@@ -77,11 +77,11 @@
                 </table>
             </div>
         </section>
-        <section class="cx-panel" aria-labelledby="kv-protection" style="display: grid; gap: 14px">
-            <div class="cx-panel__head" style="margin-bottom: 0">
-                <h2 class="cx-panel__title" id="kv-protection">Protection</h2>
+        <section class="cx-section" aria-labelledby="kv-protection">
+            <div class="cx-section__head">
+                <h2 id="kv-protection">Protection</h2>
             </div>
-            <dl class="rd-kv">
+            <dl class="rd-kv cx-surface">
                 <div><dt>Soft delete</dt><dd>{softDeleteDays} days</dd></div>
                 <div><dt>Reveal needs</dt><dd>2FA + reason</dd></div>
                 <div><dt>Recovery keys</dt><dd>{RECOVERY_QUORUM}</dd></div>
@@ -89,15 +89,15 @@
         </section>
     </div>
 
-    <section class="cx-panel" aria-labelledby="kv-audit">
-        <div class="cx-panel__head">
+    <section class="cx-section" aria-labelledby="kv-audit">
+        <div class="cx-section__head">
             <div>
-                <h2 class="cx-panel__title" id="kv-audit">Audit log</h2>
-                <p class="cx-panel__sub">Every read, reveal and change. Can't be edited or deleted.</p>
+                <h2 id="kv-audit">Audit log</h2>
+                <p>Every read, reveal and change. Can't be edited or deleted.</p>
             </div>
         </div>
-        <div class="db-scroll">
-            <table class="cx-table">
+        <div class="cx-table-frame">
+            <table class="cx-table cx-data-table">
                 <thead><tr><th>Time</th><th>Who</th><th>Action</th><th>From</th><th>Result</th></tr></thead>
                 <tbody>
                     {#each audit as entry (entry.id)}

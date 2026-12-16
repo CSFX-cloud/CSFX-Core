@@ -13,14 +13,16 @@
         type Bucket,
         type ObjectEntry,
     } from "$lib/api/resource-groups";
-    import EmptyState from "$lib/components/dashboard/empty-state.svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
+    import SummaryStrip from "$lib/components/design-system/summary-strip.svelte";
+    import ServiceIcon from "$lib/components/shell/service-icon.svelte";
+    import WorkloadHero, { type MetaItem } from "$lib/components/workload/workload-hero.svelte";
     import BucketIntegrationTab from "$lib/components/resource-group/bucket-integration-tab.svelte";
     import BucketSettingsTab from "$lib/components/resource-group/bucket-settings-tab.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import { formatBytes } from "$lib/utils/format";
     import { folderName, objectName, prefixCrumbs } from "$lib/utils/bucket-objects";
-    import { badgeClass, statusLabel } from "$lib/utils/tone";
-    import WorkloadTabs from "$lib/components/workload/workload-tabs.svelte";
 
     type Tab = "objects" | "integration" | "settings";
 
@@ -48,6 +50,17 @@
 
     const crumbs = $derived(prefixCrumbs(currentPrefix));
     const empty = $derived(folders.length === 0 && objects.length === 0);
+    const meta = $derived<MetaItem[]>([
+        { label: "Alias", text: bucket?.global_alias ?? "" },
+        ...(bucket?.resource_group_id
+            ? [{ label: "Group", text: bucket.resource_group_id.slice(0, 8), href: `/resource-groups/${bucket.resource_group_id}` }]
+            : []),
+    ]);
+    const summary = $derived([
+        { label: "Exposure", value: bucket?.exposure ?? "", detail: "" },
+        { label: "Size quota", value: bucket?.quota_max_size ? formatBytes(bucket.quota_max_size) : "Unlimited", detail: "" },
+        { label: "Object quota", value: bucket?.quota_max_objects ?? "Unlimited", detail: "" },
+    ]);
 
     async function loadObjects() {
         const result = await listBucketObjects(bucketId, currentPrefix);
@@ -121,56 +134,30 @@
     {:else if !bucket}
         <p class="cx-hint cx-hint--error">{error ?? "Bucket not found"}</p>
     {:else}
-        <div class="db-head">
-            <div>
-                <h1 class="db-title">{bucket.name}</h1>
-                <p class="db-sub cx-mono" style="font-size: 13px">{bucket.global_alias}</p>
-            </div>
-            <div class="db-actions">
+        <WorkloadHero kind="Bucket" title={bucket.name} id={bucket.id} status={bucket.status} {meta}>
+            {#snippet lead()}
+                <ServiceIcon name="object-storage" plain />
+            {/snippet}
+            {#snippet actions()}
                 <input bind:this={fileInput} type="file" class="db-sr-only" aria-label="Choose a file to upload" onchange={handleUpload} />
                 <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={uploading} aria-busy={uploading} onclick={() => fileInput?.click()}>
                     <Upload class="cx-i" aria-hidden="true" />
                     {uploading ? "Uploading" : "Upload file"}
                 </button>
-            </div>
-        </div>
-
-        <section class="db-stats" aria-label="Bucket details">
-            <div class="cx-stat">
-                <p class="cx-stat__label">Status</p>
-                <p class="db-stat-value"><span class={badgeClass(bucket.status)}>{statusLabel(bucket.status)}</span></p>
-            </div>
-            <div class="cx-stat">
-                <p class="cx-stat__label">Exposure</p>
-                <p class="db-stat-value">{bucket.exposure}</p>
-            </div>
-            <div class="cx-stat">
-                <p class="cx-stat__label">Quota</p>
-                <p class="db-stat-value">{bucket.quota_max_size ? formatBytes(bucket.quota_max_size) : "Unlimited"}</p>
-            </div>
-            <div class="cx-stat">
-                <p class="cx-stat__label">Resource group</p>
-                <p class="db-stat-value" style="font-size: 16px">
-                    {#if bucket.resource_group_id}
-                        <a class="cx-link" href="/resource-groups/{bucket.resource_group_id}">{bucket.resource_group_id.slice(0, 8)}</a>
-                    {:else}
-                        &mdash;
-                    {/if}
-                </p>
-            </div>
-        </section>
+            {/snippet}
+            <PageTabs tabs={TABS} active={tab} label="Bucket sections" onselect={(id) => (tab = id)} />
+        </WorkloadHero>
 
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-
-        <WorkloadTabs tabs={TABS} active={tab} label="Bucket sections" onselect={(id) => (tab = id)} />
 
         {#if tab === "integration"}
             <BucketIntegrationTab {bucket} />
         {:else if tab === "settings"}
             <BucketSettingsTab {bucket} onUpdated={(updated) => (bucket = updated)} />
         {:else}
-        <section class="cx-panel" aria-label="Objects">
-            <nav class="bk-crumbs" aria-label="Folder path">
+        <SummaryStrip items={summary} label="Bucket summary" />
+        <section class="cx-section" aria-label="Objects">
+            <nav class="bk-crumbs" style="margin-bottom: 0" aria-label="Folder path">
                 <button class="bk-crumb" type="button" onclick={() => openFolder("")}>{bucket.name}</button>
                 {#each crumbs as crumb (crumb.prefix)}
                     <span class="bk-crumbs__separator">/</span>
@@ -179,10 +166,10 @@
             </nav>
 
             {#if empty}
-                <EmptyState icon={FolderOpen} label="This folder is empty" />
+                <EmptyState icon={FolderOpen} title="This folder is empty" description="Upload a file to add the first object here." />
             {:else}
-                <div class="db-scroll">
-                    <table class="cx-table">
+                <div class="cx-table-frame">
+                    <table class="cx-table cx-data-table">
                         <thead><tr><th>Name</th><th>Size</th><th>Last modified</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                         <tbody>
                             {#each folders as folder (folder)}
