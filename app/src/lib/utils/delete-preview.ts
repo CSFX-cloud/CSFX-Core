@@ -174,3 +174,16 @@ export function groupDeleteTarget(group: ResourceGroup, ondeleted: () => Promise
         },
     };
 }
+
+export function resourceDeleteTarget(groupId: string, name: string, preview: DeletePreview, remove: () => Promise<unknown>): DeleteTarget {
+    return {
+        title: `Delete ${name}`,
+        name,
+        requireStop: false,
+        load: async () => preview,
+        run: async (loaded, stopRunning) => {
+            if (stopRunning) await stopAndWait(groupId, loaded.running);
+            await remove();
+        },
+    };
+}

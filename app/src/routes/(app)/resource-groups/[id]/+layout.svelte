@@ -12,6 +12,11 @@
     provideResourceGroupState(rg);
 
     let loadStarted = false;
+
+    $effect(() => {
+        void page.url.pathname;
+        rg.actionError = null;
+    });
     let pollInterval: ReturnType<typeof setInterval> | null = null;
 
     $effect(() => {

@@ -9,6 +9,8 @@
     import StorageUsageTab from "$lib/components/resource-group/storage-usage-tab.svelte";
     import WorkloadTimeline from "$lib/components/workload/workload-timeline.svelte";
     import StackLogsTab from "$lib/components/resource-group/stack-logs-tab.svelte";
+    import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
+    import { resourceDeleteTarget, stackDeletePreview } from "$lib/utils/delete-preview";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
@@ -36,8 +38,7 @@
 
     let stack = $state<Stack | null>(null);
     let tab = $state<Tab>("logs");
-    let actionError = $state<string | null>(null);
-    let actionBusy = $state(false);
+    let deleteDialog = $state<DeleteDialog | null>(null);
 
     const children = $derived(rg.workloads.filter((workload) => workload.stack_id === stackId));
     const storage = $derived(storageRows(children, rg.volumes));
@@ -52,24 +53,14 @@
         { label: "Group", text: rg.group?.name ?? "Resource group", href: base },
     ]);
 
-    async function runAction(action: (id: string) => Promise<unknown>, failure: string) {
-        actionBusy = true;
-        actionError = null;
-        try {
-            await action(stackId);
-            await rg.load();
-            return true;
-        } catch (e) {
-            actionError = e instanceof Error ? e.message : failure;
-            return false;
-        } finally {
-            actionBusy = false;
-        }
-    }
-
-    async function remove() {
-        if (!confirm(`Delete stack ${name}?`)) return;
-        if (await runAction(deleteStack, "Failed to delete stack")) goto(base);
+    function remove() {
+        deleteDialog?.open(
+            resourceDeleteTarget(rg.rgId, name, stackDeletePreview(children, rg), async () => {
+                await deleteStack(stackId);
+                await goto(base);
+                await rg.load();
+            }),
+        );
     }
 
     async function done() {
@@ -92,6 +83,8 @@
     onDestroy(() => clearInterval(pollInterval));
 </script>
 
+<DeleteDialog bind:this={deleteDialog} />
+
 <div class="db-content">
     {#if rg.loading}
         <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
@@ -108,20 +101,20 @@
                 <ServiceIcon name="docker-compose" plain />
             {/snippet}
             {#snippet actions()}
-                <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Stop" title="Stop" onclick={() => runAction(stopStack, "Failed to stop stack")}>
+                <button class="cx-icon-btn" type="button" disabled={rg.actionBusy} aria-label="Stop" title="Stop" onclick={() => rg.run(stopStack, stackId, "Failed to stop stack")}>
                     <Square class="cx-i" aria-hidden="true" />
                 </button>
-                <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Restart stack" title="Restart stack" onclick={() => runAction(restartStack, "Failed to restart stack")}>
+                <button class="cx-icon-btn" type="button" disabled={rg.actionBusy} aria-label="Restart stack" title="Restart stack" onclick={() => rg.run(restartStack, stackId, "Failed to restart stack")}>
                     <RefreshCw class="cx-i" aria-hidden="true" />
                 </button>
-                <button class="cx-icon-btn nd-danger" type="button" disabled={actionBusy} aria-label="Delete stack" title="Delete stack" onclick={remove}>
+                <button class="cx-icon-btn nd-danger" type="button" disabled={rg.actionBusy || !stack} aria-label="Delete stack" title="Delete stack" onclick={remove}>
                     <Trash2 class="cx-i" aria-hidden="true" />
                 </button>
             {/snippet}
             <PageTabs tabs={TABS} active={tab} label="Stack sections" onselect={(id) => (tab = id)} />
         </WorkloadHero>
 
-        {#if actionError}<p class="cx-hint cx-hint--error">{actionError}</p>{/if}
+        {#if rg.actionError}<p class="cx-hint cx-hint--error">{rg.actionError}</p>{/if}
 
         {#if tab === "logs"}
             {#key children.length}
