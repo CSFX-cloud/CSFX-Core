@@ -61,19 +61,19 @@
 <SecretDialog bind:this={secretDialog} {rgId} {vaultId} onSaved={onChanged} />
 <RevealDialog bind:this={revealDialog} {rgId} {vaultId} onRevealed={show} />
 
-<section class="cx-panel" aria-labelledby="kv-secrets">
-    <div class="cx-panel__head">
+<section class="cx-section" aria-labelledby="kv-secrets">
+    <div class="cx-section__head">
         <div>
-            <h2 class="cx-panel__title" id="kv-secrets">Secrets</h2>
-            <p class="cx-panel__sub">Values stay hidden until you reveal them. Every reveal is logged.</p>
+            <h2 id="kv-secrets">Secrets</h2>
+            <p>Values stay hidden until you reveal them. Every reveal is logged.</p>
         </div>
         <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => secretDialog?.open(null)}>
             <Plus class="cx-i" aria-hidden="true" />
             New secret
         </button>
     </div>
-    <div class="db-scroll">
-        <table class="cx-table">
+    <div class="cx-table-frame">
+        <table class="cx-table cx-data-table">
             <thead><tr><th>Name</th><th>Value</th><th>Version</th><th>Used by</th><th>Updated</th><th>Expires</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
             <tbody>
                 {#each secrets as secret (secret.name)}
