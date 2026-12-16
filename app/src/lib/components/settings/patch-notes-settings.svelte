@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { FileText } from "@lucide/svelte";
+    import { FileText, Package } from "@lucide/svelte";
+    import SbomDrawer from "$lib/components/settings/sbom-drawer.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import ReleaseTable from "$lib/components/settings/release-table.svelte";
     import SettingsSection from "$lib/components/settings/settings-section.svelte";
@@ -16,6 +17,7 @@
     let selected = $state<ReleaseEntry | null>(null);
     let notes = $state<ReleaseNotes | null>(null);
     let notesLoading = $state(false);
+    let sbomVersion = $state<string | null>(null);
 
     async function loadReleases() {
         releasesLoading = true;
@@ -46,7 +48,7 @@
 </script>
 
 <SettingsPage title="Patch notes" description="What changed in each release." {error}>
-    <SettingsSection id="pn-releases" title="Releases" description="Open a release to read its patch notes." flush>
+    <SettingsSection id="pn-releases" title="Releases" description="Open a release to read its patch notes or inspect its software bill of materials." flush>
         {#snippet actions()}
             <label class="cx-check" for="include-pre">
                 <Switch
@@ -71,6 +73,7 @@
                 {/snippet}
                 {#snippet primary(release)}
                     <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => openNotes(release)}><FileText class="cx-i" aria-hidden="true" />Patch notes</button>
+                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (sbomVersion = release.version)}><Package class="cx-i" aria-hidden="true" />SBOM</button>
                 {/snippet}
             </ReleaseTable>
         {/if}
@@ -79,4 +82,8 @@
 
 {#if selected}
     <ReleaseNotesDrawer open version={selected.version} prerelease={selected.prerelease} htmlUrl={selected.html_url} {notes} loading={notesLoading} onclose={() => (selected = null)} />
+{/if}
+
+{#if sbomVersion}
+    <SbomDrawer version={sbomVersion} onclose={() => (sbomVersion = null)} />
 {/if}

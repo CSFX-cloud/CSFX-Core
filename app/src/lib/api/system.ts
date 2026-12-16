@@ -1,4 +1,4 @@
-import { api, ApiError } from './http';
+import { api, ApiError, request } from './http';
 
 export type RolloutStatus = "running" | "halted" | "complete";
 
@@ -78,6 +78,46 @@ export const getReleases = (includePre = false) =>
 export async function getReleaseNotes(version: string): Promise<ReleaseNotes | null> {
     try {
         return await api<ReleaseNotes>('GET', `/system/releases/${encodeURIComponent(version)}/notes`);
+    } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return null;
+        throw e;
+    }
+}
+
+export interface SbomPackage {
+    id: string;
+    name: string;
+    version: string | null;
+    license: string | null;
+}
+
+export interface ReleaseSbom {
+    file: Blob;
+    packages: SbomPackage[];
+}
+
+interface SpdxPackage {
+    SPDXID: string;
+    name: string;
+    versionInfo?: string;
+    licenseConcluded?: string;
+    licenseDeclared?: string;
+}
+
+const UNKNOWN_LICENSES = new Set(['NOASSERTION', 'NONE']);
+
+function spdxLicense(entry: SpdxPackage): string | null {
+    return [entry.licenseConcluded, entry.licenseDeclared].find((license) => license && !UNKNOWN_LICENSES.has(license)) ?? null;
+}
+
+export async function getReleaseSbom(version: string): Promise<ReleaseSbom | null> {
+    try {
+        const file = await (await request('GET', `/system/releases/${encodeURIComponent(version)}/sbom`)).blob();
+        const document: { packages?: SpdxPackage[] } = JSON.parse(await file.text());
+        const packages = (document.packages ?? [])
+            .map((entry) => ({ id: entry.SPDXID, name: entry.name, version: entry.versionInfo ?? null, license: spdxLicense(entry) }))
+            .sort((left, right) => left.name.localeCompare(right.name));
+        return { file, packages };
     } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null;
         throw e;

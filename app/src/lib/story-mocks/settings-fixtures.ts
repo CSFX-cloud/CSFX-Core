@@ -161,6 +161,13 @@ export const settingsRoutes: Record<string, unknown> = {
     "/system/releases": { current_version: "0.42.0", update_available: true, latest_update: "0.43.0", releases: sampleReleases },
     "/system/update/status": { current_version: "0.42.0", desired_version: null, build_status: null, last_result: "success", paused: false, rollout: null },
     ...Object.fromEntries(sampleReleases.map((entry) => [`/system/releases/${entry.version}/notes`, notes(entry.version)])),
+    "/system/releases/0.43.0/sbom": {
+        packages: [
+            { SPDXID: "SPDXRef-Package-tokio", name: "tokio", versionInfo: "1.48.0", licenseConcluded: "NOASSERTION", licenseDeclared: "MIT" },
+            { SPDXID: "SPDXRef-Package-axum", name: "axum", versionInfo: "0.8.6", licenseConcluded: "MIT" },
+            { SPDXID: "SPDXRef-Package-svelte", name: "svelte", versionInfo: "5.43.0" },
+        ],
+    },
     "/roles": sampleRoles,
     "/permissions": samplePermissions,
     "/organization/users": settingsUsers,

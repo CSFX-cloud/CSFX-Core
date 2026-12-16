@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, Query},
-    http::StatusCode,
-    response::Json,
+    http::{header, StatusCode},
+    response::{IntoResponse, Json},
     routing::get,
     Router,
 };
@@ -16,6 +16,7 @@ use crate::AppState;
 
 const RELEASES_API: &str = "https://api.github.com/repos/CSFX-cloud/CSFX-Core/releases";
 const DEFAULT_RELEASE_BASE_URL: &str = "https://github.com/CSFX-cloud/CSFX-Infra/releases";
+const SBOM_RELEASE_BASE_URL: &str = "https://github.com/CSFX-cloud/CSFX-Core/releases";
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -61,6 +62,27 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/system/releases", get(list_releases))
         .route("/system/releases/{version}/notes", get(release_notes))
+        .route("/system/releases/{version}/sbom", get(release_sbom))
+}
+
+async fn release_sbom(
+    _auth: CanManageSystem,
+    Path(version): Path<String>,
+) -> Result<impl IntoResponse, StatusCode> {
+    if !is_valid_version(&version) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let base = release_download_base(SBOM_RELEASE_BASE_URL, &version);
+    let sbom = fetch_sbom(&format!("{base}/csfx-sbom.spdx.json")).await?;
+    Ok(([(header::CONTENT_TYPE, "application/spdx+json")], sbom))
+}
+
+async fn fetch_sbom(url: &str) -> Result<Vec<u8>, StatusCode> {
+    let body = fetch_asset(url).await?.bytes().await.map_err(|e| {
+        tracing::error!(error = %e, url, "failed to read sbom");
+        StatusCode::BAD_GATEWAY
+    })?;
+    Ok(body.into())
 }
 
 async fn release_notes(
@@ -88,13 +110,24 @@ fn release_download_base(base_url: &str, version: &str) -> String {
 }
 
 async fn fetch_release_notes(url: &str) -> Result<ReleaseNotes, StatusCode> {
+    fetch_asset(url)
+        .await?
+        .json::<ReleaseNotes>()
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, url, "failed to deserialize release notes");
+            StatusCode::BAD_GATEWAY
+        })
+}
+
+async fn fetch_asset(url: &str) -> Result<reqwest::Response, StatusCode> {
     let resp = client()
         .get(url)
         .header("User-Agent", "csfx-api-gateway")
         .send()
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, url, "release notes fetch failed");
+            tracing::error!(error = %e, url, "release asset fetch failed");
             StatusCode::BAD_GATEWAY
         })?;
 
@@ -102,14 +135,10 @@ async fn fetch_release_notes(url: &str) -> Result<ReleaseNotes, StatusCode> {
         return Err(StatusCode::NOT_FOUND);
     }
     if !resp.status().is_success() {
-        tracing::error!(status = %resp.status(), url, "release notes upstream error");
+        tracing::error!(status = %resp.status(), url, "release asset upstream error");
         return Err(StatusCode::BAD_GATEWAY);
     }
-
-    resp.json::<ReleaseNotes>().await.map_err(|e| {
-        tracing::error!(error = %e, url, "failed to deserialize release notes");
-        StatusCode::BAD_GATEWAY
-    })
+    Ok(resp)
 }
 
 async fn list_releases(
@@ -258,14 +287,29 @@ mod tests {
     }
 
     async fn serve_notes() -> String {
-        let app = Router::new().route(
-            "/download/v1.0.0/release-notes.json",
-            get(|| async { "{}" }),
-        );
+        let app = Router::new()
+            .route(
+                "/download/v1.0.0/release-notes.json",
+                get(|| async { "{}" }),
+            )
+            .route(
+                "/download/v1.0.0/csfx-sbom.spdx.json",
+                get(|| async { "sbom" }),
+            );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn sbom_is_passed_through_and_missing_sbom_is_not_found() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let base = serve_notes().await;
+        let found = fetch_sbom(&format!("{base}/download/v1.0.0/csfx-sbom.spdx.json")).await;
+        assert_eq!(found.unwrap(), b"sbom");
+        let missing = fetch_sbom(&format!("{base}/download/v9.9.9/csfx-sbom.spdx.json")).await;
+        assert_eq!(missing.unwrap_err(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
