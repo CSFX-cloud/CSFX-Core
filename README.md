@@ -7,10 +7,10 @@
 
 ### Unified Infrastructure Management Platform
 
-[![Release Pipeline](https://img.shields.io/github/actions/workflow/status/csfx-cloud/CSFX-Core/docker-build.yml?branch=main&label=Release-Pipeline&style=for-the-badge&logo=github)](https://github.com/csfx-cloud/CSFX-Core/actions)
-[![Lint](https://img.shields.io/github/actions/workflow/status/csfx-cloud/CSFX-Core/lint.yml?branch=main&label=Lint&style=for-the-badge&logo=github&color=blueviolet)](https://github.com/csfx-cloud/CSFX-Core/actions)
-[![Version](https://img.shields.io/github/v/release/csfx-cloud/CSFX-Core?style=for-the-badge&color=blue)](https://github.com/csfx-cloud/CSFX-Core/releases)
-[![License](https://img.shields.io/badge/License-CSFX--Internal-purple?style=for-the-badge)](LICENSE)
+[![Test](https://img.shields.io/github/actions/workflow/status/CSFX-cloud/CSFX-Core/test.yml?branch=main&label=Test&style=for-the-badge&logo=github)](https://github.com/CSFX-cloud/CSFX-Core/actions/workflows/test.yml)
+[![Frontend](https://img.shields.io/github/actions/workflow/status/CSFX-cloud/CSFX-Core/frontend.yml?branch=main&label=Frontend&style=for-the-badge&logo=github&color=blueviolet)](https://github.com/CSFX-cloud/CSFX-Core/actions/workflows/frontend.yml)
+[![Version](https://img.shields.io/github/v/release/CSFX-cloud/CSFX-Core?include_prereleases&style=for-the-badge&color=blue)](https://github.com/CSFX-cloud/CSFX-Core/releases)
+[![License](https://img.shields.io/github/license/CSFX-cloud/CSFX-Core?style=for-the-badge&color=purple)](LICENSE)
 
 </div>
 
@@ -37,7 +37,7 @@ CSFX-Core is a distributed infrastructure management platform built with Rust an
 CSFX runs on **NixOS**. The full stack is distributed as a bootable ISO image.
 
 **Installation:**
-1. Download the latest ISO from [CSFX-Infra Releases](https://github.com/csfx-cloud/CSFX-Infra/releases)
+1. Download the latest ISO from [CSFX-Infra Releases](https://github.com/CSFX-cloud/CSFX-Infra/releases)
 2. Boot the target machine from the ISO, confirm the target disk by selecting Yes in the erase dialog, and wait for the reboot
 3. Read the setup URL, setup code, and CA fingerprint from the node console
 4. Open `https://<device-ip>:8000/setup`, compare the fingerprint with the browser certificate warning, and enter the setup code
@@ -57,7 +57,7 @@ The node console offers a PIN-protected menu to show service status, reset an ad
 
 ## License
 
-Licensed under the **CSFX Internal Use License – Modified Shield License**.  
+Licensed under the **GNU Affero General Public License v3.0**.  
 See [LICENSE](LICENSE) for full terms.
 
 <div align="center">
