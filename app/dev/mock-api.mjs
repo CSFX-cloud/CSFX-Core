@@ -376,6 +376,10 @@ const routes = {
     "GET /api/admin/export-targets": (_body, response) => send(response, 200, EXPORT_TARGETS),
     "GET /api/exports": (_body, response) => send(response, 200, EXPORTS),
     "POST /api/exports": (body, response) => send(response, 202, { id: startExport(body).id }),
+    "GET /api/system/resource-counts": (_body, response) => {
+        const vms = WORKLOADS.filter((workload) => workload.runtime_class === "vm").length;
+        send(response, 200, { resource_groups: 0, vms, containers: WORKLOADS.length - vms, volumes: VOLUMES.length, buckets: BUCKETS.length });
+    },
     "GET /api/workloads": (_body, response) => send(response, 200, WORKLOADS),
     "GET /api/volumes": (_body, response) => send(response, 200, VOLUMES),
     "GET /api/buckets": (_body, response) => send(response, 200, BUCKETS),

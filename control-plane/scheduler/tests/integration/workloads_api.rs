@@ -314,3 +314,35 @@ async fn stored_environment_is_encrypted_and_legacy_rows_are_sealed() {
         .unwrap();
     assert!(!migrated.env_vars.unwrap().to_string().contains("hunter2"));
 }
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn listing_filters_by_agent_and_literal_search_text() {
+    let app = router().await;
+    let db = migrated_database().await;
+    let agent = crate::common::insert_agent(&db).await;
+    let name = unique_name("filter");
+    let mut assigned = bulk_workload(&format!("{name}_100%"));
+    assigned.assigned_agent_id = Set(Some(agent));
+    let unassigned = bulk_workload(&format!("{name}x100"));
+    let assigned_id = assigned.id.clone().unwrap().to_string();
+    workloads::Entity::insert_many([assigned, unassigned])
+        .exec(&db)
+        .await
+        .unwrap();
+
+    let by_agent = format!("/workloads?agent_id={agent}");
+    let by_text = format!("/workloads?search={}_100%25", name.to_uppercase());
+    for uri in [by_agent, by_text] {
+        let (status, body, _) = call_page(&app, &uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri} {body}");
+        let rows = body.as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{uri}");
+        assert_eq!(rows[0]["id"], assigned_id, "{uri}");
+    }
+    workloads::Entity::delete_many()
+        .filter(workloads::Column::Name.starts_with(name))
+        .exec(&db)
+        .await
+        .unwrap();
+}

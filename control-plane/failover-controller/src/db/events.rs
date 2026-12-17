@@ -1,6 +1,7 @@
 use anyhow::Result;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use entity::entities::failover_events;
+use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter,
     QueryOrder, QuerySelect, Set,
@@ -92,6 +93,21 @@ pub async fn resolve(db: &DatabaseConnection, event_id: Uuid) -> Result<()> {
     active.status = Set("resolved".to_string());
     active.resolved_at = Set(Some(Utc::now().naive_utc()));
     active.update(db).await?;
+
+    Ok(())
+}
+
+pub async fn resolve_many(db: &DatabaseConnection, event_ids: Vec<Uuid>) -> Result<()> {
+    failover_events::Entity::update_many()
+        .col_expr(failover_events::Column::Status, Expr::value("resolved"))
+        .col_expr(
+            failover_events::Column::ResolvedAt,
+            Expr::value(Utc::now().naive_utc()),
+        )
+        .filter(failover_events::Column::Id.is_in(event_ids))
+        .filter(failover_events::Column::Status.eq("open"))
+        .exec(db)
+        .await?;
 
     Ok(())
 }

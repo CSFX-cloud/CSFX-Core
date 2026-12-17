@@ -21,9 +21,9 @@
     import { ROLLOUT_STEPS, rolloutStep } from "$lib/utils/rollout";
     import { buildResourceItems, filterResources, itemStatus, searchResources, workloadHref, type ResourceItem, type ResourceTab } from "$lib/utils/resource-items";
     import {
+        resourceDeleteTarget,
         singleDeletePreview,
         stackDeletePreview,
-        stopAndWait,
         volumeDeletePreview,
         workloadDeletePreview,
         displayName,
@@ -75,7 +75,7 @@
         gateways: Gateway[];
         nodeNames: Map<string, string>;
         owners: Map<string, string>;
-        onChanged: () => Promise<void>;
+        onChanged: () => Promise<unknown>;
         onError: (message: string) => void;
     };
 
@@ -141,22 +141,17 @@
         return { workloads, volumes, buckets, vaults, sites, registries, gateways };
     }
 
-    function requestDelete(title: string, name: string, preview: DeletePreview, remove: () => Promise<unknown>) {
-        deleteDialog?.open({
-            title,
-            name,
-            requireStop: false,
-            load: async () => preview,
-            run: async (loaded, stopRunning) => {
-                if (stopRunning) await stopAndWait(groupId, loaded.running);
+    function requestDelete(name: string, preview: DeletePreview, remove: () => Promise<unknown>) {
+        deleteDialog?.open(
+            resourceDeleteTarget(groupId, name, preview, async () => {
                 await remove();
                 await onChanged();
-            },
-        });
+            }),
+        );
     }
 
-    function requestSimpleDelete(title: string, entry: DeleteEntry, remove: () => Promise<unknown>) {
-        requestDelete(title, entry.name, singleDeletePreview(entry), remove);
+    function requestSimpleDelete(entry: DeleteEntry, remove: () => Promise<unknown>) {
+        requestDelete(entry.name, singleDeletePreview(entry), remove);
     }
 
     function toggleStack(stackId: string) {
@@ -215,7 +210,7 @@
         nodeName={nodeName(w.assigned_agent_id)}
         onRestart={() => run(() => restartWorkload(w.id), "Failed to restart container")}
         onStop={() => run(() => stopWorkload(w.id), "Failed to stop container")}
-        onDelete={() => requestDelete(`Delete ${displayName(w)}`, displayName(w), workloadDeletePreview(w, inventory()), () => deleteWorkload(w.id))}
+        onDelete={() => requestDelete(displayName(w), workloadDeletePreview(w, inventory()), () => deleteWorkload(w.id))}
     />
     {@const rollout = rolloutOf(w)}
     {#if rollout?.open && !w.rollout_error}
@@ -287,7 +282,7 @@
                                 onToggle={() => toggleStack(stack.stack_id)}
                                 onRestart={() => run(() => restartStack(stack.stack_id), "Failed to restart stack")}
                                 onStop={() => run(() => stopStack(stack.stack_id), "Failed to stop stack")}
-                                onDelete={() => requestDelete(`Delete ${stack.stack_name}`, stack.stack_name, stackDeletePreview(stack.children, inventory()), () => deleteStack(stack.stack_id))}
+                                onDelete={() => requestDelete(stack.stack_name, stackDeletePreview(stack.children, inventory()), () => deleteStack(stack.stack_id))}
                             />
                             {#if expanded}
                                 {#each stack.children as child (child.id)}
@@ -295,7 +290,7 @@
                                 {/each}
                             {/if}
                         {:else if item.kind === "volume"}
-                            <VolumeRow v={item.data} owner={owners.get(item.data.id)} selected={selection.has(itemKey(item))} onSelect={() => toggleItem(item)} onDelete={() => requestDelete(`Delete ${item.data.name}`, item.data.name, volumeDeletePreview(item.data, inventory()), () => deleteVolume(item.data.id))} />
+                            <VolumeRow v={item.data} owner={owners.get(item.data.id)} selected={selection.has(itemKey(item))} onSelect={() => toggleItem(item)} onDelete={() => requestDelete(item.data.name, volumeDeletePreview(item.data, inventory()), () => deleteVolume(item.data.id))} />
                         {:else if item.kind === "vault"}
                             <SimpleResourceRow
                                 name={item.data.name}
@@ -311,7 +306,7 @@
                                 onSelect={() => toggleItem(item)}
                                 detail="Soft delete {item.data.soft_delete_days} days"
                                 createdAt={item.data.created_at}
-                                onDelete={() => requestSimpleDelete(`Delete ${item.data.name}`, { type: "Vault", name: item.data.name, status: item.data.sealed ? "sealed" : "active" }, () => deleteVault(item.data.resource_group_id, item.data.id))}
+                                onDelete={() => requestSimpleDelete({ type: "Vault", name: item.data.name, status: item.data.sealed ? "sealed" : "active" }, () => deleteVault(item.data.resource_group_id, item.data.id))}
                             />
                         {:else if item.kind === "registry"}
                             <SimpleResourceRow
@@ -328,7 +323,7 @@
                                 onSelect={() => toggleItem(item)}
                                 detail={item.data.prefix}
                                 createdAt={item.data.created_at}
-                                onDelete={() => requestSimpleDelete(`Delete ${item.data.name}`, { type: "Registry", name: item.data.name, status: "active" }, () => deleteRegistry(item.data.resource_group_id, item.data.id))}
+                                onDelete={() => requestSimpleDelete({ type: "Registry", name: item.data.name, status: "active" }, () => deleteRegistry(item.data.resource_group_id, item.data.id))}
                             />
                         {:else if item.kind === "site"}
                             <SiteRow
@@ -338,7 +333,7 @@
                                 onSelect={() => toggleItem(item)}
                                 href="{base}/site/{item.data.id}"
                                 onRedeploy={() => run(() => redeploySite(item.data.resource_group_id, item.data.id), "Failed to start deployment")}
-                                onDelete={() => requestSimpleDelete(`Delete ${item.data.name}`, { type: "Web app", name: item.data.name, status: item.data.latest?.status ?? "no deployment" }, () => deleteSite(item.data.resource_group_id, item.data.id))}
+                                onDelete={() => requestSimpleDelete({ type: "Web app", name: item.data.name, status: item.data.latest?.status ?? "no deployment" }, () => deleteSite(item.data.resource_group_id, item.data.id))}
                             />
                         {:else}
                             <BucketRow
@@ -346,7 +341,7 @@
                                 owner={owners.get(item.data.id)}
                                 selected={selection.has(itemKey(item))}
                                 onSelect={() => toggleItem(item)}
-                                onDelete={() => requestSimpleDelete(`Delete ${item.data.name}`, { type: "Bucket", name: item.data.name, status: item.data.status }, () => deleteBucket(item.data.id))}
+                                onDelete={() => requestSimpleDelete({ type: "Bucket", name: item.data.name, status: item.data.status }, () => deleteBucket(item.data.id))}
                             />
                         {/if}
                     {/each}

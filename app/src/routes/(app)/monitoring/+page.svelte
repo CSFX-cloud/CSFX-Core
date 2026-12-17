@@ -2,6 +2,7 @@
     import { untrack } from "svelte";
     import { SvelteFlow, Background, Controls, type Node, type Edge } from "@xyflow/svelte";
     import "@xyflow/svelte/dist/style.css";
+    import { poll } from "$lib/polling/poller";
     import { theme } from "$lib/utils/theme.svelte";
     import { auth } from "$lib/auth/store.svelte";
     import { hideBreadcrumb } from "$lib/components/shell/breadcrumb.svelte";
@@ -97,8 +98,10 @@
         try {
             topology = await getTopology();
             error = null;
+            return true;
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to load topology";
+            return false;
         } finally {
             refreshing = false;
         }
@@ -178,8 +181,7 @@
     }
 
     $effect(() => {
-        const timer = setInterval(load, showTraffic ? LIVE_INTERVAL_MS : REFRESH_INTERVAL_MS);
-        return () => clearInterval(timer);
+        return poll([load, showTraffic ? LIVE_INTERVAL_MS : REFRESH_INTERVAL_MS]);
     });
 
     $effect(() => {

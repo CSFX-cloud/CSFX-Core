@@ -1,11 +1,12 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
     import { Play, RefreshCw, Square, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
     import { auth } from "$lib/auth/store.svelte";
     import { deleteWorkload, restartWorkload, stopWorkload } from "$lib/api/resource-groups";
     import { getNode } from "$lib/api/nodes";
+    import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
+    import { resourceDeleteTarget, workloadDeletePreview } from "$lib/utils/delete-preview";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
@@ -22,7 +23,6 @@
 
     type Tab = "console" | "events" | "insights" | "details" | "settings";
 
-    const POLL_INTERVAL_MS = 5000;
     const TABS: { id: Tab; label: string }[] = [
         { id: "console", label: "Console" },
         { id: "events", label: "Events" },
@@ -35,8 +35,7 @@
     const workloadId: string = page.params.workloadId ?? "";
 
     let tab = $state<Tab>("console");
-    let actionError = $state<string | null>(null);
-    let actionBusy = $state(false);
+    let deleteDialog = $state<DeleteDialog | null>(null);
     let nodeIp = $state<string | null>(null);
 
     const workload = $derived(rg.workloads.find((candidate) => candidate.id === workloadId) ?? null);
@@ -60,29 +59,21 @@
             : [],
     );
 
-    async function runAction(action: (id: string) => Promise<unknown>, failure: string) {
-        if (!workload) return false;
-        actionBusy = true;
-        actionError = null;
-        try {
-            await action(workload.id);
-            await rg.load();
-            return true;
-        } catch (e) {
-            actionError = e instanceof Error ? e.message : failure;
-            return false;
-        } finally {
-            actionBusy = false;
-        }
+    function remove() {
+        if (!workload) return;
+        const { id } = workload;
+        deleteDialog?.open(
+            resourceDeleteTarget(rg.rgId, name, workloadDeletePreview(workload, rg), async () => {
+                await deleteWorkload(id);
+                await goto(`/resource-groups/${rg.rgId}`);
+                await rg.load();
+            }),
+        );
     }
 
-    async function remove() {
-        if (!confirm(`Delete ${name}?`)) return;
-        if (await runAction(deleteWorkload, "Failed to delete VM")) goto(`/resource-groups/${rg.rgId}`);
-    }
+    const agentId = $derived(workload?.assigned_agent_id);
 
     $effect(() => {
-        const agentId = workload?.assigned_agent_id;
         if (!agentId || !auth.user) return;
         getNode(agentId)
             .then((node) => (nodeIp = node.ip_address))
@@ -93,11 +84,9 @@
         breadcrumb.set(rg.group && name ? `${rg.group.name} / ${name}` : null);
         return () => breadcrumb.set(null);
     });
-
-    const pollInterval = setInterval(rg.load, POLL_INTERVAL_MS);
-
-    onDestroy(() => clearInterval(pollInterval));
 </script>
+
+<DeleteDialog bind:this={deleteDialog} />
 
 <div class="db-content">
     {#if rg.loading}
@@ -111,25 +100,25 @@
             {/snippet}
             {#snippet actions()}
                 {#if stopped}
-                    <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Start" title="Start" onclick={() => runAction(restartWorkload, "Failed to start VM")}>
+                    <button class="cx-icon-btn" type="button" disabled={rg.actionBusy} aria-label="Start" title="Start" onclick={() => rg.run(restartWorkload, workload.id, "Failed to start VM")}>
                         <Play class="cx-i" aria-hidden="true" />
                     </button>
                 {:else}
-                    <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Stop" title="Stop" onclick={() => runAction(stopWorkload, "Failed to stop VM")}>
+                    <button class="cx-icon-btn" type="button" disabled={rg.actionBusy} aria-label="Stop" title="Stop" onclick={() => rg.run(stopWorkload, workload.id, "Failed to stop VM")}>
                         <Square class="cx-i" aria-hidden="true" />
                     </button>
                 {/if}
-                <button class="cx-icon-btn" type="button" disabled={actionBusy} aria-label="Restart" title="Restart" onclick={() => runAction(restartWorkload, "Failed to restart VM")}>
+                <button class="cx-icon-btn" type="button" disabled={rg.actionBusy} aria-label="Restart" title="Restart" onclick={() => rg.run(restartWorkload, workload.id, "Failed to restart VM")}>
                     <RefreshCw class="cx-i" aria-hidden="true" />
                 </button>
-                <button class="cx-icon-btn nd-danger" type="button" disabled={actionBusy} aria-label="Delete" title="Delete" onclick={remove}>
+                <button class="cx-icon-btn nd-danger" type="button" disabled={rg.actionBusy} aria-label="Delete" title="Delete" onclick={remove}>
                     <Trash2 class="cx-i" aria-hidden="true" />
                 </button>
             {/snippet}
             <PageTabs tabs={TABS} active={tab} label="VM sections" onselect={(id) => (tab = id)} />
         </WorkloadHero>
 
-        {#if actionError}<p class="cx-hint cx-hint--error">{actionError}</p>{/if}
+        {#if rg.actionError}<p class="cx-hint cx-hint--error">{rg.actionError}</p>{/if}
 
         {#if tab === "console"}
             {#key workload.id}

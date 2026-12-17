@@ -1,19 +1,24 @@
-import { listEvents } from "$lib/api/events";
+import { listEvents, type AlertEvent } from "$lib/api/events";
 
-let openCount = $state(0);
+const RECENT_LIMIT = 3;
+
+let open = $state<AlertEvent[]>([]);
+let recent = $state<AlertEvent[]>([]);
+
+async function load() {
+    [open, recent] = await Promise.all([listEvents({ status: "open" }), listEvents({ limit: RECENT_LIMIT })]);
+}
 
 export const notifications = {
+    get open() {
+        return open;
+    },
+    get recent() {
+        return recent;
+    },
     get openCount() {
-        return openCount;
+        return open.length;
     },
-    set(value: number) {
-        openCount = value;
-    },
-    async refresh() {
-        try {
-            openCount = (await listEvents({ status: "open" })).length;
-        } catch {
-            return;
-        }
-    },
+    load,
+    refresh: () => load().then(() => true, () => false),
 };

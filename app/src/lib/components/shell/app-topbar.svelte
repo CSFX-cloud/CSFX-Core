@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { page } from "$app/state";
+    import { poll } from "$lib/polling/poller";
     import { auth } from "$lib/auth/store.svelte";
     import { notifications } from "$lib/components/shell/notifications.svelte";
     import { Bell, CircleHelp } from "@lucide/svelte";
@@ -13,10 +14,9 @@
     const label = $derived(notifications.openCount ? `Notifications, ${notifications.openCount} open` : "Notifications");
 
     onMount(() => {
-        const refresh = () => auth.user && notifications.refresh();
+        const refresh = async () => !auth.user || notifications.refresh();
         refresh();
-        const timer = setInterval(refresh, REFRESH_INTERVAL_MS);
-        return () => clearInterval(timer);
+        return poll([refresh, REFRESH_INTERVAL_MS]);
     });
 </script>
 

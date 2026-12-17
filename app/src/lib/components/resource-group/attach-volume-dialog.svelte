@@ -5,7 +5,7 @@
     const NEW_VOLUME = "new";
     const DEFAULT_SIZE_GB = "10";
 
-    type Props = { workload: Workload; rgId: string; available: Volume[]; onAttached: () => Promise<void> };
+    type Props = { workload: Workload; rgId: string; available: Volume[]; onAttached: () => Promise<unknown> };
 
     let { workload, rgId, available, onAttached }: Props = $props();
 

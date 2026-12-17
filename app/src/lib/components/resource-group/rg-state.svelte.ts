@@ -26,6 +26,8 @@ export class ResourceGroupState {
     users = $state<OrganizationUser[]>([]);
     loading = $state(true);
     error = $state<string | null>(null);
+    actionBusy = $state(false);
+    actionError = $state<string | null>(null);
 
     summaries = $derived([
         { label: "Containers", running: this.workloads.filter((w) => w.status === "running").length, total: this.workloads.length },
@@ -47,6 +49,19 @@ export class ResourceGroupState {
         ({ creators: this.creators, users: this.users } = await loadOwnership());
     };
 
+    run = async (action: (id: string) => Promise<unknown>, id: string, fallback: string) => {
+        this.actionBusy = true;
+        this.actionError = null;
+        try {
+            await action(id);
+            await this.load();
+        } catch (e) {
+            this.actionError = e instanceof Error ? e.message : fallback;
+        } finally {
+            this.actionBusy = false;
+        }
+    };
+
     load = async () => {
         try {
             const [group, inventory] = await Promise.all([getResourceGroup(this.rgId), loadGroupInventory(this.rgId)]);
@@ -60,8 +75,10 @@ export class ResourceGroupState {
                 sites: this.sites,
                 registries: this.registries,
             } = inventory);
+            return true;
         } catch (e) {
             this.error = e instanceof Error ? e.message : "Failed to load";
+            return false;
         } finally {
             this.loading = false;
         }

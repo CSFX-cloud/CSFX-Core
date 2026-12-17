@@ -71,6 +71,25 @@ pub async fn resolve_event(
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ResolveEventsRequest {
+    ids: Vec<Uuid>,
+}
+
+pub async fn resolve_events(
+    State(state): State<AppState>,
+    Json(body): Json<ResolveEventsRequest>,
+) -> impl IntoResponse {
+    match crate::db::events::resolve_many(&state.db, body.ids).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SetMaintenanceRequest {
     minutes: i64,
 }

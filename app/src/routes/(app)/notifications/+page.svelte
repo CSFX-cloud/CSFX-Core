@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { BellOff, Search, Settings } from "@lucide/svelte";
-    import { listEvents, resolveEvent, type AlertEvent } from "$lib/api/events";
+    import { listEvents, resolveEvents, type AlertEvent } from "$lib/api/events";
     import EmptyState from "$lib/components/design-system/empty-state.svelte";
     import ErrorState from "$lib/components/design-system/error-state.svelte";
     import FilterSelect from "$lib/components/design-system/filter-select.svelte";
@@ -82,7 +82,7 @@
     async function load() {
         try {
             events = await listEvents();
-            notifications.set(events.filter((event) => event.status === "open").length);
+            notifications.refresh();
             selectedId = selectedId ?? events[0]?.id ?? null;
             error = null;
         } catch (e) {
@@ -95,7 +95,7 @@
     async function resolveAll(targets: AlertEvent[]) {
         resolving = true;
         try {
-            await Promise.all(targets.map((event) => resolveEvent(event.id)));
+            await resolveEvents(targets.map((event) => event.id));
         } catch (e) {
             error = e instanceof Error ? e.message : "failed to resolve notifications";
         } finally {

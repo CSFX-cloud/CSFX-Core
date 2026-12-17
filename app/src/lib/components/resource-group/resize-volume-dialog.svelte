@@ -4,7 +4,7 @@
     import { BYTES_PER_GB, formatBytes } from "$lib/utils/format";
     import { usedPercent, type StorageRow } from "$lib/utils/storage";
 
-    type Props = { onResized: () => Promise<void> };
+    type Props = { onResized: () => Promise<unknown> };
 
     let { onResized }: Props = $props();
 

@@ -97,8 +97,8 @@
 
     async function loadWorkloads() {
         await load(
-            () => listWorkloads(),
-            (value) => (workloads = value.filter((workload) => workload.assigned_agent_id === nodeId)),
+            () => listWorkloads({ agentId: nodeId }),
+            (value) => (workloads = value),
             (message) => (workloadsError = message),
             "Failed to load workloads",
         );

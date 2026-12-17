@@ -3,6 +3,7 @@
     import { ArrowUpCircle, Search } from "@lucide/svelte";
     import { getResourceGroup, type ResourceGroup } from "$lib/api/resource-groups";
     import { getReleases, getUpdateStatus, type ReleaseEntry } from "$lib/api/system";
+    import { poll } from "$lib/polling/poller";
     import { auth } from "$lib/auth/store.svelte";
     import { commandPalette } from "$lib/components/command-palette/command-palette-store.svelte.js";
     import RgIcon from "$lib/components/rg-icon.svelte";
@@ -42,9 +43,8 @@
 
     $effect(() => {
         if (!auth.user) return;
-        navCounts.load();
-        const timer = setInterval(() => navCounts.load(), COUNTS_INTERVAL_MS);
-        return () => clearInterval(timer);
+        navCounts.refresh();
+        return poll([navCounts.refresh, COUNTS_INTERVAL_MS]);
     });
 
     $effect(() => {

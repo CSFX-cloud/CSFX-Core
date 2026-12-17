@@ -322,8 +322,24 @@ export async function createVpnConfig(id: string): Promise<{ blob: Blob; filenam
 export const listResourceGroupWorkloads = (rgId: string) =>
     api<Workload[]>('GET', `/resource-groups/${rgId}/workloads`);
 
-export const listWorkloads = () =>
-    api<Workload[]>('GET', '/workloads');
+export function listWorkloads(filters: { agentId?: string; search?: string } = {}): Promise<Workload[]> {
+    const params = new URLSearchParams();
+    if (filters.agentId) params.set('agent_id', filters.agentId);
+    if (filters.search) params.set('search', filters.search);
+    const query = params.toString();
+    return api<Workload[]>('GET', `/workloads${query ? `?${query}` : ''}`);
+}
+
+export interface ResourceCounts {
+    resource_groups: number;
+    vms: number;
+    containers: number;
+    volumes: number;
+    buckets: number;
+}
+
+export const getResourceCounts = () =>
+    api<ResourceCounts>('GET', '/system/resource-counts');
 
 export const createWorkload = (req: CreateWorkloadRequest) =>
     api<CreateWorkloadResult | CreateWorkloadResult[]>('POST', '/workloads', req);
