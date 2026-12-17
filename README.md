@@ -18,17 +18,26 @@
 
 ## About
 
-CSFX-Core is a distributed infrastructure management platform built with Rust and SvelteKit. It provides centralized control over nodes, workloads, volumes, and networks through a microservice control plane and a lightweight remote agent.
+CSFX-Core is a distributed infrastructure platform built with Rust and SvelteKit. It manages nodes, containers, virtual machines, volumes, buckets, and networks from one web interface, CLI, and API, organized into isolated resource groups.
 
-**Control Plane Services:**
-- `api-gateway` — central HTTP API, JWT auth, frontend serving (port 8000)
-- `registry` — node registration and agent tracking (port 8001)
-- `scheduler` — workload scheduling via bin-packing (port 8002)
-- `volume-manager` — persistent volume lifecycle (port 8003)
-- `failover-controller` — node failure detection and workload rescheduling (port 8004)
-- `sdn-controller` — overlay network and IPAM management (port 8005)
+### Control plane
 
-**Agent:** `csfx-agent` runs on each managed node and reports metrics, executes workloads, and manages local state.
+| Service | Responsibility |
+| --- | --- |
+| `api-gateway` | Central HTTP API and web UI, authentication (local, OIDC, 2FA), roles, vaults, audit logs, exports |
+| `registry` | Node registration and agent tracking |
+| `scheduler` | Workload placement across nodes |
+| `failover-controller` | Node failure detection and workload rescheduling |
+| `sdn-controller` | Overlay network and IP address management |
+| `volume-manager` | Persistent volumes on Ceph |
+| `object-storage` | S3-compatible buckets on Garage |
+| `site-builder` | Builds and serves web apps from Git repositories |
+| `csfx-updater` | Cluster updates rolled out in waves |
+| `csfx-migrate` | Database migrations |
+
+### Agent
+
+`csfx-agent` runs on every node. It runs containers in Firecracker microVMs and virtual machines in QEMU, connects resource groups over WireGuard, isolates them with nftables, maps Ceph volumes, and reports metrics and logs to the control plane.
 
 ---
 
