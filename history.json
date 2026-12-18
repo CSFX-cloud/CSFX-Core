@@ -1945,5 +1945,30 @@
       "test-support": 97.6,
       "volume-manager": 75.25
     }
+  },
+  {
+    "sha": "68344cc",
+    "date": "2026-12-18",
+    "lines": 77.26,
+    "crates": {
+      "agent": 70.81,
+      "agent-api": 100,
+      "api-gateway": 84.79,
+      "csfx-guest-init": 19.66,
+      "csfx-migrate": 0,
+      "csfx-release-notes": 77.05,
+      "csfx-updater": 40.63,
+      "entity": 28.57,
+      "failover-controller": 80.28,
+      "migration": 70.12,
+      "object-storage": 64.82,
+      "registry": 76.3,
+      "scheduler": 82.34,
+      "sdn-controller": 65.43,
+      "shared": 79.04,
+      "site-builder": 90.5,
+      "test-support": 97.6,
+      "volume-manager": 75.25
+    }
   }
 ]
