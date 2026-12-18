@@ -251,7 +251,7 @@ jobs:
           git commit -m "chore: update versions.nix for v${VERSION}"
           git push origin "release/v${VERSION}"
 
-      - name: Open pull request with auto-merge
+      - name: Open pull request
         env:
           GH_TOKEN: ${{ secrets.INFRA_REPO_TOKEN }}
         run: |
@@ -260,5 +260,4 @@ jobs:
           URL=$(gh pr create --repo "$REPO" --base main --head "release/v${VERSION}" \
             --title "release: v${VERSION}" \
             --body-file /tmp/release-notes/release-notes.md)
-          gh pr merge "$URL" --auto --squash
           echo "Infra release PR: ${URL}" >> "$GITHUB_STEP_SUMMARY"
