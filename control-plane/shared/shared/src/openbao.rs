@@ -152,6 +152,17 @@ fn read_credential(directory: &Path, name: &'static str) -> Result<String, OpenB
         .map_err(|source| OpenBaoError::Credential { name, source })
 }
 
+fn required_credential(directory: &Path, name: &'static str) -> Result<String, OpenBaoError> {
+    let value = read_credential(directory, name)?;
+    if value.is_empty() {
+        return Err(OpenBaoError::Credential {
+            name,
+            source: std::io::Error::new(std::io::ErrorKind::InvalidData, "file is empty"),
+        });
+    }
+    Ok(value)
+}
+
 fn optional_credential(
     directory: &Path,
     name: &'static str,
@@ -197,10 +208,10 @@ fn login_request(login: &Login) -> Result<(&'static str, Value), OpenBaoError> {
 }
 
 fn load_tls(directory: &Path) -> Result<Tls, OpenBaoError> {
-    let ca = read_credential(directory, CREDENTIAL_CA)?;
-    let mut identity_pem = read_credential(directory, CREDENTIAL_CLIENT_CERTIFICATE)?;
+    let ca = required_credential(directory, CREDENTIAL_CA)?;
+    let mut identity_pem = required_credential(directory, CREDENTIAL_CLIENT_CERTIFICATE)?;
     identity_pem.push('\n');
-    identity_pem.push_str(&read_credential(directory, CREDENTIAL_CLIENT_KEY)?);
+    identity_pem.push_str(&required_credential(directory, CREDENTIAL_CLIENT_KEY)?);
     Ok(Tls {
         ca: Certificate::from_pem(ca.as_bytes())?,
         identity: Identity::from_pem(identity_pem.as_bytes())?,
@@ -422,6 +433,18 @@ async fn interpret(response: reqwest::Response) -> Result<Option<Value>, OpenBao
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_credential_names_the_file() {
+        let directory =
+            std::env::temp_dir().join(format!("csfx-openbao-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join(CREDENTIAL_CA), "\n").unwrap();
+        let error = required_credential(&directory, CREDENTIAL_CA).unwrap_err();
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert!(error.to_string().contains("openbao-ca"));
+        assert!(error.to_string().contains("empty"));
+    }
 
     #[test]
     fn explicit_addresses_are_split_and_trimmed() {

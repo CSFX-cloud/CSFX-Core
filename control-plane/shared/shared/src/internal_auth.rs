@@ -45,7 +45,7 @@ pub fn gateway_internal_url() -> String {
         .unwrap_or_else(|_| DEFAULT_GATEWAY_INTERNAL_URL.to_string())
 }
 
-pub fn start() -> Result<(), &'static str> {
+pub fn start() -> Result<(), String> {
     match crate::openbao::OpenBao::from_environment() {
         Ok(openbao) => {
             service_identity::spawn(openbao);
@@ -55,7 +55,7 @@ pub fn start() -> Result<(), &'static str> {
             tracing::warn!(error = %error, "service identity unavailable, using the shared development token");
             Ok(())
         }
-        Err(_) => Err("no service identity is configured"),
+        Err(error) => Err(format!("no service identity is configured: {error}")),
     }
 }
 
