@@ -20,7 +20,7 @@ const UP: &[&str] = &[
          status_code INTEGER,
          error BOOLEAN NOT NULL,
          attributes JSONB NOT NULL DEFAULT '{}'::jsonb,
-         PRIMARY KEY (trace_id, span_id)
+         PRIMARY KEY (resource_group_id, trace_id, span_id)
      )",
     "CREATE INDEX IF NOT EXISTS idx_trace_spans_group_time ON trace_spans (resource_group_id, start_time DESC)",
     "CREATE INDEX IF NOT EXISTS idx_trace_spans_endpoints ON trace_spans (resource_group_id, start_time)
