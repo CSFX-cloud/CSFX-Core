@@ -351,7 +351,7 @@ fn build_spec(
             .memory_limit_bytes
             .unwrap_or(workload.memory_bytes)
             .max(workload.memory_bytes),
-        env_vars: workload.env_vars,
+        env_vars: crate::trace_relay::with_exporter(&workload, crate::config::agent_port()),
         ports: workload.ports,
         volume_mounts: workload.volume_mounts.map(|mounts| {
             mounts

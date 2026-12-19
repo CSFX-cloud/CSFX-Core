@@ -3,15 +3,22 @@ use axum::{
     extract::{ConnectInfo, Path, State},
     http::{header::CONTENT_TYPE, HeaderMap, StatusCode},
 };
-use std::{net::SocketAddr, sync::LazyLock};
+use std::{collections::HashMap, net::SocketAddr, sync::LazyLock};
 use tokio::sync::Semaphore;
 use tracing::warn;
 
+use crate::client::AssignedWorkload;
 use crate::server::ServerState;
 
 pub const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
 pub const PROTOBUF: &str = "application/x-protobuf";
 const CONCURRENT_EXPORTS: usize = 4;
+
+const VM_RUNTIME: &str = "vm";
+const USER_EXPORTER_KEYS: [&str; 2] = [
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+];
 
 static EXPORTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(CONCURRENT_EXPORTS));
 
@@ -63,6 +70,49 @@ pub async fn relay(
     }
 }
 
+pub fn exporter_url(resource_group_id: &str, port: u16) -> String {
+    format!(
+        "http://csfx.svc.{resource_group_id}.internal:{port}/otlp/{resource_group_id}/v1/traces"
+    )
+}
+
+pub fn with_exporter(
+    workload: &AssignedWorkload,
+    port: Option<u16>,
+) -> Option<HashMap<String, String>> {
+    let (Some(group), Some(port)) = (workload.resource_group_id.as_deref(), port) else {
+        return workload.env_vars.clone();
+    };
+    if workload.runtime_class == VM_RUNTIME {
+        return workload.env_vars.clone();
+    }
+    let mut env = workload.env_vars.clone().unwrap_or_default();
+    if !USER_EXPORTER_KEYS.iter().any(|key| env.contains_key(*key)) {
+        env.insert(
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT".to_string(),
+            exporter_url(group, port),
+        );
+        env.insert(
+            "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL".to_string(),
+            "http/protobuf".to_string(),
+        );
+    }
+    let service = workload
+        .service_name
+        .clone()
+        .unwrap_or_else(|| workload.id.clone());
+    env.entry("OTEL_SERVICE_NAME".to_string())
+        .or_insert(service);
+    env.entry("OTEL_RESOURCE_ATTRIBUTES".to_string())
+        .or_insert_with(|| {
+            format!(
+                "csfx.workload.id={},csfx.resource_group.id={group}",
+                workload.id
+            )
+        });
+    Some(env)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +153,50 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), 415);
+    }
+
+    fn workload(env: Option<HashMap<String, String>>, runtime_class: &str) -> AssignedWorkload {
+        serde_json::from_value(serde_json::json!({
+            "id": "w1", "image": "app", "cpu_millicores": 100, "memory_bytes": 1, "env_vars": env,
+            "volume_mounts": null, "service_name": "orders", "restart_policy": "always", "max_restarts": null,
+            "resource_group_id": "g1", "resource_group_cidr": "10.0.0.0/24", "runtime_class": runtime_class, "disk_bytes": 1
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn containers_get_the_relay_as_trace_exporter() {
+        let env = with_exporter(&workload(None, "container"), Some(7443)).unwrap();
+        assert_eq!(
+            env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"],
+            "http://csfx.svc.g1.internal:7443/otlp/g1/v1/traces"
+        );
+        assert_eq!(env["OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"], "http/protobuf");
+        assert_eq!(env["OTEL_SERVICE_NAME"], "orders");
+        assert_eq!(
+            env["OTEL_RESOURCE_ATTRIBUTES"],
+            "csfx.workload.id=w1,csfx.resource_group.id=g1"
+        );
+    }
+
+    #[test]
+    fn user_exporter_settings_win() {
+        let own = HashMap::from([
+            (
+                "OTEL_EXPORTER_OTLP_ENDPOINT".to_string(),
+                "https://collector.example".to_string(),
+            ),
+            ("OTEL_SERVICE_NAME".to_string(), "mine".to_string()),
+        ]);
+        let env = with_exporter(&workload(Some(own), "container"), Some(7443)).unwrap();
+        assert!(!env.contains_key("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"));
+        assert_eq!(env["OTEL_SERVICE_NAME"], "mine");
+    }
+
+    #[test]
+    fn vms_and_agents_without_a_port_are_left_alone() {
+        assert_eq!(with_exporter(&workload(None, "vm"), Some(7443)), None);
+        assert_eq!(with_exporter(&workload(None, "container"), None), None);
     }
 
     #[test]
