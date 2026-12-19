@@ -73,18 +73,15 @@ static SQL_LITERAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\$\d+|'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b").expect("sql pattern must compile")
 });
 
-pub fn redact_attributes(attributes: &mut Map<String, Json>) {
-    let command_only = attributes
-        .get("db.system")
-        .and_then(Json::as_str)
-        .is_some_and(|system| COMMAND_ONLY_SYSTEMS.contains(&system));
+pub fn redact_attributes(attributes: &mut Map<String, Json>, db_system: Option<&str>) {
+    let command_only = db_system.is_some_and(|system| COMMAND_ONLY_SYSTEMS.contains(&system));
     for (key, value) in attributes.iter_mut() {
         *value = redact_value(key, value, command_only);
     }
 }
 
-pub fn redact_name(name: &str, attributes: &Map<String, Json>) -> String {
-    match attributes.get("db.system").and_then(Json::as_str) {
+pub fn redact_name(name: &str, db_system: Option<&str>) -> String {
+    match db_system {
         Some(system) if COMMAND_ONLY_SYSTEMS.contains(&system) => command_only(name),
         Some(_) => scrub(&sanitize_statement(name)),
         None => scrub(&mask_query(name)),
@@ -218,7 +215,11 @@ mod tests {
 
     fn redacted(attributes: Json) -> Map<String, Json> {
         let mut map = attributes.as_object().unwrap().clone();
-        redact_attributes(&mut map);
+        let system = map
+            .get("db.system")
+            .and_then(Json::as_str)
+            .map(str::to_string);
+        redact_attributes(&mut map, system.as_deref());
         map
     }
 
@@ -268,7 +269,10 @@ mod tests {
             json!({ "db.system": "redis", "db.statement": "SET session:9c21 secret-value" }),
         );
         assert_eq!(map["db.statement"], "SET ?");
-        assert_eq!(redact_name("GET cart:7f3a", &map), "GET ?");
+        assert_eq!(
+            redact_name("GET cart:7f3a", map.get("db.system").and_then(Json::as_str)),
+            "GET ?"
+        );
     }
 
     #[test]
@@ -330,11 +334,11 @@ mod tests {
     fn span_names_follow_the_rules_of_their_span() {
         let sql = json!({ "db.system": "mysql" });
         assert_eq!(
-            redact_name("SELECT * FROM t WHERE id = 7", sql.as_object().unwrap()),
+            redact_name("SELECT * FROM t WHERE id = 7", sql["db.system"].as_str()),
             "SELECT * FROM t WHERE id = ?"
         );
         assert_eq!(
-            redact_name("GET /reset?code=991", &Map::new()),
+            redact_name("GET /reset?code=991", None),
             "GET /reset?code=***"
         );
     }

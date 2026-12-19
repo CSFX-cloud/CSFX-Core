@@ -5,6 +5,8 @@ use opentelemetry_proto::tonic::trace::v1::{span::SpanKind, status::StatusCode, 
 use prost::Message;
 use serde_json::{Map, Value as Json};
 
+use super::redact;
+
 const TRACE_ID_BYTES: usize = 16;
 const SPAN_ID_BYTES: usize = 8;
 const MAX_SPANS: usize = 2_000;
@@ -86,7 +88,7 @@ pub fn decode(body: &[u8], now: NaiveDateTime) -> Result<Vec<SpanRow>, DecodeErr
     let window = Window::around(now);
     let mut rows = Vec::with_capacity(total);
     for resource_spans in request.resource_spans {
-        let resource = resource_spans
+        let mut resource = resource_spans
             .resource
             .map(|resource| {
                 attributes(
@@ -96,6 +98,8 @@ pub fn decode(body: &[u8], now: NaiveDateTime) -> Result<Vec<SpanRow>, DecodeErr
                 )
             })
             .unwrap_or_default();
+        let resource_db_system = text(resource.get("db.system"));
+        redact::redact_attributes(&mut resource, resource_db_system.as_deref());
         let service =
             text(resource.get("service.name")).unwrap_or_else(|| UNKNOWN_SERVICE.to_string());
         for scope_spans in resource_spans.scope_spans {
@@ -128,7 +132,9 @@ fn row(
     if !window.admits(start_time, timestamp(span.end_time_unix_nano)?) {
         return None;
     }
-    let own = attributes(&span.attributes, span.attributes.len(), MAX_TEXT_CHARS);
+    let mut own = attributes(&span.attributes, span.attributes.len(), MAX_TEXT_CHARS);
+    let db_system = text(own.get("db.system").or_else(|| resource.get("db.system")));
+    redact::redact_attributes(&mut own, db_system.as_deref());
     let lookup = |key: &str| own.get(key).or_else(|| resource.get(key));
     let status_code = integer(lookup("http.response.status_code"))
         .or_else(|| integer(lookup("http.status_code")));
@@ -143,7 +149,10 @@ fn row(
         span_id: hex(&span.span_id),
         parent_span_id,
         service: clip(service, MAX_TEXT_CHARS),
-        name: clip(&span.name, MAX_TEXT_CHARS),
+        name: clip(
+            &redact::redact_name(&span.name, db_system.as_deref()),
+            MAX_TEXT_CHARS,
+        ),
         kind: kind(span.kind),
         start_time,
         duration_us: (span

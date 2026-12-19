@@ -209,3 +209,57 @@ async fn malformed_or_json_exports_are_rejected() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn secrets_never_reach_the_database() {
+    let harness = harness().await;
+    let source = hosted_source(&harness).await;
+    let mut leaky = span(3, 1, None, "/login", 20, 200);
+    leaky.name = "GET /login?password=hunter2".to_string();
+    leaky.attributes.extend([
+        attribute(
+            "http.request.header.authorization",
+            AnyKind::StringValue("Bearer abcdefghijklmnop".into()),
+        ),
+        attribute(
+            "db.statement",
+            AnyKind::StringValue("SELECT * FROM users WHERE email = 'jane@example.com'".into()),
+        ),
+        attribute(
+            "client.address",
+            AnyKind::StringValue("203.0.113.57".into()),
+        ),
+    ]);
+    assert_eq!(
+        ingest(
+            &harness,
+            &source,
+            source.workload,
+            PROTOBUF,
+            export("auth", vec![leaky])
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+
+    let sql = format!("SELECT name || ' ' || attributes::text AS stored FROM trace_spans WHERE resource_group_id = '{}'", source.group);
+    let stored: String = harness
+        .db
+        .query_one(Statement::from_string(DbBackend::Postgres, sql))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "stored")
+        .unwrap();
+    for secret in [
+        "hunter2",
+        "abcdefghijklmnop",
+        "jane@example.com",
+        "203.0.113.57",
+    ] {
+        assert!(!stored.contains(secret), "{secret} leaked into {stored}");
+    }
+    assert!(stored.contains("GET /login?password=***"));
+    assert!(stored.contains("203.0.113.0"));
+}
