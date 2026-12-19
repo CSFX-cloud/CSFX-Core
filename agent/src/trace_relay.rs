@@ -13,7 +13,7 @@ use std::{
     time::Instant,
 };
 use tokio::sync::Semaphore;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::client::AssignedWorkload;
 use crate::server::ServerState;
@@ -88,7 +88,7 @@ pub async fn relay(
     let group_id = group_id.to_string();
     let Some(workload_id) = crate::rg_ipam::claimed_by(&group_id, &addr.ip().to_string()).await
     else {
-        warn!(source = %addr, resource_group_id = %group_id, "rejected trace export from unknown guest");
+        debug!(source = %addr, resource_group_id = %group_id, "rejected trace export from unknown guest");
         return Err(StatusCode::FORBIDDEN);
     };
     if !within_budget(&group_id, body.len()) {
@@ -104,7 +104,7 @@ pub async fn relay(
     {
         Ok(status) if status.is_success() => Ok(([(CONTENT_TYPE, PROTOBUF)], Bytes::new())),
         Ok(status) if status.is_client_error() => {
-            warn!(workload_id = %workload_id, status = %status, "gateway refused trace export");
+            debug!(workload_id = %workload_id, status = %status, "gateway refused trace export");
             Err(StatusCode::BAD_REQUEST)
         }
         Ok(status) => {

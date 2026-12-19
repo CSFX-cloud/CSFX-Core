@@ -70,7 +70,7 @@ pub async fn ingest_traces(
     }
     ensure_source(&state, &agent, group_id, query.source_workload_id).await?;
     let rows = traces::otlp::decode(&body, Utc::now().naive_utc()).map_err(|e| {
-        tracing::warn!(error = %e, resource_group_id = %group_id, "rejected trace export");
+        tracing::debug!(error = %e, resource_group_id = %group_id, "rejected trace export");
         match e {
             traces::otlp::DecodeError::TooManySpans(_) => error(
                 StatusCode::PAYLOAD_TOO_LARGE,
