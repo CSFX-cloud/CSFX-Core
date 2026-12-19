@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { page } from "$app/state";
     import { auth } from "$lib/auth/store.svelte";
     import { getLatencyOverview, type EndpointLatency, type LatencyOverview } from "$lib/api/telemetry";
     import ErrorState from "$lib/components/design-system/error-state.svelte";
@@ -17,6 +18,7 @@
     const NARROW_RANGES = ["1H", "1D"];
 
     let range = $state(DEFAULT_RANGE);
+    let groupId = $state(page.url.searchParams.get("resource_group_id") ?? "");
     let service = $state("");
     let searchText = $state("");
     let overview = $state<LatencyOverview | null>(null);
@@ -46,7 +48,12 @@
 
     async function load() {
         try {
-            overview = await getLatencyOverview({ from: rangeStart(range), service: service || undefined, q: searchText || undefined });
+            overview = await getLatencyOverview({
+                resource_group_id: groupId || undefined,
+                from: rangeStart(range),
+                service: service || undefined,
+                q: searchText || undefined,
+            });
             error = null;
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to load latency";
@@ -63,6 +70,7 @@
 
     function clearFilters() {
         range = DEFAULT_RANGE;
+        groupId = "";
         service = "";
         searchText = "";
     }
@@ -75,6 +83,7 @@
     $effect(() => {
         auth.user;
         range;
+        groupId;
         service;
         searchText;
         load();
@@ -89,6 +98,7 @@
     <div class="db-rail-layout">
         <TelemetryFilterPanel
             bind:range
+            bind:groupId
             bind:service
             bind:searchText
             searchLabel="Search routes"
@@ -100,8 +110,8 @@
 
         <div class="db-rail-stack">
             <div class="cx-surface"><LatencyChart points={overview?.series ?? []} wideRange={!NARROW_RANGES.includes(range)} /></div>
-            {#if selected}<EndpointTraces endpoint={selected} from={rangeStart(range)} onclose={() => (selected = null)} />{/if}
-            <EndpointTable endpoints={overview?.endpoints ?? []} {loading} {selectedKey} onselect={(endpoint) => (selected = endpoint)} />
+            {#if selected}<EndpointTraces endpoint={selected} {groupId} from={rangeStart(range)} onclose={() => (selected = null)} />{/if}
+            <EndpointTable endpoints={overview?.endpoints ?? []} {groupId} {loading} {selectedKey} onselect={(endpoint) => (selected = endpoint)} />
         </div>
     </div>
 </div>

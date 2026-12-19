@@ -10,12 +10,16 @@
     const PERCENT = 100;
     const ERROR_RATE_WARNING = 0.01;
 
-    type Props = { endpoints: EndpointLatency[]; loading: boolean; selectedKey: string | null; onselect: (endpoint: EndpointLatency) => void };
+    type Props = { endpoints: EndpointLatency[]; groupId: string; loading: boolean; selectedKey: string | null; onselect: (endpoint: EndpointLatency) => void };
 
-    let { endpoints, loading, selectedKey, onselect }: Props = $props();
+    let { endpoints, groupId, loading, selectedKey, onselect }: Props = $props();
 
     const sorted = $derived([...endpoints].sort((a, b) => b.p95_ms - a.p95_ms));
-    const tracesHref = (endpoint: EndpointLatency) => `/tracing?${new URLSearchParams({ service: endpoint.service, q: endpoint.route })}`;
+    const tracesHref = (endpoint: EndpointLatency) => {
+        const params = new URLSearchParams({ service: endpoint.service, q: endpoint.route });
+        if (groupId) params.set("resource_group_id", groupId);
+        return `/tracing?${params}`;
+    };
 </script>
 
 {#if loading}

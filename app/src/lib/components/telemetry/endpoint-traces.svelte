@@ -6,7 +6,9 @@
     const SAMPLE_POOL = 200;
     const SAMPLE_COUNT = 5;
 
-    let { endpoint, from, onclose }: { endpoint: EndpointLatency; from: string | undefined; onclose: () => void } = $props();
+    type Props = { endpoint: EndpointLatency; groupId: string; from: string | undefined; onclose: () => void };
+
+    let { endpoint, groupId, from, onclose }: Props = $props();
 
     let samples = $state<TraceSummary[]>([]);
     let activeId = $state<string | null>(null);
@@ -18,7 +20,7 @@
 
     async function loadSamples() {
         try {
-            const list = await listTraces({ from, service: endpoint.service, q: endpoint.route, limit: SAMPLE_POOL });
+            const list = await listTraces({ resource_group_id: groupId || undefined, from, service: endpoint.service, q: endpoint.route, limit: SAMPLE_POOL });
             samples = [...list.traces].sort((a, b) => b.duration_ms - a.duration_ms).slice(0, SAMPLE_COUNT);
             error = null;
             empty = samples.length ? null : `No traces were recorded for ${label} in this range.`;

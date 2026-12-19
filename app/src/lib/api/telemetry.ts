@@ -1,6 +1,7 @@
 import { api, buildQuery } from './http';
 
 export interface TelemetryFilter {
+    resource_group_id?: string;
     from?: string;
     service?: string;
     q?: string;

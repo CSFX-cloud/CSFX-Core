@@ -19,6 +19,7 @@
     const DURATION_OPTIONS = [100, 300, 1000].map((ms) => ({ value: String(ms), label: `Slower than ${formatDuration(ms)}` }));
 
     let range = $state(DEFAULT_RANGE);
+    let groupId = $state(page.url.searchParams.get("resource_group_id") ?? "");
     let service = $state(page.url.searchParams.get("service") ?? "");
     let searchText = $state(page.url.searchParams.get("q") ?? "");
     let status = $state("");
@@ -46,6 +47,7 @@
     async function load() {
         try {
             list = await listTraces({
+                resource_group_id: groupId || undefined,
                 from: rangeStart(range),
                 service: service || undefined,
                 q: searchText || undefined,
@@ -85,6 +87,7 @@
 
     function clearFilters() {
         range = DEFAULT_RANGE;
+        groupId = "";
         service = "";
         searchText = "";
         status = "";
@@ -99,6 +102,7 @@
     $effect(() => {
         auth.user;
         range;
+        groupId;
         service;
         searchText;
         status;
@@ -110,6 +114,7 @@
 
     $effect(() => {
         range;
+        groupId;
         service;
         searchText;
         status;
@@ -127,6 +132,7 @@
     <div class="db-rail-layout">
         <TelemetryFilterPanel
             bind:range
+            bind:groupId
             bind:service
             bind:searchText
             searchLabel="Search traces"
