@@ -14,7 +14,11 @@ async fn permission_ids(harness: &Harness, names: &[&str]) -> Vec<Uuid> {
     ids
 }
 
-async fn scoped_role(harness: &Harness, permissions: &[&str], groups: Option<&[Uuid]>) -> Value {
+pub async fn scoped_role(
+    harness: &Harness,
+    permissions: &[&str],
+    groups: Option<&[Uuid]>,
+) -> Value {
     let body = json!({
         "name": format!("scoped-{}", Uuid::new_v4().simple()),
         "description": null,
@@ -27,7 +31,7 @@ async fn scoped_role(harness: &Harness, permissions: &[&str], groups: Option<&[U
     role
 }
 
-async fn token_with_role(harness: &Harness, role: &Value) -> String {
+pub async fn token_with_role(harness: &Harness, role: &Value) -> String {
     let role_id: Uuid = role["id"].as_str().unwrap().parse().unwrap();
     let (id, name) = create_user(&harness.db, harness.org_id, role_id).await;
     create_jwt(id, name).unwrap()

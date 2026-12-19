@@ -12,10 +12,9 @@ export const RANGES = [
 export const DEFAULT_RANGE = '1D';
 export const CUSTOM_RANGE = 'custom';
 
-export const RANGE_OPTIONS = [
-    ...RANGES.map(({ key, label }) => ({ value: key, label })),
-    { value: CUSTOM_RANGE, label: 'Custom range' },
-];
+export const PRESET_RANGE_OPTIONS = RANGES.map(({ key, label }) => ({ value: key, label }));
+
+export const RANGE_OPTIONS = [...PRESET_RANGE_OPTIONS, { value: CUSTOM_RANGE, label: 'Custom range' }];
 
 export function rangeStart(range: string): string | undefined {
     const entry = RANGES.find((candidate) => candidate.key === range);

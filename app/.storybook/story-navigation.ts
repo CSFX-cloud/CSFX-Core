@@ -19,6 +19,8 @@ const ROUTES: [RegExp, string][] = [
   [/^\/notifications\/?$/, 'pages-home-notifications--default'],
   [/^\/monitoring\/?$/, 'pages-monitoring-topology--default'],
   [/^\/logs\/?$/, 'pages-monitoring-logs--default'],
+  [/^\/latency\/?$/, 'pages-monitoring-latency--default'],
+  [/^\/tracing\/?$/, 'pages-monitoring-tracing--default'],
   [/^\/nodes\/?$/, 'pages-hardware-nodes--default'],
   [/^\/nodes\/[^/]+\/?$/, 'pages-hardware-node--summary'],
   [/^\/admin\/settings\/update\/?$/, 'pages-ops-updates--default'],

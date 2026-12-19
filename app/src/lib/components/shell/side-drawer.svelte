@@ -2,9 +2,9 @@
     import type { Snippet } from "svelte";
     import { X } from "@lucide/svelte";
 
-    type Props = { open: boolean; title: string; subtitle?: string; wide?: boolean; onclose: () => void; header?: Snippet; footer?: Snippet; children: Snippet };
+    type Props = { open: boolean; title: string; subtitle?: string; wide?: boolean; full?: boolean; onclose: () => void; header?: Snippet; footer?: Snippet; children: Snippet };
 
-    let { open, title, subtitle, wide = false, onclose, header, footer, children }: Props = $props();
+    let { open, title, subtitle, wide = false, full = false, onclose, header, footer, children }: Props = $props();
 
     let element = $state<HTMLDialogElement | null>(null);
 
@@ -18,7 +18,7 @@
     });
 </script>
 
-<dialog bind:this={element} tabindex="-1" class="md-dialog md-drawer" class:md-drawer--wide={wide} class:md-drawer--split={footer !== undefined} {onclose} onclick={(event) => event.target === element && onclose()}>
+<dialog bind:this={element} tabindex="-1" class="md-dialog md-drawer" class:md-drawer--wide={wide} class:md-drawer--full={full} class:md-drawer--split={footer !== undefined} {onclose} onclick={(event) => event.target === element && onclose()}>
     <div class="md__body">
         <div class="md__head">
             <div class="st-split" style="justify-content: flex-start; gap: 12px; min-width: 0">

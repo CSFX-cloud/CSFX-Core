@@ -1,4 +1,4 @@
-import { AppWindow, ArrowUpCircle, Bell, Box, Cpu, Database, Globe, HardDrive, Layers, LayoutDashboard, LayoutGrid, ScrollText, Network, Route, Server, Settings } from "@lucide/svelte";
+import { AppWindow, ArrowUpCircle, Bell, Box, Cpu, Database, Gauge, Globe, HardDrive, Layers, LayoutDashboard, LayoutGrid, ScrollText, Network, Route, Server, Settings, Waypoints } from "@lucide/svelte";
 
 export interface NavItem {
     title: string;
@@ -13,6 +13,8 @@ export const PRIMARY_NAV: NavItem[] = [
     { title: "Resource groups", href: "/resource-groups", icon: Layers },
     { title: "Topology", href: "/monitoring", icon: Network },
     { title: "Logs", href: "/logs", icon: ScrollText },
+    { title: "Latency", href: "/latency", icon: Gauge },
+    { title: "Tracing", href: "/tracing", icon: Waypoints },
 ];
 
 export const RESOURCE_NAV: NavItem[] = [
@@ -47,7 +49,7 @@ export const NAV_SECTIONS: NavSection[] = [
         glyph: ["m12 7.75-4.5 2.5 4.5 2.5 4.5-2.5z", "m7.5 13.5 4.5 2.5 4.5-2.5"],
         items: [PRIMARY_NAV[2], ...RESOURCE_NAV],
     },
-    { id: "monitor", label: "Monitor", glyph: ["M7.75 12.2h1.7l1.28-2.75 2.55 5.31 1.27-2.55h1.7"], items: [PRIMARY_NAV[3], PRIMARY_NAV[4]] },
+    { id: "monitor", label: "Monitor", glyph: ["M7.75 12.2h1.7l1.28-2.75 2.55 5.31 1.27-2.55h1.7"], items: PRIMARY_NAV.slice(3, 7) },
     {
         id: "hardware",
         label: "Hardware",

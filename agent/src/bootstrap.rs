@@ -173,10 +173,7 @@ fn spawn_inbound_server(
     api_client: &Arc<client::ApiClient>,
     agent_id: uuid::Uuid,
 ) {
-    let Some(port) = std::env::var("CSFX_AGENT_PORT")
-        .ok()
-        .and_then(|v| v.parse::<u16>().ok())
-    else {
+    let Some(port) = crate::config::agent_port() else {
         info!("CSFX_AGENT_PORT not set, agent inbound server disabled");
         return;
     };

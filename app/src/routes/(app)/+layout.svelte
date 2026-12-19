@@ -4,6 +4,7 @@
     import "$lib/styles/csfx-app.css";
     import "$lib/styles/csfx-components.css";
     import "$lib/styles/csfx-resource-group.css";
+    import "$lib/styles/csfx-telemetry.css";
     import "$lib/styles/csfx-nav.css";
     import "$lib/styles/csfx-topbar.css";
     import AppSidebar from "$lib/components/shell/app-sidebar.svelte";

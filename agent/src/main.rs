@@ -42,6 +42,7 @@ mod storage_cleanup;
 mod system;
 #[cfg(test)]
 mod testing;
+mod trace_relay;
 mod update_watch;
 mod vip_sync;
 mod vm_host;

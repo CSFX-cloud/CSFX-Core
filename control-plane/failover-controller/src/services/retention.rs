@@ -63,6 +63,11 @@ DELETE FROM site_deployments WHERE ctid IN (
     LIMIT 10000
 )";
 
+const EXPIRE_TRACE_SPANS: &str = "
+DELETE FROM trace_spans WHERE ctid IN (
+    SELECT ctid FROM trace_spans WHERE start_time < $1 LIMIT 10000
+)";
+
 const ENSURE_AUDIT_PARTITIONS: &str = "SELECT ensure_vault_audit_partitions()";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +78,7 @@ pub struct Policy {
     pub certificate_days: i64,
     pub build_log_days: i64,
     pub deployment_days: i64,
+    pub trace_hours: i64,
 }
 
 impl Policy {
@@ -84,6 +90,7 @@ impl Policy {
             certificate_days: parsed("CSFX_RETENTION_CERTIFICATE_DAYS", 30)?,
             build_log_days: parsed("CSFX_RETENTION_BUILD_LOG_DAYS", 14)?,
             deployment_days: parsed("CSFX_RETENTION_DEPLOYMENT_DAYS", 90)?,
+            trace_hours: parsed("CSFX_RETENTION_TRACE_HOURS", 72)?,
         };
         policy.validate()?;
         Ok(policy)
@@ -97,6 +104,7 @@ impl Policy {
             self.certificate_days,
             self.build_log_days,
             self.deployment_days,
+            self.trace_hours,
         ]
         .iter()
         .all(|value| *value > 0);
@@ -159,6 +167,11 @@ fn jobs(policy: &Policy, now: NaiveDateTime) -> Vec<Job> {
             name: "site_deployments_expired",
             sql: EXPIRE_DEPLOYMENTS,
             cutoff: days(policy.deployment_days),
+        },
+        Job {
+            name: "trace_spans_expired",
+            sql: EXPIRE_TRACE_SPANS,
+            cutoff: hours(policy.trace_hours),
         },
     ]
 }
@@ -224,6 +237,7 @@ mod tests {
             certificate_days: 30,
             build_log_days: 14,
             deployment_days: 90,
+            trace_hours: 72,
         }
     }
 
@@ -236,6 +250,7 @@ mod tests {
         assert_eq!(cutoff("agent_metrics_expired"), now - Span::days(30));
         assert_eq!(cutoff("invalid_jwt_expired"), now);
         assert_eq!(cutoff("site_deployments_expired"), now - Span::days(90));
+        assert_eq!(cutoff("trace_spans_expired"), now - Span::hours(72));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use crate::rbd;
 use anyhow::{Context, Result};
-use reqwest::header::{ETAG, IF_NONE_MATCH};
+use reqwest::header::{CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -473,6 +473,24 @@ impl ApiClient {
             .json()
             .await
             .context("Failed to parse ingress gateway config response")
+    }
+
+    pub async fn forward_traces(
+        &self,
+        resource_group_id: &str,
+        source_workload_id: &str,
+        body: axum::body::Bytes,
+    ) -> Result<StatusCode> {
+        let path = format!("/api/resource-groups/{resource_group_id}/traces");
+        let response = self
+            .request(Method::POST, &path)
+            .query(&[("source_workload_id", source_workload_id)])
+            .header(CONTENT_TYPE, crate::trace_relay::PROTOBUF)
+            .body(body)
+            .send()
+            .await
+            .context("Failed to forward trace export")?;
+        Ok(response.status())
     }
 
     pub async fn fetch_mesh_peers(&self) -> Result<Vec<ResourceGroupPeer>> {

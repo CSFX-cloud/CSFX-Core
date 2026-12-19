@@ -50,6 +50,12 @@ pub fn save_config(config: &DaemonConfig) -> Result<()> {
     std::fs::write(CONFIG_FILE, data).context("Failed to write daemon config")
 }
 
+pub fn agent_port() -> Option<u16> {
+    std::env::var("CSFX_AGENT_PORT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+}
+
 pub fn is_loopback_url(url: &str) -> bool {
     url.contains("//localhost") || url.contains("//127.")
 }

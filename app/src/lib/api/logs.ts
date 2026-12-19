@@ -1,4 +1,4 @@
-import { api, request } from './http';
+import { api, buildQuery, request } from './http';
 import { saveBlob } from '$lib/utils/download';
 
 export interface LogEntry {
@@ -62,17 +62,6 @@ export interface LogsFacets {
 
 export interface LogsRetention {
     retention_days: number;
-}
-
-function buildQuery(filter: LogsFilter): string {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(filter)) {
-        if (value !== undefined && value !== null && value !== '') {
-            params.set(key, String(value));
-        }
-    }
-    const query = params.toString();
-    return query ? `?${query}` : '';
 }
 
 export const listLogs = (filter: LogsFilter) =>

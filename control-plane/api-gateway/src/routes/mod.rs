@@ -56,6 +56,7 @@ pub mod ssh_certificates;
 pub mod sso;
 pub mod system;
 pub mod topology;
+pub mod traces;
 pub mod update;
 pub mod update_rollout;
 pub mod users;
@@ -186,7 +187,8 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(agents::agents_unmetered_routes())
         .merge(agent_logs::agent_logs_routes())
         .merge(resource_group_agent::resource_groups_agent_routes())
-        .merge(agent_stream::agent_stream_routes());
+        .merge(agent_stream::agent_stream_routes())
+        .merge(traces::traces_agent_routes());
 
     let rate_limited_router = Router::new()
         .merge(agent_proxy::agent_proxy_routes())
@@ -218,6 +220,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(dns_records::dns_records_router())
         .merge(logs::logs_routes())
         .merge(topology::topology_routes())
+        .merge(traces::traces_routes())
         .merge(settings::settings_routes())
         .merge(master_scheduling::master_scheduling_routes())
         .merge(exports::exports_routes())
