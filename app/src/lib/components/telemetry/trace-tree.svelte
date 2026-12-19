@@ -2,7 +2,7 @@
     import { SvelteSet } from "svelte/reactivity";
     import { ChevronDown, ChevronUp } from "@lucide/svelte";
     import type { Span } from "$lib/api/telemetry";
-    import { formatDuration, serviceColor, spanOperation, spanTree, TIMELINE_TICKS } from "$lib/utils/telemetry";
+    import { formatDuration, spanCategory, spanOperation, spanTree, TIMELINE_TICKS } from "$lib/utils/telemetry";
 
     const PERCENT = 100;
     const MIN_BAR_PERCENT = 0.4;
@@ -14,7 +14,6 @@
 
     const collapsed = new SvelteSet<string>();
     const nodes = $derived(spanTree(spans, collapsed));
-    const services = $derived([...new Set(spans.map((span) => span.service))]);
     const scale = $derived(Math.max(1, durationMs));
     const needle = $derived(query.trim().toLowerCase());
 
@@ -40,7 +39,7 @@
     {#each nodes as node (node.span.span_id)}
         {@const span = node.span}
         {@const left = startFraction(span)}
-        <div class="tl-row" class:tl-row--dim={!matches(span)} role="treeitem" aria-selected={selectedId === span.span_id} aria-expanded={node.childCount ? !collapsed.has(span.span_id) : undefined}>
+        <div class="tl-row" class:tl-row--dim={!matches(span)} class:tl-row--error={span.error} data-category={spanCategory(span)} role="treeitem" aria-selected={selectedId === span.span_id} aria-expanded={node.childCount ? !collapsed.has(span.span_id) : undefined}>
             <button class="tl-row__hit" type="button" aria-label="Show span {span.name}" onclick={() => onselect(span)}></button>
             <div class="tl-row__tree">
                 {#each node.guides.slice(1) as line, index (index)}<span class="tl-guide" class:tl-guide--line={line}></span>{/each}
@@ -51,11 +50,11 @@
                         {#if collapsed.has(span.span_id)}<ChevronDown aria-hidden="true" />{:else}<ChevronUp aria-hidden="true" />{/if}
                     </button>
                 {/if}
-                <span class="tl-dot" class:tl-dot--error={span.error} style="background: {serviceColor(span.service, services)}"></span>
+                <span class="tl-dot"></span>
                 <span class="tl-row__label" title="{spanOperation(span)} - {span.name}"><b>{spanOperation(span)}</b> - {span.name}</span>
             </div>
             <div class="tl-row__time">
-                <span class="tl-bar" class:tl-bar--error={span.error} style="left: {left * PERCENT}%; width: {widthPercent(span)}%; background: {serviceColor(span.service, services)}"></span>
+                <span class="tl-bar" style="left: {left * PERCENT}%; width: {widthPercent(span)}%"></span>
                 {#if left > LABEL_FLIP_FRACTION}
                     <span class="tl-bar__label" style="right: {(1 - left) * PERCENT}%">{formatDuration(span.duration_ms)}</span>
                 {:else}

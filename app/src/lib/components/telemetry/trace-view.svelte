@@ -5,6 +5,7 @@
     import CopyableId from "$lib/components/design-system/copyable-id.svelte";
     import EmptyState from "$lib/components/design-system/empty-state.svelte";
     import ErrorState from "$lib/components/design-system/error-state.svelte";
+    import SummaryStrip, { type SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
     import SideDrawer from "$lib/components/shell/side-drawer.svelte";
     import { formatAge } from "$lib/utils/format";
     import { formatDuration } from "$lib/utils/telemetry";
@@ -18,13 +19,13 @@
     let query = $state("");
     let selected = $state<Span | null>(null);
 
-    const stats = $derived(
+    const stats = $derived<SummaryItem[]>(
         trace
             ? [
-                  ["Spans", String(trace.span_count)],
-                  ["Errors", String(trace.spans.filter((span) => span.error).length)],
-                  ["Age", formatAge(trace.started_at)],
-                  ["Duration", formatDuration(trace.duration_ms)],
+                  { label: "Duration", value: formatDuration(trace.duration_ms), detail: "end to end" },
+                  { label: "Spans", value: trace.span_count, detail: "recorded" },
+                  { label: "Errors", value: trace.spans.filter((span) => span.error).length, detail: "failed spans" },
+                  { label: "Age", value: formatAge(trace.started_at), detail: "ago" },
               ]
             : [],
     );
@@ -43,15 +44,9 @@
         {:else if error}
             <ErrorState message={error} {onretry} />
         {:else}
+            {#if trace}<SummaryStrip items={stats} label="Trace summary" />{/if}
             <div class="tl-view__bar">
                 {#if trace}<CopyableId id={trace.trace_id} label="Copy trace ID" />{/if}
-                <dl class="tl-view__stats">
-                    {#each stats as [label, value] (label)}
-                        <div><dt>{label}</dt><dd>{value}</dd></div>
-                    {/each}
-                </dl>
-            </div>
-            <div class="tl-view__bar">
                 {@render toolbar?.()}
                 <label class="cx-search-field">
                     <Search class="cx-i" aria-hidden="true" />
