@@ -26,7 +26,6 @@ use crate::{
 };
 
 pub const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
-const MAX_SPANS_PER_EXPORT: usize = 10_000;
 const PROTOBUF: &str = "application/x-protobuf";
 const DEFAULT_WINDOW_HOURS: i64 = 24;
 const MAX_WINDOW_DAYS: i64 = 30;
@@ -70,16 +69,18 @@ pub async fn ingest_traces(
         ));
     }
     ensure_source(&state, &agent, group_id, query.source_workload_id).await?;
-    let rows = traces::otlp::decode(&body).map_err(|e| {
-        tracing::warn!(error = %e, resource_group_id = %group_id, "rejected malformed trace export");
-        error(StatusCode::BAD_REQUEST, "malformed otlp trace export")
+    let rows = traces::otlp::decode(&body, Utc::now().naive_utc()).map_err(|e| {
+        tracing::warn!(error = %e, resource_group_id = %group_id, "rejected trace export");
+        match e {
+            traces::otlp::DecodeError::TooManySpans(_) => error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "too many spans in one export",
+            ),
+            traces::otlp::DecodeError::Malformed(_) => {
+                error(StatusCode::BAD_REQUEST, "malformed otlp trace export")
+            }
+        }
     })?;
-    if rows.len() > MAX_SPANS_PER_EXPORT {
-        return Err(error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "too many spans in one export",
-        ));
-    }
     traces::store::insert(&state.db_conn, group_id, query.source_workload_id, &rows)
         .await
         .map_err(internal)?;

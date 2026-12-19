@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDateTime};
+use chrono::{DateTime, Duration, NaiveDateTime};
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value::Value, KeyValue};
 use opentelemetry_proto::tonic::trace::v1::{span::SpanKind, status::StatusCode, Span};
@@ -7,8 +7,13 @@ use serde_json::{Map, Value as Json};
 
 const TRACE_ID_BYTES: usize = 16;
 const SPAN_ID_BYTES: usize = 8;
+const MAX_SPANS: usize = 2_000;
 const MAX_ATTRIBUTES: usize = 64;
+const MAX_RESOURCE_ATTRIBUTES: usize = 16;
 const MAX_TEXT_CHARS: usize = 1024;
+const MAX_RESOURCE_TEXT_CHARS: usize = 256;
+const MAX_SPAN_AGE_DAYS: i64 = 7;
+const MAX_CLOCK_SKEW_MINUTES: i64 = 60;
 const SERVER_ERROR_STATUS: i64 = 500;
 const NANOS_PER_MICRO: u64 = 1_000;
 const NANOS_PER_SECOND: u64 = 1_000_000_000;
@@ -31,13 +36,65 @@ pub struct SpanRow {
     pub attributes: Map<String, Json>,
 }
 
-pub fn decode(body: &[u8]) -> Result<Vec<SpanRow>, prost::DecodeError> {
-    let request = ExportTraceServiceRequest::decode(body)?;
-    let mut rows = Vec::new();
+#[derive(Debug)]
+pub enum DecodeError {
+    Malformed(prost::DecodeError),
+    TooManySpans(usize),
+}
+
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Malformed(error) => write!(formatter, "malformed otlp export: {error}"),
+            Self::TooManySpans(count) => write!(
+                formatter,
+                "export holds {count} spans, limit is {MAX_SPANS}"
+            ),
+        }
+    }
+}
+
+struct Window {
+    earliest: NaiveDateTime,
+    latest: NaiveDateTime,
+}
+
+impl Window {
+    fn around(now: NaiveDateTime) -> Self {
+        Self {
+            earliest: now - Duration::days(MAX_SPAN_AGE_DAYS),
+            latest: now + Duration::minutes(MAX_CLOCK_SKEW_MINUTES),
+        }
+    }
+
+    fn admits(&self, start: NaiveDateTime, end: NaiveDateTime) -> bool {
+        start >= self.earliest && end <= self.latest && start <= end
+    }
+}
+
+pub fn decode(body: &[u8], now: NaiveDateTime) -> Result<Vec<SpanRow>, DecodeError> {
+    let request = ExportTraceServiceRequest::decode(body).map_err(DecodeError::Malformed)?;
+    let total: usize = request
+        .resource_spans
+        .iter()
+        .flat_map(|resource_spans| &resource_spans.scope_spans)
+        .map(|scope_spans| scope_spans.spans.len())
+        .sum();
+    if total > MAX_SPANS {
+        return Err(DecodeError::TooManySpans(total));
+    }
+    let window = Window::around(now);
+    let mut rows = Vec::with_capacity(total);
     for resource_spans in request.resource_spans {
         let resource = resource_spans
             .resource
-            .map(|resource| attributes(&resource.attributes))
+            .map(|resource| {
+                attributes(
+                    &resource.attributes,
+                    MAX_RESOURCE_ATTRIBUTES,
+                    MAX_RESOURCE_TEXT_CHARS,
+                )
+            })
             .unwrap_or_default();
         let service =
             text(resource.get("service.name")).unwrap_or_else(|| UNKNOWN_SERVICE.to_string());
@@ -46,14 +103,19 @@ pub fn decode(body: &[u8]) -> Result<Vec<SpanRow>, prost::DecodeError> {
                 scope_spans
                     .spans
                     .iter()
-                    .filter_map(|span| row(span, &service, &resource)),
+                    .filter_map(|span| row(span, &service, &resource, &window)),
             );
         }
     }
     Ok(rows)
 }
 
-fn row(span: &Span, service: &str, resource: &Map<String, Json>) -> Option<SpanRow> {
+fn row(
+    span: &Span,
+    service: &str,
+    resource: &Map<String, Json>,
+    window: &Window,
+) -> Option<SpanRow> {
     if span.trace_id.len() != TRACE_ID_BYTES || span.span_id.len() != SPAN_ID_BYTES {
         return None;
     }
@@ -62,11 +124,16 @@ fn row(span: &Span, service: &str, resource: &Map<String, Json>) -> Option<SpanR
         SPAN_ID_BYTES => Some(hex(&span.parent_span_id)),
         _ => return None,
     };
-    let mut merged = resource.clone();
-    merged.extend(attributes(&span.attributes));
-    merged = merged.into_iter().take(MAX_ATTRIBUTES).collect();
-    let status_code = integer(merged.get("http.response.status_code"))
-        .or_else(|| integer(merged.get("http.status_code")));
+    let start_time = timestamp(span.start_time_unix_nano)?;
+    if !window.admits(start_time, timestamp(span.end_time_unix_nano)?) {
+        return None;
+    }
+    let own = attributes(&span.attributes, span.attributes.len(), MAX_TEXT_CHARS);
+    let lookup = |key: &str| own.get(key).or_else(|| resource.get(key));
+    let status_code = integer(lookup("http.response.status_code"))
+        .or_else(|| integer(lookup("http.status_code")));
+    let http_method = text(lookup("http.request.method")).or_else(|| text(lookup("http.method")));
+    let http_route = text(lookup("http.route"));
     let failed = span
         .status
         .as_ref()
@@ -75,21 +142,30 @@ fn row(span: &Span, service: &str, resource: &Map<String, Json>) -> Option<SpanR
         trace_id: hex(&span.trace_id),
         span_id: hex(&span.span_id),
         parent_span_id,
-        service: clip(service),
-        name: clip(&span.name),
+        service: clip(service, MAX_TEXT_CHARS),
+        name: clip(&span.name, MAX_TEXT_CHARS),
         kind: kind(span.kind),
-        start_time: timestamp(span.start_time_unix_nano)?,
+        start_time,
         duration_us: (span
             .end_time_unix_nano
             .saturating_sub(span.start_time_unix_nano)
             / NANOS_PER_MICRO) as i64,
-        http_method: text(merged.get("http.request.method"))
-            .or_else(|| text(merged.get("http.method"))),
-        http_route: text(merged.get("http.route")),
+        http_method,
+        http_route,
         status_code: status_code.and_then(|code| i32::try_from(code).ok()),
         error: failed || status_code.is_some_and(|code| code >= SERVER_ERROR_STATUS),
-        attributes: merged,
+        attributes: merged(own.into_iter().take(MAX_ATTRIBUTES).collect(), resource),
     })
+}
+
+fn merged(mut own: Map<String, Json>, resource: &Map<String, Json>) -> Map<String, Json> {
+    for (key, value) in resource {
+        if own.len() >= MAX_ATTRIBUTES {
+            break;
+        }
+        own.entry(key.clone()).or_insert_with(|| value.clone());
+    }
+    own
 }
 
 fn kind(value: i32) -> &'static str {
@@ -108,16 +184,22 @@ fn timestamp(unix_nanos: u64) -> Option<NaiveDateTime> {
         .map(|time| time.naive_utc())
 }
 
-fn attributes(pairs: &[KeyValue]) -> Map<String, Json> {
+fn attributes(pairs: &[KeyValue], limit: usize, chars: usize) -> Map<String, Json> {
     pairs
         .iter()
-        .filter_map(|pair| Some((clip(&pair.key), json(pair.value.as_ref()?.value.as_ref()?)?)))
+        .filter_map(|pair| {
+            Some((
+                clip(&pair.key, chars),
+                json(pair.value.as_ref()?.value.as_ref()?, chars)?,
+            ))
+        })
+        .take(limit)
         .collect()
 }
 
-fn json(value: &Value) -> Option<Json> {
+fn json(value: &Value, chars: usize) -> Option<Json> {
     match value {
-        Value::StringValue(text) => Some(Json::String(clip(text))),
+        Value::StringValue(text) => Some(Json::String(clip(text, chars))),
         Value::BoolValue(flag) => Some(Json::Bool(*flag)),
         Value::IntValue(number) => Some(Json::from(*number)),
         Value::DoubleValue(number) => serde_json::Number::from_f64(*number).map(Json::Number),
@@ -125,9 +207,9 @@ fn json(value: &Value) -> Option<Json> {
             let items: Vec<Json> = array
                 .values
                 .iter()
-                .filter_map(|item| json(item.value.as_ref()?))
+                .filter_map(|item| json(item.value.as_ref()?, chars))
                 .collect();
-            Some(Json::String(clip(&Json::Array(items).to_string())))
+            Some(Json::String(clip(&Json::Array(items).to_string(), chars)))
         }
         Value::KvlistValue(_) | Value::BytesValue(_) | Value::StringValueStrindex(_) => None,
     }
@@ -145,8 +227,8 @@ fn integer(value: Option<&Json>) -> Option<i64> {
     }
 }
 
-fn clip(text: &str) -> String {
-    text.chars().take(MAX_TEXT_CHARS).collect()
+fn clip(text: &str, chars: usize) -> String {
+    text.chars().take(chars).collect()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -161,6 +243,10 @@ mod tests {
     use opentelemetry_proto::tonic::trace::v1::{ResourceSpans, ScopeSpans, Status};
 
     const START: u64 = 1_766_140_000_000_000_000;
+
+    fn now() -> NaiveDateTime {
+        timestamp(START).unwrap()
+    }
 
     fn attribute(key: &str, value: Value) -> KeyValue {
         KeyValue {
@@ -211,7 +297,7 @@ mod tests {
             attribute("http.route", Value::StringValue("/orders".into())),
             attribute("http.response.status_code", Value::IntValue(200)),
         ];
-        let rows = decode(&encode(vec![span(1, None, attributes)])).unwrap();
+        let rows = decode(&encode(vec![span(1, None, attributes)]), now()).unwrap();
         let row = &rows[0];
         assert_eq!(row.service, "orders");
         assert_eq!(row.trace_id, "07".repeat(TRACE_ID_BYTES));
@@ -240,7 +326,7 @@ mod tests {
                 Value::StringValue("503".into()),
             )],
         );
-        let rows = decode(&encode(vec![failed, server_error])).unwrap();
+        let rows = decode(&encode(vec![failed, server_error]), now()).unwrap();
         assert!(rows.iter().all(|row| row.error));
         assert_eq!(rows[1].parent_span_id, Some("01".repeat(SPAN_ID_BYTES)));
     }
@@ -251,7 +337,9 @@ mod tests {
         short.span_id = vec![1; 3];
         let mut bad_parent = span(2, None, vec![]);
         bad_parent.parent_span_id = vec![1; 5];
-        assert!(decode(&encode(vec![short, bad_parent])).unwrap().is_empty());
+        assert!(decode(&encode(vec![short, bad_parent]), now())
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -263,7 +351,7 @@ mod tests {
             "db.statement",
             Value::StringValue("x".repeat(5000)),
         ));
-        let rows = decode(&encode(vec![span(1, None, attributes)])).unwrap();
+        let rows = decode(&encode(vec![span(1, None, attributes)]), now()).unwrap();
         assert_eq!(rows[0].attributes.len(), MAX_ATTRIBUTES);
         assert!(rows[0].attributes.values().all(|value| value
             .as_str()
@@ -271,7 +359,69 @@ mod tests {
     }
 
     #[test]
+    fn http_fields_survive_attribute_truncation() {
+        let mut attributes: Vec<KeyValue> = (0..100)
+            .map(|index| attribute(&format!("a{index:03}"), Value::BoolValue(true)))
+            .collect();
+        attributes.push(attribute(
+            "http.route",
+            Value::StringValue("/orders".into()),
+        ));
+        let rows = decode(&encode(vec![span(1, None, attributes)]), now()).unwrap();
+        assert_eq!(rows[0].http_route.as_deref(), Some("/orders"));
+    }
+
+    #[test]
+    fn resource_attributes_are_capped_before_they_are_shared() {
+        let mut request =
+            ExportTraceServiceRequest::decode(encode(vec![span(1, None, vec![])]).as_slice())
+                .unwrap();
+        let resource = request.resource_spans[0].resource.as_mut().unwrap();
+        resource.attributes.extend((0..500).map(|index| {
+            attribute(
+                &format!("r{index:03}"),
+                Value::StringValue("v".repeat(2000)),
+            )
+        }));
+        let rows = decode(&request.encode_to_vec(), now()).unwrap();
+        let shared: Vec<&Json> = rows[0]
+            .attributes
+            .iter()
+            .filter(|(key, _)| key.starts_with('r'))
+            .map(|(_, value)| value)
+            .collect();
+        assert!(shared.len() < MAX_RESOURCE_ATTRIBUTES);
+        assert!(shared
+            .iter()
+            .all(|value| value.as_str().unwrap().chars().count() == MAX_RESOURCE_TEXT_CHARS));
+    }
+
+    #[test]
+    fn oversized_exports_are_refused_before_rows_are_built() {
+        let spans = (0..=MAX_SPANS)
+            .map(|index| span((index % 200) as u8, None, vec![]))
+            .collect();
+        assert!(
+            matches!(decode(&encode(spans), now()), Err(DecodeError::TooManySpans(count)) if count == MAX_SPANS + 1)
+        );
+    }
+
+    #[test]
+    fn spans_outside_the_accepted_window_are_dropped() {
+        let mut future = span(1, None, vec![]);
+        future.start_time_unix_nano = START + 2 * 3_600 * NANOS_PER_SECOND;
+        future.end_time_unix_nano = future.start_time_unix_nano + 1;
+        let mut ancient = span(2, None, vec![]);
+        ancient.start_time_unix_nano = START - 8 * 86_400 * NANOS_PER_SECOND;
+        let mut reversed = span(3, None, vec![]);
+        reversed.end_time_unix_nano = START - 1;
+        assert!(decode(&encode(vec![future, ancient, reversed]), now())
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
     fn garbage_is_a_decode_error() {
-        assert!(decode(&[0xff, 0xff, 0xff]).is_err());
+        assert!(decode(&[0xff, 0xff, 0xff], now()).is_err());
     }
 }
