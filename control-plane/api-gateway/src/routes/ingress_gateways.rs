@@ -114,9 +114,14 @@ pub fn provider_endpoint(agent_port: u16, group_id: Uuid, gateway_id: Uuid) -> S
 
 pub fn gateway_environment(
     provider_endpoint: &str,
+    traces_endpoint: &str,
     acme: Option<(&str, &str)>,
 ) -> HashMap<String, String> {
     let mut env = HashMap::from([
+        (
+            "TRAEFIK_TRACING_OTLP_HTTP_ENDPOINT".to_string(),
+            traces_endpoint.to_string(),
+        ),
         (
             "TRAEFIK_ENTRYPOINTS_WEB_ADDRESS".to_string(),
             ":80".to_string(),
@@ -322,9 +327,11 @@ async fn schedule_workload(
     gateway_id: Uuid,
 ) -> Result<Uuid, ApiError> {
     let endpoint = provider_endpoint(agent_port(), group_id, gateway_id);
+    let traces = csfx_agent_api::trace_export_url(&group_id.to_string(), agent_port());
     let acme = acme_settings();
     let env = gateway_environment(
         &endpoint,
+        &traces,
         acme.as_ref()
             .map(|(resolver, email)| (resolver.as_str(), email.as_str())),
     );
@@ -549,14 +556,17 @@ mod tests {
     #[test]
     fn environment_points_traefik_at_the_agent_endpoint() {
         let endpoint = provider_endpoint(7443, Uuid::nil(), Uuid::from_u128(1));
-        let env = gateway_environment(&endpoint, Some(("letsencrypt", "ops@example.com")));
+        let traces = csfx_agent_api::trace_export_url(&Uuid::nil().to_string(), 7443);
+        let env = gateway_environment(&endpoint, &traces, Some(("letsencrypt", "ops@example.com")));
         assert_eq!(env["TRAEFIK_PROVIDERS_HTTP_ENDPOINT"], endpoint);
+        assert_eq!(env["TRAEFIK_TRACING_OTLP_HTTP_ENDPOINT"], traces);
+        assert!(traces.ends_with(":7443/otlp/00000000-0000-0000-0000-000000000000/v1/traces"));
         assert!(endpoint.contains(":7443/ingress-config/"));
         assert_eq!(
             env["TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL"],
             "ops@example.com"
         );
-        assert!(!gateway_environment(&endpoint, None)
+        assert!(!gateway_environment(&endpoint, &traces, None)
             .keys()
             .any(|key| key.contains("CERTIFICATESRESOLVERS")));
     }

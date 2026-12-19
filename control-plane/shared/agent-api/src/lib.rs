@@ -9,6 +9,10 @@ pub fn ssh_principal(agent_id: Uuid) -> String {
     format!("node-{agent_id}")
 }
 
+pub fn trace_export_url(resource_group_id: &str, agent_port: u16) -> String {
+    format!("http://csfx.svc.{resource_group_id}.internal:{agent_port}/otlp/{resource_group_id}/v1/traces")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegisterRequest {
     pub registration_token: String,

@@ -70,12 +70,6 @@ pub async fn relay(
     }
 }
 
-pub fn exporter_url(resource_group_id: &str, port: u16) -> String {
-    format!(
-        "http://csfx.svc.{resource_group_id}.internal:{port}/otlp/{resource_group_id}/v1/traces"
-    )
-}
-
 pub fn with_exporter(
     workload: &AssignedWorkload,
     port: Option<u16>,
@@ -90,7 +84,7 @@ pub fn with_exporter(
     if !USER_EXPORTER_KEYS.iter().any(|key| env.contains_key(*key)) {
         env.insert(
             "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT".to_string(),
-            exporter_url(group, port),
+            csfx_agent_api::trace_export_url(group, port),
         );
         env.insert(
             "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL".to_string(),
