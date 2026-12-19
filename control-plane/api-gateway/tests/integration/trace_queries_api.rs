@@ -128,6 +128,11 @@ async fn restricted_roles_only_see_their_resource_groups() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = get(&harness, &token, "/api/telemetry/traces/not-a-trace").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let huge_offset = format!("/api/telemetry/traces?offset={}", u64::MAX);
+    let (status, _) = get(&harness, &token, &huge_offset).await;
+    assert_eq!(status, StatusCode::OK);
 
     let outsider = scoped_role(&harness, &["resource_groups.view"], None).await;
     let outsider_token = token_with_role(&harness, &outsider).await;

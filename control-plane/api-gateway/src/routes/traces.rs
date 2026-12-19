@@ -31,6 +31,8 @@ const DEFAULT_WINDOW_HOURS: i64 = 24;
 const MAX_WINDOW_DAYS: i64 = 30;
 const DEFAULT_PAGE: u64 = 25;
 const MAX_PAGE: u64 = 200;
+const MAX_OFFSET: u64 = 100_000;
+const TRACE_ID_HEX_CHARS: usize = 32;
 
 #[derive(Debug, Default, Deserialize)]
 pub struct TelemetryQuery {
@@ -173,7 +175,7 @@ pub async fn list_traces(
             .min_duration_ms
             .filter(|ms| ms.is_finite() && *ms > 0.0),
         limit: query.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE),
-        offset: query.offset.unwrap_or(0),
+        offset: query.offset.unwrap_or(0).min(MAX_OFFSET),
     };
     traces::listing::list(&state.db_conn, &trace_query)
         .await
@@ -187,12 +189,19 @@ pub async fn get_trace(
     Path(trace_id): Path<String>,
     Query(query): Query<TelemetryQuery>,
 ) -> Result<Json<TraceDetail>, ApiError> {
+    if !is_trace_id(&trace_id) {
+        return Err(error(StatusCode::NOT_FOUND, "trace not found"));
+    }
     let scope = scope(&state, claims.user_id, query.resource_group_id).await?;
     traces::listing::detail(&state.db_conn, &scope, &trace_id)
         .await
         .map_err(internal)?
         .map(Json)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "trace not found"))
+}
+
+fn is_trace_id(text: &str) -> bool {
+    text.len() == TRACE_ID_HEX_CHARS && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 pub fn traces_routes() -> Router<AppState> {
@@ -207,4 +216,17 @@ pub fn traces_agent_routes() -> Router<AppState> {
         "/resource-groups/{id}/traces",
         post(ingest_traces).layer(DefaultBodyLimit::max(MAX_EXPORT_BYTES)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_trace_id;
+
+    #[test]
+    fn trace_ids_are_32_hex_characters() {
+        assert!(is_trace_id(&"0a".repeat(16)));
+        assert!(is_trace_id(&"0A".repeat(16)));
+        assert!(!is_trace_id(&"0a".repeat(15)));
+        assert!(!is_trace_id(&format!("{}%", "0".repeat(31))));
+    }
 }
