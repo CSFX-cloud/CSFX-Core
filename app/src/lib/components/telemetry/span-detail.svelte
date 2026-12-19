@@ -3,7 +3,7 @@
     import type { Span } from "$lib/api/telemetry";
     import CopyableId from "$lib/components/design-system/copyable-id.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
-    import { attributeRows, formatDuration, spanOperation } from "$lib/utils/telemetry";
+    import { attributeRows, formatDuration, isRedacted, spanOperation } from "$lib/utils/telemetry";
 
     const INDENT_PX = 14;
 
@@ -36,7 +36,7 @@
             {#each rows as row (row.key)}
                 <div style="padding-left: {row.depth * INDENT_PX}px">
                     <dt>{row.label}</dt>
-                    {#if row.value !== null}<dd>{row.value}</dd>{/if}
+                    {#if row.value !== null}<dd class:tl-redacted={isRedacted(row.value)}>{row.value}</dd>{/if}
                 </div>
             {/each}
         </dl>

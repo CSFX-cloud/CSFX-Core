@@ -76,7 +76,7 @@ const call = (from: string, target: string, method: string, route: string, start
     start,
     share,
     fails,
-    attributes: { "http.request.method": method, "url.full": `http://${target}${route}`, "server.address": target },
+    attributes: { "http.request.method": method, "url.full": `http://${target}${route}?session=***`, "server.address": target, "http.request.header.authorization": "[redacted]" },
     children: [http(target, method, route, 0.04, 0.92, children, fails)],
 });
 

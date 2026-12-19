@@ -52,3 +52,4 @@
 .tl-attributes>div{display:flex;justify-content:space-between;gap:var(--space-3);padding:4px 0;border-top:1px solid var(--border-100)}
 .tl-attributes dt{flex:none;color:var(--ink-muted)}
 .tl-attributes dd{min-width:0;margin:0;color:var(--ink);text-align:right;overflow-wrap:anywhere}
+.tl-attributes dd.tl-redacted{color:var(--ink-muted);font-style:italic}

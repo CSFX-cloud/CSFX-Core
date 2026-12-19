@@ -64,6 +64,12 @@ export function endpointKey(endpoint: EndpointLatency): string {
     return `${endpoint.service} ${endpoint.method} ${endpoint.route}`;
 }
 
+const REDACTION_MARKERS = ['[redacted]', '***'];
+
+export function isRedacted(value: string): boolean {
+    return REDACTION_MARKERS.some((marker) => value.includes(marker));
+}
+
 export const TIMELINE_TICKS = [0, 0.25, 0.5, 0.75];
 
 function childrenByParent(spans: Span[]): Map<string | null, Span[]> {
