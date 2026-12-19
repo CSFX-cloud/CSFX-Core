@@ -2,20 +2,49 @@ use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header::CONTENT_TYPE, HeaderMap, StatusCode},
-    routing::post,
+    response::Json,
+    routing::{get, post},
     Router,
 };
+use chrono::{DateTime, Duration, Utc};
 use entity::entities::workloads;
 use sea_orm::EntityTrait;
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::cluster::{error, internal, ApiError};
-use crate::{auth::agent::AgentApiKey, traces, AppState};
+use crate::{
+    auth::{agent::AgentApiKey, group_scope, rbac::CanViewWorkloads},
+    rbac_service::ResourceGroupAccess,
+    traces::{
+        self,
+        filter::{Scope, SpanFilter},
+        latency::LatencyOverview,
+        listing::{TraceDetail, TraceList, TraceQuery},
+    },
+    AppState,
+};
 
 pub const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_SPANS_PER_EXPORT: usize = 10_000;
 const PROTOBUF: &str = "application/x-protobuf";
+const DEFAULT_WINDOW_HOURS: i64 = 24;
+const MAX_WINDOW_DAYS: i64 = 30;
+const DEFAULT_PAGE: u64 = 25;
+const MAX_PAGE: u64 = 200;
+
+#[derive(Debug, Default, Deserialize)]
+pub struct TelemetryQuery {
+    resource_group_id: Option<Uuid>,
+    from: Option<DateTime<Utc>>,
+    service: Option<String>,
+    q: Option<String>,
+    #[serde(default)]
+    errors_only: bool,
+    min_duration_ms: Option<f64>,
+    limit: Option<u64>,
+    offset: Option<u64>,
+}
 
 #[derive(Debug, Deserialize)]
 pub struct IngestQuery {
@@ -79,6 +108,97 @@ async fn ensure_source(
         StatusCode::FORBIDDEN,
         "workload is not hosted by this agent in that resource group",
     ))
+}
+
+async fn scope(
+    state: &AppState,
+    user_id: Uuid,
+    requested: Option<Uuid>,
+) -> Result<Scope, ApiError> {
+    let access = group_scope::resource_group_access(state, user_id).await?;
+    match (requested, access) {
+        (Some(group), access) if access.allows(group) => Ok(Scope::Groups(vec![group])),
+        (Some(_), _) => Err(error(
+            StatusCode::FORBIDDEN,
+            "this role has no access to that resource group",
+        )),
+        (None, ResourceGroupAccess::All) => Ok(Scope::All),
+        (None, ResourceGroupAccess::Only(groups)) => {
+            Ok(Scope::Groups(groups.iter().copied().collect()))
+        }
+    }
+}
+
+async fn span_filter(
+    state: &AppState,
+    user_id: Uuid,
+    query: &TelemetryQuery,
+) -> Result<SpanFilter, ApiError> {
+    let now = Utc::now();
+    let from = query
+        .from
+        .unwrap_or(now - Duration::hours(DEFAULT_WINDOW_HOURS))
+        .max(now - Duration::days(MAX_WINDOW_DAYS));
+    let scope = scope(state, user_id, query.resource_group_id).await?;
+    Ok(SpanFilter::new(
+        scope,
+        from.naive_utc(),
+        query.service.clone(),
+        query.q.clone(),
+    ))
+}
+
+pub async fn latency(
+    CanViewWorkloads(claims): CanViewWorkloads,
+    State(state): State<AppState>,
+    Query(query): Query<TelemetryQuery>,
+) -> Result<Json<LatencyOverview>, ApiError> {
+    let filter = span_filter(&state, claims.user_id, &query).await?;
+    traces::latency::overview(&state.db_conn, &filter, Utc::now().naive_utc())
+        .await
+        .map(Json)
+        .map_err(internal)
+}
+
+pub async fn list_traces(
+    CanViewWorkloads(claims): CanViewWorkloads,
+    State(state): State<AppState>,
+    Query(query): Query<TelemetryQuery>,
+) -> Result<Json<TraceList>, ApiError> {
+    let trace_query = TraceQuery {
+        spans: span_filter(&state, claims.user_id, &query).await?,
+        errors_only: query.errors_only,
+        min_duration_ms: query
+            .min_duration_ms
+            .filter(|ms| ms.is_finite() && *ms > 0.0),
+        limit: query.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE),
+        offset: query.offset.unwrap_or(0),
+    };
+    traces::listing::list(&state.db_conn, &trace_query)
+        .await
+        .map(Json)
+        .map_err(internal)
+}
+
+pub async fn get_trace(
+    CanViewWorkloads(claims): CanViewWorkloads,
+    State(state): State<AppState>,
+    Path(trace_id): Path<String>,
+    Query(query): Query<TelemetryQuery>,
+) -> Result<Json<TraceDetail>, ApiError> {
+    let scope = scope(&state, claims.user_id, query.resource_group_id).await?;
+    traces::listing::detail(&state.db_conn, &scope, &trace_id)
+        .await
+        .map_err(internal)?
+        .map(Json)
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "trace not found"))
+}
+
+pub fn traces_routes() -> Router<AppState> {
+    Router::new()
+        .route("/telemetry/latency", get(latency))
+        .route("/telemetry/traces", get(list_traces))
+        .route("/telemetry/traces/{trace_id}", get(get_trace))
 }
 
 pub fn traces_agent_routes() -> Router<AppState> {

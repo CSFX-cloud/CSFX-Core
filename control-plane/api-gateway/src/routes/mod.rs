@@ -220,6 +220,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(dns_records::dns_records_router())
         .merge(logs::logs_routes())
         .merge(topology::topology_routes())
+        .merge(traces::traces_routes())
         .merge(settings::settings_routes())
         .merge(master_scheduling::master_scheduling_routes())
         .merge(exports::exports_routes())

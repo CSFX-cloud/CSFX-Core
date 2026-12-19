@@ -34,6 +34,7 @@ mod support_b;
 mod sync_api;
 mod system_api;
 mod topology_api;
+mod trace_queries_api;
 mod traces_api;
 mod vaults_api;
 mod volumes_networks_api;
