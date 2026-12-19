@@ -4,7 +4,8 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 use super::filter::{
-    attribute_text, like_pattern, scope_clause, services, window_clause, Params, Scope, SpanFilter,
+    attribute_text, like_pattern, prefix_pattern, scope_clause, services, window_clause, Params,
+    Scope, SpanFilter,
 };
 
 const MAX_TRACE_SPANS: u32 = 5_000;
@@ -150,7 +151,7 @@ fn filtered_traces(params: &mut Params, query: &TraceQuery) -> String {
     }
     if let Some(search) = &query.spans.search {
         let pattern = params.bind(like_pattern(search));
-        let prefix = params.bind(format!("{}%", search.to_ascii_lowercase()));
+        let prefix = params.bind(prefix_pattern(&search.to_ascii_lowercase()));
         matches.push(format!("(BOOL_OR(name ILIKE {pattern} OR http_route ILIKE {pattern}) OR trace_id LIKE {prefix})"));
     }
     if query.errors_only {

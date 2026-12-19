@@ -77,12 +77,18 @@ pub fn window_clause(params: &mut Params, filter: &SpanFilter) -> String {
     )
 }
 
-pub fn like_pattern(search: &str) -> String {
-    let escaped = search
-        .replace('\\', "\\\\")
+fn escape_like(text: &str) -> String {
+    text.replace('\\', "\\\\")
         .replace('%', "\\%")
-        .replace('_', "\\_");
-    format!("%{escaped}%")
+        .replace('_', "\\_")
+}
+
+pub fn like_pattern(search: &str) -> String {
+    format!("%{}%", escape_like(search))
+}
+
+pub fn prefix_pattern(search: &str) -> String {
+    format!("{}%", escape_like(search))
 }
 
 pub async fn services(db: &DatabaseConnection, filter: &SpanFilter) -> Result<Vec<String>, DbErr> {
@@ -144,5 +150,6 @@ mod tests {
     #[test]
     fn like_wildcards_in_searches_are_escaped() {
         assert_eq!(like_pattern("50%_off\\"), "%50\\%\\_off\\\\%");
+        assert_eq!(prefix_pattern("ab%"), "ab\\%%");
     }
 }
