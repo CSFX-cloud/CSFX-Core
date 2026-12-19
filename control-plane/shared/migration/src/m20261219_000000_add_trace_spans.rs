@@ -26,6 +26,7 @@ const UP: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS idx_trace_spans_endpoints ON trace_spans (resource_group_id, start_time)
      WHERE kind = 'server' AND http_route IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_trace_spans_start ON trace_spans (start_time)",
+    "CREATE INDEX IF NOT EXISTS idx_trace_spans_trace ON trace_spans (trace_id)",
 ];
 
 const DOWN: &[&str] = &["DROP TABLE IF EXISTS trace_spans"];
