@@ -1,7 +1,10 @@
 use axum::{
     body::Bytes,
     extract::{ConnectInfo, Path, State},
-    http::{header::CONTENT_TYPE, HeaderMap, StatusCode},
+    http::{
+        header::{CONTENT_ENCODING, CONTENT_TYPE},
+        HeaderMap, StatusCode,
+    },
 };
 use std::{
     collections::HashMap,
@@ -57,6 +60,13 @@ fn within_budget(group: &str, size: usize) -> bool {
     admit(&mut budgets, group, size, Instant::now())
 }
 
+fn is_uncompressed(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_none_or(|encoding| encoding.trim().eq_ignore_ascii_case("identity"))
+}
+
 fn is_protobuf(headers: &HeaderMap) -> bool {
     headers
         .get(CONTENT_TYPE)
@@ -72,7 +82,7 @@ pub async fn relay(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<([(axum::http::HeaderName, &'static str); 1], Bytes), StatusCode> {
-    if !is_protobuf(&headers) {
+    if !is_protobuf(&headers) || !is_uncompressed(&headers) {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
     let group_id = group_id.to_string();
@@ -127,6 +137,10 @@ pub fn with_exporter(
         env.insert(
             "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL".to_string(),
             "http/protobuf".to_string(),
+        );
+        env.insert(
+            "OTEL_EXPORTER_OTLP_TRACES_COMPRESSION".to_string(),
+            "none".to_string(),
         );
     }
     let service = workload
@@ -204,6 +218,7 @@ mod tests {
             "http://csfx.svc.g1.internal:7443/otlp/g1/v1/traces"
         );
         assert_eq!(env["OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"], "http/protobuf");
+        assert_eq!(env["OTEL_EXPORTER_OTLP_TRACES_COMPRESSION"], "none");
         assert_eq!(env["OTEL_SERVICE_NAME"], "orders");
         assert_eq!(
             env["OTEL_RESOURCE_ATTRIBUTES"],
@@ -247,6 +262,16 @@ mod tests {
             later
         ));
         assert!(!admit(&mut budgets, "a", 1024, later));
+    }
+
+    #[test]
+    fn only_identity_encoding_is_accepted() {
+        let mut headers = HeaderMap::new();
+        assert!(is_uncompressed(&headers));
+        headers.insert(CONTENT_ENCODING, "identity".parse().unwrap());
+        assert!(is_uncompressed(&headers));
+        headers.insert(CONTENT_ENCODING, "gzip".parse().unwrap());
+        assert!(!is_uncompressed(&headers));
     }
 
     #[test]
