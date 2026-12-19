@@ -65,11 +65,37 @@ const http = (service: string, method: string, route: string, start: number, sha
     start,
     share,
     fails,
-    attributes: { "http.request.method": method, "http.route": route },
+    attributes: { "http.request.method": method, "http.route": route, "server.address": service, "csfx.resource_group": "web-prod" },
     children,
 });
 
-const edge = (method: string, route: string, child: SpanTemplate): SpanTemplate => http("nginx-frontend", method, route, 0, 1, [child]);
+const call = (from: string, target: string, method: string, route: string, start: number, share: number, children: SpanTemplate[], fails = false): SpanTemplate => ({
+    service: from,
+    name: `${method} http://${target}${route}`,
+    kind: "client",
+    start,
+    share,
+    fails,
+    attributes: { "http.request.method": method, "url.full": `http://${target}${route}`, "server.address": target },
+    children: [http(target, method, route, 0.04, 0.92, children, fails)],
+});
+
+const step = (service: string, name: string, start: number, share: number, children: SpanTemplate[] = [], fails = false): SpanTemplate => ({
+    service,
+    name,
+    kind: "internal",
+    start,
+    share,
+    fails,
+    attributes: { "code.namespace": `${service}::${name.split(" ")[0]}` },
+    children,
+});
+
+const middleware = (service: string, start: number, share: number, children: SpanTemplate[]): SpanTemplate => step(service, "middleware.session", start, share, children);
+
+const bootstrap = (service: string): SpanTemplate => step(service, "app.bootstrap", 0, 0.03);
+
+const edge = (method: string, route: string, child: SpanTemplate): SpanTemplate => http("nginx-frontend", method, route, 0, 1, [step("nginx-frontend", "tls.handshake", 0, 0.01), child]);
 
 const TEMPLATES: TraceTemplate[] = [
     {
@@ -77,13 +103,23 @@ const TEMPLATES: TraceTemplate[] = [
         errorEvery: 6,
         errorStatus: 502,
         okStatus: 201,
-        root: edge("POST", "/api/checkout", http("api-backend", "POST", "/api/checkout", 0.01, 0.97, [
-            http("auth-service", "POST", "/oauth/introspect", 0.01, 0.08, [cache("GET session:7f3a", 0.1, 0.5)]),
-            cache("GET cart:7f3a", 0.1, 0.02),
-            db("SELECT * FROM products WHERE id = ANY($1)", 0.13, 0.09),
-            http("payments-api", "POST", "/v1/charges", 0.24, 0.62, [db("INSERT INTO charges VALUES ($1, $2, $3)", 0.7, 0.2)], true),
-            db("INSERT INTO orders VALUES ($1, $2)", 0.88, 0.06),
-            { service: "worker-queue", name: "publish order.created", kind: "producer", start: 0.95, share: 0.03, attributes: { "messaging.destination": "orders" } },
+        root: edge("POST", "/api/checkout", http("api-backend", "POST", "/api/checkout", 0.015, 0.97, [
+            bootstrap("api-backend"),
+            middleware("api-backend", 0.03, 0.07, [
+                call("api-backend", "auth-service", "POST", "/oauth/introspect", 0.05, 0.8, [cache("GET session:7f3a", 0.1, 0.4), db("SELECT scopes FROM tokens WHERE id = $1", 0.55, 0.35)]),
+            ]),
+            step("api-backend", "checkout.validate", 0.11, 0.1, [cache("GET cart:7f3a", 0.05, 0.2), db("SELECT * FROM products WHERE id = ANY($1)", 0.3, 0.6)]),
+            step("api-backend", "checkout.payment", 0.22, 0.6, [
+                call("api-backend", "payments-api", "POST", "/v1/charges", 0.02, 0.95, [
+                    bootstrap("payments-api"),
+                    db("SELECT * FROM customers WHERE id = $1", 0.05, 0.1),
+                    step("payments-api", "provider.authorize", 0.18, 0.6, [], true),
+                    db("INSERT INTO charges VALUES ($1, $2, $3)", 0.8, 0.15),
+                ], true),
+            ], true),
+            step("api-backend", "order.create", 0.84, 0.09, [db("INSERT INTO orders VALUES ($1, $2)", 0.1, 0.5), db("UPDATE sessions SET payload = $1 WHERE id = $2", 0.65, 0.3)]),
+            { service: "api-backend", name: "publish order.created", kind: "producer", start: 0.94, share: 0.03, attributes: { "messaging.system": "nats", "messaging.destination": "orders" } },
+            step("api-backend", "cart.clear", 0.97, 0.025, [cache("DEL cart:7f3a", 0.2, 0.6)]),
         ])),
     },
     {
@@ -92,8 +128,10 @@ const TEMPLATES: TraceTemplate[] = [
         errorStatus: 500,
         okStatus: 200,
         root: edge("GET", "/api/products", http("api-backend", "GET", "/api/products", 0.03, 0.94, [
-            cache("GET products:page:1", 0.04, 0.06),
-            db("SELECT id, name, price FROM products ORDER BY rank LIMIT 50", 0.12, 0.7),
+            bootstrap("api-backend"),
+            middleware("api-backend", 0.04, 0.05, [cache("GET session:41bc", 0.1, 0.7)]),
+            cache("GET products:page:1", 0.1, 0.05),
+            db("SELECT id, name, price FROM products ORDER BY rank LIMIT 50", 0.16, 0.66),
             cache("SET products:page:1", 0.85, 0.05),
         ])),
     },
@@ -102,14 +140,18 @@ const TEMPLATES: TraceTemplate[] = [
         errorEvery: 0,
         errorStatus: 500,
         okStatus: 200,
-        root: edge("GET", "/api/products/:id", http("api-backend", "GET", "/api/products/:id", 0.05, 0.9, [cache("GET product:4821", 0.1, 0.35)])),
+        root: edge("GET", "/api/products/:id", http("api-backend", "GET", "/api/products/:id", 0.05, 0.9, [bootstrap("api-backend"), cache("GET product:4821", 0.1, 0.35)])),
     },
     {
         baseMs: 190,
         errorEvery: 11,
         errorStatus: 504,
         okStatus: 200,
-        root: edge("GET", "/search", http("search", "GET", "/search", 0.02, 0.96, [db("SELECT * FROM products WHERE tsv @@ plainto_tsquery($1)", 0.05, 0.88, true)])),
+        root: edge("GET", "/search", http("search", "GET", "/search", 0.02, 0.96, [
+            step("search", "query.parse", 0.01, 0.03),
+            db("SELECT * FROM products WHERE tsv @@ plainto_tsquery($1)", 0.05, 0.8, true),
+            step("search", "results.rank", 0.86, 0.12),
+        ])),
     },
     {
         baseMs: 72,
@@ -118,8 +160,33 @@ const TEMPLATES: TraceTemplate[] = [
         okStatus: 200,
         root: edge("POST", "/oauth/token", http("auth-service", "POST", "/oauth/token", 0.02, 0.95, [
             db("SELECT id, password_hash FROM users WHERE email = $1", 0.05, 0.3),
-            { service: "auth-service", name: "argon2 verify", kind: "internal", start: 0.38, share: 0.48, fails: true },
+            step("auth-service", "argon2.verify", 0.38, 0.48, [], true),
             cache("SET session:9c21", 0.9, 0.06),
+        ])),
+    },
+    {
+        baseMs: 110,
+        errorEvery: 0,
+        errorStatus: 500,
+        okStatus: 200,
+        root: edge("POST", "/api/cart", http("api-backend", "POST", "/api/cart", 0.03, 0.94, [
+            bootstrap("api-backend"),
+            middleware("api-backend", 0.04, 0.08, [cache("GET session:7f3a", 0.1, 0.7)]),
+            db("SELECT price, stock FROM products WHERE id = $1", 0.14, 0.3),
+            cache("HSET cart:7f3a 4821 1", 0.5, 0.08),
+            call("api-backend", "search", "POST", "/recommendations", 0.6, 0.36, [db("SELECT * FROM related_products WHERE product_id = $1", 0.1, 0.8)]),
+        ])),
+    },
+    {
+        baseMs: 150,
+        errorEvery: 0,
+        errorStatus: 500,
+        okStatus: 200,
+        root: edge("GET", "/api/orders", http("api-backend", "GET", "/api/orders", 0.03, 0.94, [
+            bootstrap("api-backend"),
+            middleware("api-backend", 0.04, 0.06, [cache("GET session:41bc", 0.1, 0.7)]),
+            db("SELECT * FROM orders WHERE customer_id = $1 ORDER BY created_at DESC", 0.12, 0.55),
+            call("api-backend", "payments-api", "GET", "/v1/charges", 0.7, 0.26, [db("SELECT status FROM charges WHERE order_id = ANY($1)", 0.1, 0.8)]),
         ])),
     },
 ];
@@ -212,7 +279,7 @@ function traceMatches(trace: TraceDetail, params: URLSearchParams, since: number
     if (Date.parse(trace.started_at) < since || trace.duration_ms < minimum) return false;
     if (params.get("errors_only") === "true" && !trace.error) return false;
     if (service && !trace.spans.some((span) => span.service === service)) return false;
-    return !needle || trace.root_name.toLowerCase().includes(needle) || trace.trace_id.startsWith(needle);
+    return !needle || trace.trace_id.startsWith(needle) || trace.spans.some((span) => span.name.toLowerCase().includes(needle));
 }
 
 function traceList(url: URL): TraceList {

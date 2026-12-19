@@ -1,15 +1,16 @@
 <script lang="ts">
     import { auth } from "$lib/auth/store.svelte";
-    import { getLatencyOverview, type LatencyOverview } from "$lib/api/telemetry";
+    import { getLatencyOverview, type EndpointLatency, type LatencyOverview } from "$lib/api/telemetry";
     import ErrorState from "$lib/components/design-system/error-state.svelte";
     import SummaryStrip, { type SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
     import { hideBreadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import EndpointTable from "$lib/components/telemetry/endpoint-table.svelte";
+    import EndpointTraces from "$lib/components/telemetry/endpoint-traces.svelte";
     import LatencyChart from "$lib/components/telemetry/latency-chart.svelte";
     import TelemetryFilterPanel from "$lib/components/telemetry/telemetry-filter-panel.svelte";
     import { formatPercent } from "$lib/utils/format";
     import { DEFAULT_RANGE, rangeStart } from "$lib/utils/logs";
-    import { errorRate, formatDuration } from "$lib/utils/telemetry";
+    import { endpointKey, errorRate, formatDuration } from "$lib/utils/telemetry";
 
     const REFRESH_INTERVAL_MS = 15_000;
     const PERCENT = 100;
@@ -22,8 +23,11 @@
     let loading = $state(true);
     let refreshing = $state(false);
     let error = $state<string | null>(null);
+    let selected = $state<EndpointLatency | null>(null);
 
     hideBreadcrumb();
+
+    const selectedKey = $derived(selected ? endpointKey(selected) : null);
 
     const totals = $derived.by(() => {
         const endpoints = overview?.endpoints ?? [];
@@ -96,7 +100,8 @@
 
         <div class="db-rail-stack">
             <div class="cx-surface"><LatencyChart points={overview?.series ?? []} wideRange={!NARROW_RANGES.includes(range)} /></div>
-            <EndpointTable endpoints={overview?.endpoints ?? []} {loading} />
+            {#if selected}<EndpointTraces endpoint={selected} from={rangeStart(range)} onclose={() => (selected = null)} />{/if}
+            <EndpointTable endpoints={overview?.endpoints ?? []} {loading} {selectedKey} onselect={(endpoint) => (selected = endpoint)} />
         </div>
     </div>
 </div>

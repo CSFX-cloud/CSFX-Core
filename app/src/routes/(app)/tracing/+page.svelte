@@ -8,7 +8,7 @@
     import SummaryStrip, { type SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
     import { hideBreadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import TelemetryFilterPanel from "$lib/components/telemetry/telemetry-filter-panel.svelte";
-    import TraceDetailPanel from "$lib/components/telemetry/trace-detail-panel.svelte";
+    import TraceView from "$lib/components/telemetry/trace-view.svelte";
     import TraceTable from "$lib/components/telemetry/trace-table.svelte";
     import { DEFAULT_RANGE, rangeStart } from "$lib/utils/logs";
     import { formatDuration } from "$lib/utils/telemetry";
@@ -139,24 +139,21 @@
             <FilterSelect block icon={Timer} label="Duration" options={DURATION_OPTIONS} allLabel="Any duration" bind:value={minDuration} />
         </TelemetryFilterPanel>
 
-        <div class="db-rail-split tl-split" class:db-rail-split--single={!selected}>
-            <div class="db-rail-stack">
-                <TraceTable
-                    traces={list?.traces ?? []}
-                    selectedId={selected?.trace_id ?? null}
-                    {loading}
-                    {offset}
-                    total={list?.total ?? 0}
-                    {pageSize}
-                    onselect={select}
-                    onpage={(next) => (offset = next)}
-                    onsize={(size) => (pageSize = size)}
-                />
-            </div>
-
+        <div class="db-rail-stack">
             {#if selected}
-                <TraceDetailPanel trace={detail} error={detailError} onretry={() => selected && loadDetail(selected.trace_id)} onclose={() => (selected = null)} />
+                <TraceView trace={detail} error={detailError} onretry={() => selected && loadDetail(selected.trace_id)} onclose={() => (selected = null)} />
             {/if}
+            <TraceTable
+                traces={list?.traces ?? []}
+                selectedId={selected?.trace_id ?? null}
+                {loading}
+                {offset}
+                total={list?.total ?? 0}
+                {pageSize}
+                onselect={select}
+                onpage={(next) => (offset = next)}
+                onsize={(size) => (pageSize = size)}
+            />
         </div>
     </div>
 </div>
