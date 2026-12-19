@@ -80,7 +80,10 @@ async fn traces_list_filters_and_open_with_their_spans() {
 
     let trace_id = failed["traces"][0]["trace_id"].as_str().unwrap();
     let (status, detail) = harness
-        .get(&format!("/api/telemetry/traces/{trace_id}"))
+        .get(&format!(
+            "/api/telemetry/traces/{trace_id}?resource_group_id={}",
+            source.group
+        ))
         .await;
     assert_eq!(status, StatusCode::OK, "{detail}");
     assert_eq!(detail["spans"].as_array().unwrap().len(), 2);
