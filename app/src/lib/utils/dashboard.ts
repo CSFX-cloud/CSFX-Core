@@ -44,7 +44,7 @@ export function nodeTone(status: string): Tone {
     return normalized === "offline" ? "danger" : "warning";
 }
 
-export function seriesPaths(samples: UsageHistoryPoint[], key: "cpu" | "memory" | "disk", yMax = MAX_PERCENT): SeriesPaths {
+export function seriesPaths<K extends string>(samples: Record<K, number>[], key: K, yMax = MAX_PERCENT): SeriesPaths {
     if (samples.length < 2) return { line: "", area: "" };
     const step = CHART_WIDTH / (samples.length - 1);
     const points = samples.map((sample, index) => {

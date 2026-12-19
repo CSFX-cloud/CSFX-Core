@@ -48,6 +48,17 @@ export async function api<T>(method: HttpMethod, path: string, body?: unknown): 
     return (text ? JSON.parse(text) : undefined) as T;
 }
 
+export function buildQuery(filter: object): string {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) {
+        if (value !== undefined && value !== null && value !== '') {
+            params.set(key, String(value));
+        }
+    }
+    const query = params.toString();
+    return query ? `?${query}` : '';
+}
+
 export async function openSocketUrl(ticketPath: string, streamPath: string): Promise<string> {
     const { ticket } = await api<{ ticket: string }>('POST', ticketPath);
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
