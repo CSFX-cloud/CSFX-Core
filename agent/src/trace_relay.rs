@@ -3,7 +3,12 @@ use axum::{
     extract::{ConnectInfo, Path, State},
     http::{header::CONTENT_TYPE, HeaderMap, StatusCode},
 };
-use std::{collections::HashMap, net::SocketAddr, sync::LazyLock};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{LazyLock, Mutex, PoisonError},
+    time::Instant,
+};
 use tokio::sync::Semaphore;
 use tracing::warn;
 
@@ -20,7 +25,37 @@ const USER_EXPORTER_KEYS: [&str; 2] = [
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
 ];
 
+// shortcut: one fixed budget per resource group and agent, make it per plan once tenants have quotas
+const BUDGET_BYTES_PER_SECOND: f64 = 1024.0 * 1024.0;
+const BUDGET_BURST_BYTES: f64 = 8.0 * 1024.0 * 1024.0;
+
 static EXPORTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(CONCURRENT_EXPORTS));
+static BUDGETS: LazyLock<Mutex<HashMap<String, Budget>>> = LazyLock::new(Mutex::default);
+
+struct Budget {
+    bytes: f64,
+    refilled: Instant,
+}
+
+fn admit(budgets: &mut HashMap<String, Budget>, group: &str, size: usize, now: Instant) -> bool {
+    let budget = budgets.entry(group.to_string()).or_insert(Budget {
+        bytes: BUDGET_BURST_BYTES,
+        refilled: now,
+    });
+    let earned = now.duration_since(budget.refilled).as_secs_f64() * BUDGET_BYTES_PER_SECOND;
+    budget.bytes = (budget.bytes + earned).min(BUDGET_BURST_BYTES);
+    budget.refilled = now;
+    if budget.bytes < size as f64 {
+        return false;
+    }
+    budget.bytes -= size as f64;
+    true
+}
+
+fn within_budget(group: &str, size: usize) -> bool {
+    let mut budgets = BUDGETS.lock().unwrap_or_else(PoisonError::into_inner);
+    admit(&mut budgets, group, size, Instant::now())
+}
 
 fn is_protobuf(headers: &HeaderMap) -> bool {
     headers
@@ -46,6 +81,9 @@ pub async fn relay(
         warn!(source = %addr, resource_group_id = %group_id, "rejected trace export from unknown guest");
         return Err(StatusCode::FORBIDDEN);
     };
+    if !within_budget(&group_id, body.len()) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
     let Ok(_permit) = EXPORTS.try_acquire() else {
         return Err(StatusCode::TOO_MANY_REQUESTS);
     };
@@ -191,6 +229,24 @@ mod tests {
     fn vms_and_agents_without_a_port_are_left_alone() {
         assert_eq!(with_exporter(&workload(None, "vm"), Some(7443)), None);
         assert_eq!(with_exporter(&workload(None, "container"), None), None);
+    }
+
+    #[test]
+    fn group_budgets_refill_over_time_and_stay_separate() {
+        let mut budgets = HashMap::new();
+        let start = Instant::now();
+        let burst = BUDGET_BURST_BYTES as usize;
+        assert!(admit(&mut budgets, "a", burst, start));
+        assert!(!admit(&mut budgets, "a", 1, start));
+        assert!(admit(&mut budgets, "b", burst, start));
+        let later = start + std::time::Duration::from_secs(1);
+        assert!(admit(
+            &mut budgets,
+            "a",
+            BUDGET_BYTES_PER_SECOND as usize,
+            later
+        ));
+        assert!(!admit(&mut budgets, "a", 1024, later));
     }
 
     #[test]
