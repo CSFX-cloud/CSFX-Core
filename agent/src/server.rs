@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use axum::{
     extract::ws::{Message, WebSocket, WebSocketUpgrade},
-    extract::{ConnectInfo, Path, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, State},
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::{get, post},
@@ -53,16 +53,21 @@ fn management_router(state: ServerState) -> Router {
         .with_state(state)
 }
 
-fn guest_router(state: ServerState) -> Router {
+pub(crate) fn guest_router(state: ServerState) -> Router {
     Router::new()
         .route(
             "/ingress-config/{group_id}/{gateway_id}",
             get(ingress_config_handler),
         )
+        .route(
+            "/otlp/{group_id}/v1/traces",
+            post(crate::trace_relay::relay)
+                .layer(DefaultBodyLimit::max(crate::trace_relay::MAX_EXPORT_BYTES)),
+        )
         .with_state(state)
 }
 
-async fn serve(listener: tokio::net::TcpListener, app: Router) -> Result<()> {
+pub(crate) async fn serve(listener: tokio::net::TcpListener, app: Router) -> Result<()> {
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -439,7 +444,7 @@ pub(super) mod tests {
     use super::*;
     use crate::rg_dns::RgDnsRegistry;
 
-    pub(super) fn state() -> ServerState {
+    pub(crate) fn state() -> ServerState {
         crate::client::install_test_crypto_provider();
         let _tools = crate::testing::FakeTools::install(&[("ip", "exit 0")]);
         let registry = Arc::new(RgDnsRegistry::new());
@@ -575,6 +580,11 @@ pub(super) mod tests {
             let response = client.get(format!("http://{guests}/{path}")).send().await;
             assert_eq!(response.unwrap().status(), 404, "{path}");
         }
+        let traces = format!(
+            "http://{management}/otlp/{}/v1/traces",
+            uuid::Uuid::new_v4()
+        );
+        assert_eq!(client.post(traces).send().await.unwrap().status(), 404);
         let power = client.post(format!("http://{guests}/power")).send().await;
         assert_eq!(power.unwrap().status(), 404);
         let ingress = format!("http://{management}/ingress-config/x/y");
