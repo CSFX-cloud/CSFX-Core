@@ -15,6 +15,7 @@ fn policy() -> Policy {
         certificate_days: 30,
         build_log_days: 14,
         deployment_days: 90,
+        trace_hours: 72,
     }
 }
 
@@ -248,4 +249,24 @@ async fn audit_rows_stay_append_only_and_land_in_monthly_partitions() {
         ))
         .await
         .is_err());
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn trace_spans_expire_after_the_trace_window() {
+    let db = database().await;
+    let org = Uuid::new_v4();
+    let group = Uuid::new_v4();
+    let cidr = format!("10.{}.{}.0/24", 200 + group.as_bytes()[0] % 50, group.as_bytes()[1]);
+    run(&db, format!("INSERT INTO organization (id, name, created_at, updated_at) VALUES ('{org}', 'traces-{org}', now(), now())")).await;
+    run(&db, format!("INSERT INTO resource_groups (id, organization_id, name, internal_cidr, status, icon, color, pinned, created_at) VALUES ('{group}', '{org}', 'traces', '{cidr}', 'active', 'box', 'blue', false, now())")).await;
+    for (span, age) in [("0000000000000001", 4 * DAY), ("0000000000000002", HOUR)] {
+        run(&db, format!("INSERT INTO trace_spans (trace_id, span_id, resource_group_id, workload_id, service, name, kind, start_time, duration_us, error) VALUES ('{}', '{span}', '{group}', '{}', 'api', 'GET /', 'server', {}, 1000, false)", group.simple(), Uuid::new_v4(), stamp(age))).await;
+    }
+
+    run_once(&db, &policy()).await;
+
+    let remaining = count(&db, format!("SELECT COUNT(*) FROM trace_spans WHERE resource_group_id = '{group}'")).await;
+    run(&db, format!("DELETE FROM organization WHERE id = '{org}'")).await;
+    assert_eq!(remaining, 1);
 }
