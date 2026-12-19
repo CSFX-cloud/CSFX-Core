@@ -81,6 +81,8 @@ opentelemetry_sdk = { workspace = true }
 opentelemetry-otlp = { workspace = true }
 opentelemetry-semantic-conventions = { workspace = true }
 tracing-opentelemetry = { workspace = true }
+opentelemetry-proto = { workspace = true }
+prost = { workspace = true }
 
 
 [dev-dependencies]

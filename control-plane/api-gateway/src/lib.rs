@@ -37,6 +37,7 @@ pub mod ssh_certificate_store;
 pub mod system_collector;
 pub mod telemetry;
 pub mod tls;
+pub mod traces;
 pub use shared::ttl_cache;
 pub mod resource_group_teardown;
 pub mod utils;
