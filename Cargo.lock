@@ -178,6 +178,7 @@ dependencies = [
  "prost",
  "rand 0.10.3",
  "rcgen",
+ "regex",
  "reqwest",
  "ring",
  "rsa 0.9.10",

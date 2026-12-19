@@ -83,6 +83,7 @@ opentelemetry-semantic-conventions = { workspace = true }
 tracing-opentelemetry = { workspace = true }
 opentelemetry-proto = { workspace = true }
 prost = { workspace = true }
+regex = { workspace = true }
 
 
 [dev-dependencies]
