@@ -205,7 +205,7 @@ fn is_card_number(candidate: &str) -> bool {
             _ => *digit * 2,
         })
         .sum();
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 #[cfg(test)]

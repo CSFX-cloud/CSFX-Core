@@ -257,7 +257,11 @@ async fn trace_spans_expire_after_the_trace_window() {
     let db = database().await;
     let org = Uuid::new_v4();
     let group = Uuid::new_v4();
-    let cidr = format!("10.{}.{}.0/24", 200 + group.as_bytes()[0] % 50, group.as_bytes()[1]);
+    let cidr = format!(
+        "10.{}.{}.0/24",
+        200 + group.as_bytes()[0] % 50,
+        group.as_bytes()[1]
+    );
     run(&db, format!("INSERT INTO organization (id, name, created_at, updated_at) VALUES ('{org}', 'traces-{org}', now(), now())")).await;
     run(&db, format!("INSERT INTO resource_groups (id, organization_id, name, internal_cidr, status, icon, color, pinned, created_at) VALUES ('{group}', '{org}', 'traces', '{cidr}', 'active', 'box', 'blue', false, now())")).await;
     for (span, age) in [("0000000000000001", 4 * DAY), ("0000000000000002", HOUR)] {
@@ -266,7 +270,11 @@ async fn trace_spans_expire_after_the_trace_window() {
 
     run_once(&db, &policy()).await;
 
-    let remaining = count(&db, format!("SELECT COUNT(*) FROM trace_spans WHERE resource_group_id = '{group}'")).await;
+    let remaining = count(
+        &db,
+        format!("SELECT COUNT(*) FROM trace_spans WHERE resource_group_id = '{group}'"),
+    )
+    .await;
     run(&db, format!("DELETE FROM organization WHERE id = '{org}'")).await;
     assert_eq!(remaining, 1);
 }
