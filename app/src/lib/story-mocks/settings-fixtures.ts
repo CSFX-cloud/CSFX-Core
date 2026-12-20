@@ -106,15 +106,19 @@ const exportRecord = (id: string, overrides: Partial<ExportRecord>): ExportRecor
     id,
     scope_kind: "config",
     scope_id: null,
+    kind: "full",
+    target: "offsite-s3",
     status: "completed",
     manifest: {
         csfx_version: "0.42.0",
+        kind: "full",
+        parent_export_id: null,
         created_at: isoAgo(DAY_MS),
         consistency: "crash",
         encryption: {},
         artifacts: [
-            { name: "postgres.dump", kind: "database", source_id: null, bytes: 182 * MIB, sha256: "" },
-            { name: "etcd.snapshot", kind: "etcd", source_id: null, bytes: 24 * MIB, sha256: "" },
+            { name: "postgres.dump", kind: "database", source_id: null, bytes: 182 * MIB, sha256: "", base_export: null },
+            { name: "etcd.snapshot", kind: "etcd", source_id: null, bytes: 24 * MIB, sha256: "", base_export: null },
         ],
     },
     error: null,
@@ -125,7 +129,7 @@ const exportRecord = (id: string, overrides: Partial<ExportRecord>): ExportRecor
 });
 
 export const sampleExports: ExportRecord[] = [
-    exportRecord("7d1c2b3a-0001-4000-8000-000000000001", { scope_kind: "full", status: "running", manifest: null, created_at: isoAgo(120_000), finished_at: null }),
+    exportRecord("7d1c2b3a-0001-4000-8000-000000000001", { scope_kind: "full", kind: "incremental", status: "running", manifest: null, created_at: isoAgo(120_000), finished_at: null }),
     exportRecord("7d1c2b3a-0002-4000-8000-000000000002", {}),
     exportRecord("7d1c2b3a-0003-4000-8000-000000000003", { scope_kind: "bucket", status: "failed", manifest: null, error: "Target offsite-s3 rejected the upload: access denied", created_at: isoAgo(3 * DAY_MS) }),
 ];

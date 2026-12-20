@@ -16,7 +16,7 @@
         type ExportTarget,
     } from "$lib/api/exports";
     import { formatBytes, pluralize } from "$lib/utils/format";
-    import { exportTone, RESTORABLE_SCOPES, scopeLabel } from "$lib/utils/exports";
+    import { backupKindLabel, exportTone, RESTORABLE_SCOPES, scopeLabel } from "$lib/utils/exports";
     import ExportDialog from "$lib/components/settings/export-dialog.svelte";
     import ExportTargetDialog from "$lib/components/settings/export-target-dialog.svelte";
     import RestoreDialog from "$lib/components/settings/restore-dialog.svelte";
@@ -121,7 +121,7 @@
     }
 
     function totalBytes(record: ExportRecord): number {
-        return record.manifest?.artifacts.reduce((sum, artifact) => sum + artifact.bytes, 0) ?? 0;
+        return record.manifest?.artifacts.reduce((sum, artifact) => sum + (artifact.base_export ? 0 : artifact.bytes), 0) ?? 0;
     }
 
     onMount(async () => {
@@ -149,7 +149,7 @@
             <Plus class="cx-i" aria-hidden="true" />
             Add target
         </button>
-        <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => exportDialog?.open()}>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => exportDialog?.open(null)}>
             <Plus class="cx-i" aria-hidden="true" />
             New export
         </button>
@@ -213,7 +213,7 @@
                                 <tr>
                                     <td>
                                         <span class="rs-text">
-                                            <b>{scopeLabel(record.scope_kind)}{#if record.manifest?.encryption}<span class="cx-soft"> &middot; encrypted</span>{/if}</b>
+                                            <b>{scopeLabel(record.scope_kind)}<span class="cx-soft"> &middot; {backupKindLabel(record.kind)}</span>{#if record.manifest?.encryption}<span class="cx-soft"> &middot; encrypted</span>{/if}</b>
                                             <span class="cx-num">{record.id.slice(0, 8)}</span>
                                         </span>
                                     </td>
@@ -233,9 +233,9 @@
                                     <tr>
                                         <td colspan="5">
                                             <div class="st-note" style="display: grid; gap: 4px">
-                                                <span>CSFX {record.manifest.csfx_version} &middot; {record.manifest.consistency} consistency</span>
+                                                <span>CSFX {record.manifest.csfx_version} &middot; {record.manifest.consistency} consistency{#if record.manifest.parent_export_id} &middot; base {record.manifest.parent_export_id.slice(0, 8)}{/if}</span>
                                                 {#each record.manifest.artifacts as artifact (artifact.name)}
-                                                    <span class="cx-mono" style="overflow-wrap: anywhere">{artifact.name} &middot; {formatBytes(artifact.bytes)}</span>
+                                                    <span class="cx-mono" style="overflow-wrap: anywhere">{artifact.name} &middot; {formatBytes(artifact.bytes)}{#if artifact.base_export} &middot; unchanged, stored in {artifact.base_export.slice(0, 8)}{/if}</span>
                                                 {/each}
                                             </div>
                                         </td>

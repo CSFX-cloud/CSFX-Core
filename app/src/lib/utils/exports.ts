@@ -1,4 +1,4 @@
-import type { ExportStatus, ScopeKind } from '$lib/api/exports';
+import type { BackupKind, ExportStatus, ScopeKind } from '$lib/api/exports';
 import type { Tone } from '$lib/utils/dashboard';
 
 export const SCOPES: { kind: ScopeKind; label: string; description: string; needsResource: boolean }[] = [
@@ -9,6 +9,15 @@ export const SCOPES: { kind: ScopeKind; label: string; description: string; need
     { kind: 'volume', label: 'Volume', description: 'One volume image.', needsResource: true },
     { kind: 'bucket', label: 'Bucket', description: 'All objects of one bucket.', needsResource: true },
 ];
+
+export const BACKUP_KINDS: { kind: BackupKind; label: string; description: string }[] = [
+    { kind: 'full', label: 'Full', description: 'Stores every artifact again. Restores without any other export.' },
+    { kind: 'incremental', label: 'Incremental', description: 'Stores only artifacts that changed since the last export of the same scope and target. Without an earlier export it becomes a full backup. Keep the earlier exports, a restore reads unchanged artifacts from them.' },
+];
+
+export function backupKindLabel(kind: BackupKind): string {
+    return BACKUP_KINDS.find((item) => item.kind === kind)?.label ?? kind;
+}
 
 export const RESTORABLE_SCOPES: ScopeKind[] = ['config', 'resource_group', 'workload', 'volume', 'bucket'];
 

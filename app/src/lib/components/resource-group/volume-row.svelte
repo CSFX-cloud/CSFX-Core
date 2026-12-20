@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Trash2 } from "@lucide/svelte";
+    import { Archive, Trash2 } from "@lucide/svelte";
     import type { Volume } from "$lib/api/resource-groups";
     import ActionMenu from "$lib/components/resource-group/action-menu.svelte";
     import type { MenuAction } from "$lib/components/resource-group/menu-action";
@@ -10,9 +10,9 @@
     import SelectionCell from "$lib/components/design-system/selection-cell.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     
-    let { v, owner, selected = false, onSelect, onDelete }: { v: Volume; owner?: string; selected?: boolean; onSelect?: () => void; onDelete: () => void } = $props();
+    let { v, owner, selected = false, onSelect, onDelete, onBackup }: { v: Volume; owner?: string; selected?: boolean; onSelect?: () => void; onDelete: () => void; onBackup: () => void } = $props();
 
-    const actions = $derived<MenuAction[]>([{ label: "Delete", icon: Trash2, onselect: onDelete, danger: true, disabled: v.status === "in_use" }]);
+    const actions = $derived<MenuAction[]>([{ label: "Back up", icon: Archive, onselect: onBackup }, { label: "Delete", icon: Trash2, onselect: onDelete, danger: true, disabled: v.status === "in_use" }]);
 </script>
 
 <tr aria-selected={selected}>

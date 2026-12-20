@@ -40,6 +40,7 @@
     import SiteRow from "./site-row.svelte";
     import StackRow from "./stack-row.svelte";
     import SimpleResourceRow from "./simple-resource-row.svelte";
+    import ScopeBackup from "$lib/components/settings/scope-backup.svelte";
     import VolumeRow from "./volume-row.svelte";
     import WorkloadRow from "./workload-row.svelte";
 
@@ -90,6 +91,7 @@
     let selection = $state<Set<string>>(new Set());
     let expandedStacks = $state<Set<string>>(new Set());
     let deleteDialog = $state<DeleteDialog | null>(null);
+    let scopeBackup = $state<ScopeBackup | null>(null);
 
     const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries));
     const viewTab = $derived<ResourceTab>(view === "" ? "all" : (view as ResourceTab));
@@ -219,6 +221,7 @@
 {/snippet}
 
 <DeleteDialog bind:this={deleteDialog} />
+<ScopeBackup bind:this={scopeBackup} />
 
 {#if allResources.length === 0}
     <section class="cx-stage empty" aria-label="No resources">
@@ -290,7 +293,7 @@
                                 {/each}
                             {/if}
                         {:else if item.kind === "volume"}
-                            <VolumeRow v={item.data} owner={owners.get(item.data.id)} selected={selection.has(itemKey(item))} onSelect={() => toggleItem(item)} onDelete={() => requestDelete(item.data.name, volumeDeletePreview(item.data, inventory()), () => deleteVolume(item.data.id))} />
+                            <VolumeRow v={item.data} owner={owners.get(item.data.id)} selected={selection.has(itemKey(item))} onSelect={() => toggleItem(item)} onBackup={() => scopeBackup?.open("volume", item.data.id, item.data.name)} onDelete={() => requestDelete(item.data.name, volumeDeletePreview(item.data, inventory()), () => deleteVolume(item.data.id))} />
                         {:else if item.kind === "vault"}
                             <SimpleResourceRow
                                 name={item.data.name}
