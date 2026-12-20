@@ -42,6 +42,7 @@ pub mod traces;
 pub use shared::ttl_cache;
 pub mod resource_group_teardown;
 pub mod utils;
+pub mod vault_rules;
 pub mod vault_service;
 pub mod vault_store;
 pub mod vip;

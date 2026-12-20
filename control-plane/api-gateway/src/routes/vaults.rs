@@ -24,6 +24,7 @@ use crate::{
     },
     openbao::OpenBaoError,
     rbac_service::RbacService,
+    vault_rules,
     vault_service::{self as service, VaultError},
     vault_store::{self, SecretWrite},
     AppState,
@@ -350,6 +351,7 @@ async fn store_secret(
     request: SecretRequest,
 ) -> ApiResult<Json<serde_json::Value>> {
     vault_store::validate_secret_name(name).map_err(invalid)?;
+    vault_rules::ensure_name_allowed(&state.db_conn, name).await?;
     if request.value.is_empty() {
         return Err(invalid("value must not be empty").into());
     }
