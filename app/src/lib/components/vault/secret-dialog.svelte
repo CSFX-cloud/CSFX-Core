@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { createSecret, updateSecret, type SecretInput, type SecretSummary } from "$lib/api/vaults";
+    import { createSecret, getVaultSettings, updateSecret, type SecretInput, type SecretSummary } from "$lib/api/vaults";
     import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
 
     let { rgId, vaultId, onSaved }: { rgId: string; vaultId: string; onSaved: () => Promise<void> } = $props();
@@ -11,8 +11,12 @@
     let expiresAt = $state("");
     let saving = $state(false);
     let error = $state<string | null>(null);
+    let namePattern = $state<string | null>(null);
 
     export function open(secret: SecretSummary | null) {
+        getVaultSettings()
+            .then((settings) => (namePattern = settings.secret_name_pattern))
+            .catch(() => (namePattern = null));
         existing = secret;
         name = secret?.name ?? "";
         value = "";
@@ -53,6 +57,7 @@
             <div class="cx-field">
                 <label class="cx-label" for="secret-name">Name</label>
                 <input class="cx-input" id="secret-name" placeholder="DATABASE_URL" autocomplete="off" bind:value={name} />
+                {#if namePattern}<p class="cx-hint">Names must match <code>{namePattern}</code></p>{/if}
             </div>
         {/if}
         <div class="cx-field">

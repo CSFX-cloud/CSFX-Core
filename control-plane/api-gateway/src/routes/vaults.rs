@@ -20,10 +20,13 @@ use uuid::Uuid;
 use crate::{
     auth::{
         jwt::Claims,
-        rbac::{CanManageSecrets, CanRevealSecrets, CanViewSecrets},
+        rbac::{
+            CanCreateVaults, CanGrantSecrets, CanManageSecrets, CanRevealSecrets, CanViewSecrets,
+        },
     },
     openbao::OpenBaoError,
     rbac_service::RbacService,
+    vault_rules,
     vault_service::{self as service, VaultError},
     vault_store::{self, SecretWrite},
     AppState,
@@ -81,7 +84,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-type ApiResult<T> = Result<T, ApiError>;
+pub type ApiResult<T> = Result<T, ApiError>;
 
 #[derive(Serialize)]
 pub struct VaultResponse {
@@ -206,7 +209,7 @@ pub async fn list_vaults(
 }
 
 pub async fn create_vault(
-    CanManageSecrets(claims): CanManageSecrets,
+    CanCreateVaults(claims): CanCreateVaults,
     State(state): State<AppState>,
     Path(resource_group_id): Path<Uuid>,
     Json(request): Json<CreateVaultRequest>,
@@ -350,6 +353,7 @@ async fn store_secret(
     request: SecretRequest,
 ) -> ApiResult<Json<serde_json::Value>> {
     vault_store::validate_secret_name(name).map_err(invalid)?;
+    vault_rules::ensure_name_allowed(&state.db_conn, name).await?;
     if request.value.is_empty() {
         return Err(invalid("value must not be empty").into());
     }
@@ -566,7 +570,7 @@ async fn require_reveal_for_read_grant(
 }
 
 pub async fn create_grant(
-    CanManageSecrets(claims): CanManageSecrets,
+    CanGrantSecrets(claims): CanGrantSecrets,
     State(state): State<AppState>,
     Path((resource_group_id, vault_id)): Path<(Uuid, Uuid)>,
     Json(request): Json<GrantRequest>,
@@ -610,7 +614,7 @@ pub async fn create_grant(
 }
 
 pub async fn delete_grant(
-    CanManageSecrets(claims): CanManageSecrets,
+    CanGrantSecrets(claims): CanGrantSecrets,
     State(state): State<AppState>,
     Path((resource_group_id, vault_id, grant_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<impl IntoResponse> {

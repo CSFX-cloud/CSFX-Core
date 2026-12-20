@@ -177,6 +177,7 @@ export const settingsRoutes: Record<string, unknown> = {
     "/exports": sampleExports,
     "/admin/settings/notifications": { enabled: true, server_url: "https://ntfy.sh", topic: "csfx-alerts", token_set: true, min_severity: "warning" },
     "/admin/settings/logs-retention": { retention_days: 30 },
+    "/admin/settings/vault": { secret_name_pattern: "[A-Z][A-Z0-9_]*" },
     "/admin/settings/master-scheduling": { enabled: false },
     "/cluster/vip": { vip: { address: "192.168.10.50", prefix_length: 24, router_id: 51 } },
     "/admin/settings/ssh": { enabled: false, effective: false, expires_at: null },

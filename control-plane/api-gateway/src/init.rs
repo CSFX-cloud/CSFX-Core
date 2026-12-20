@@ -172,6 +172,18 @@ pub async fn initialize_database(
             "Create, update and delete vaults, secrets and access grants",
         ),
         (
+            "vaults.create",
+            "vaults",
+            "create",
+            "Create vaults in resource groups",
+        ),
+        (
+            "secrets.grant",
+            "secrets",
+            "grant",
+            "Create and revoke vault access grants",
+        ),
+        (
             "secrets.reveal",
             "secrets",
             "reveal",
@@ -192,6 +204,7 @@ pub async fn initialize_database(
     ];
 
     let mut permission_map = std::collections::HashMap::new();
+    let mut created_permissions = Vec::new();
 
     for (name, resource, action, description) in permissions_to_create {
         let perm_exists = Permission::find()
@@ -213,11 +226,14 @@ pub async fn initialize_database(
             Permission::insert(new_perm)
                 .exec_without_returning(db)
                 .await?;
+            created_permissions.push(name);
             perm_id
         };
 
         permission_map.insert(name, perm_id);
     }
+
+    inherit_vault_permissions(db, &permission_map, &created_permissions).await?;
 
     // 4. Create default roles
     let admin_role_exists = Role::find()
@@ -315,6 +331,8 @@ pub async fn initialize_database(
             "buckets.manage",
             "secrets.view",
             "secrets.manage",
+            "vaults.create",
+            "secrets.grant",
         ];
         for perm_name in operator_perms {
             if let Some(perm_id) = permission_map.get(perm_name) {
@@ -382,4 +400,40 @@ pub async fn initialize_database(
 
     tracing::info!("Database initialization completed");
     Ok(default_org_id)
+}
+
+const INHERITED_VAULT_PERMISSIONS: [&str; 2] = ["vaults.create", "secrets.grant"];
+
+async fn inherit_vault_permissions(
+    db: &DatabaseConnection,
+    permission_map: &std::collections::HashMap<&str, Uuid>,
+    created_permissions: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(manage_id) = permission_map.get("secrets.manage") else {
+        return Ok(());
+    };
+    let holders = RolePermission::find()
+        .filter(role_permission::Column::PermissionId.eq(*manage_id))
+        .all(db)
+        .await?;
+    for name in INHERITED_VAULT_PERMISSIONS {
+        if !created_permissions.contains(&name) {
+            continue;
+        }
+        let rows = holders.iter().map(|holder| role_permission::ActiveModel {
+            role_id: ActiveValue::Set(holder.role_id),
+            permission_id: ActiveValue::Set(permission_map[name]),
+        });
+        for row in rows {
+            RolePermission::insert(row)
+                .exec_without_returning(db)
+                .await?;
+        }
+        tracing::info!(
+            permission = name,
+            roles = holders.len(),
+            "granted new vault permission to roles managing secrets"
+        );
+    }
+    Ok(())
 }

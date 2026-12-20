@@ -1,6 +1,6 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use entity::entities::system_settings;
-use sea_orm::{sea_query::OnConflict, ActiveValue, DatabaseConnection, EntityTrait};
+use sea_orm::{DatabaseConnection, EntityTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use shared::openbao::OpenBao;
@@ -139,21 +139,7 @@ async fn store(
     gateway_id: Uuid,
     cert: &IssuedCertificate,
 ) -> anyhow::Result<()> {
-    let row = system_settings::ActiveModel {
-        key: ActiveValue::Set(settings_key(gateway_id)),
-        value: ActiveValue::Set(serde_json::to_value(cert)?),
-        updated_at: ActiveValue::Set(Utc::now().fixed_offset()),
-    };
-    system_settings::Entity::insert(row)
-        .on_conflict(
-            OnConflict::column(system_settings::Column::Key)
-                .update_columns([
-                    system_settings::Column::Value,
-                    system_settings::Column::UpdatedAt,
-                ])
-                .to_owned(),
-        )
-        .exec(db)
+    crate::settings_store::upsert(db, settings_key(gateway_id), serde_json::to_value(cert)?)
         .await?;
     Ok(())
 }

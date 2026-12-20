@@ -1,8 +1,5 @@
 use entity::{entities::system_settings, SystemSettings};
-use sea_orm::{
-    sea_query::OnConflict, ActiveValue::Set, ColumnTrait, DbConn, EntityTrait, QueryFilter,
-    QueryOrder,
-};
+use sea_orm::{ColumnTrait, DbConn, EntityTrait, QueryFilter, QueryOrder};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -171,30 +168,6 @@ fn target_key(name: &str) -> String {
     format!("{TARGET_KEY_PREFIX}{name}")
 }
 
-async fn upsert_setting(
-    db: &DbConn,
-    key: String,
-    value: serde_json::Value,
-) -> Result<(), ExportError> {
-    let row = system_settings::ActiveModel {
-        key: Set(key),
-        value: Set(value),
-        updated_at: Set(chrono::Utc::now().into()),
-    };
-    SystemSettings::insert(row)
-        .on_conflict(
-            OnConflict::column(system_settings::Column::Key)
-                .update_columns([
-                    system_settings::Column::Value,
-                    system_settings::Column::UpdatedAt,
-                ])
-                .to_owned(),
-        )
-        .exec(db)
-        .await?;
-    Ok(())
-}
-
 async fn default_name(db: &DbConn) -> Result<Option<String>, ExportError> {
     let Some(setting) = SystemSettings::find_by_id(DEFAULT_KEY).one(db).await? else {
         return Ok(None);
@@ -246,11 +219,11 @@ pub async fn put(
         destination: seal_destination(input)?,
         encrypted_passphrase: passphrase.as_deref().map(secrets::encrypt).transpose()?,
     };
-    upsert_setting(db, target_key(name), serde_json::to_value(&stored)?).await?;
+    crate::settings_store::upsert(db, target_key(name), serde_json::to_value(&stored)?).await?;
     let current = default_name(db).await?;
     let is_default = make_default || current.is_none();
     if is_default {
-        upsert_setting(db, DEFAULT_KEY.to_string(), serde_json::json!(name)).await?;
+        crate::settings_store::upsert(db, DEFAULT_KEY.to_string(), serde_json::json!(name)).await?;
     }
     Ok(view(
         name,

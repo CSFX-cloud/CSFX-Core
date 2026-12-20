@@ -60,6 +60,7 @@ pub mod traces;
 pub mod update;
 pub mod update_rollout;
 pub mod users;
+pub mod vault_settings;
 pub mod vaults;
 pub mod volumes;
 pub mod workloads;
@@ -195,6 +196,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(agents::agents_routes())
         .merge(buckets::buckets_routes())
         .merge(vaults::vaults_routes())
+        .merge(vault_settings::vault_settings_routes())
         .merge(sites::sites_routes())
         .merge(registries::registries_routes())
         .merge(site_usage::usage_routes())
