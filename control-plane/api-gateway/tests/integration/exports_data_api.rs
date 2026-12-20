@@ -154,13 +154,17 @@ async fn insert_bucket(harness: &Harness) -> Uuid {
 }
 
 fn data_options() -> RestoreOptions {
+    options_for("data")
+}
+
+fn options_for(target: &str) -> RestoreOptions {
     RestoreOptions {
-        target: Some("data".to_string()),
+        target: Some(target.to_string()),
         ..RestoreOptions::default()
     }
 }
 
-async fn configure_target(harness: &Harness, root: &std::path::Path) {
+async fn configure_target(harness: &Harness, name: &str, root: &std::path::Path) {
     let body = json!({
         "kind": "local",
         "path": root,
@@ -170,7 +174,7 @@ async fn configure_target(harness: &Harness, root: &std::path::Path) {
     let (status, _) = harness
         .admin(
             axum::http::Method::PUT,
-            "/api/admin/export-targets/data",
+            &format!("/api/admin/export-targets/{name}"),
             Some(body),
         )
         .await;
@@ -199,7 +203,7 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
     .await;
     let state = state_with_upstreams(&harness, &volume_url, &bucket_url).await;
     let root = std::env::temp_dir().join(format!("csfx-data-{}", Uuid::new_v4()));
-    configure_target(&harness, &root).await;
+    configure_target(&harness, "data", &root).await;
 
     let volume_id = insert_volume(&harness).await;
     let scope = Scope {
@@ -315,13 +319,13 @@ async fn database_and_etcd_artifacts_are_captured() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-async fn record_completed(harness: &Harness, manifest: &Manifest) {
+async fn record_completed(harness: &Harness, manifest: &Manifest, target: &str) {
     exports::ActiveModel {
         id: Set(manifest.export_id),
         scope_kind: Set(manifest.scope.kind.as_str().to_string()),
         scope_id: Set(manifest.scope.id),
         kind: Set(manifest.kind.as_str().to_string()),
-        target: Set(Some("data".to_string())),
+        target: Set(Some(target.to_string())),
         status: Set("completed".to_string()),
         manifest: Set(Some(serde_json::to_value(manifest).unwrap())),
         error: Set(None),
@@ -337,6 +341,7 @@ async fn record_completed(harness: &Harness, manifest: &Manifest) {
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn incremental_export_reuses_unchanged_artifacts_of_its_base() {
+    const TARGET: &str = "incremental";
     let harness = harness().await;
     let received = Received::default();
     let volume_url = serve(
@@ -348,7 +353,7 @@ async fn incremental_export_reuses_unchanged_artifacts_of_its_base() {
     .await;
     let state = state_with_upstreams(&harness, &volume_url, &volume_url).await;
     let root = std::env::temp_dir().join(format!("csfx-incremental-{}", Uuid::new_v4()));
-    configure_target(&harness, &root).await;
+    configure_target(&harness, TARGET, &root).await;
     let volume_id = insert_volume(&harness).await;
     let scope = || Scope {
         kind: ScopeKind::Volume,
@@ -356,14 +361,14 @@ async fn incremental_export_reuses_unchanged_artifacts_of_its_base() {
     };
 
     let full_id = Uuid::new_v4();
-    let full = export::run_export(&state, full_id, scope(), BackupKind::Incremental, "data")
+    let full = export::run_export(&state, full_id, scope(), BackupKind::Incremental, TARGET)
         .await
         .unwrap();
     assert_eq!(full.kind, BackupKind::Full);
-    record_completed(&harness, &full).await;
+    record_completed(&harness, &full, TARGET).await;
 
     let delta_id = Uuid::new_v4();
-    let delta = export::run_export(&state, delta_id, scope(), BackupKind::Incremental, "data")
+    let delta = export::run_export(&state, delta_id, scope(), BackupKind::Incremental, TARGET)
         .await
         .unwrap();
     assert_eq!(delta.kind, BackupKind::Incremental);
@@ -377,7 +382,7 @@ async fn incremental_export_reuses_unchanged_artifacts_of_its_base() {
         .join(format!("volumes/{volume_id}.img"))
         .exists());
 
-    export::restore(&state, delta_id, data_options())
+    export::restore(&state, delta_id, options_for(TARGET))
         .await
         .unwrap();
     let imports = received.imports.lock().unwrap();
