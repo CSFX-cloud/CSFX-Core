@@ -80,7 +80,6 @@ mod m20261117_020000_add_site_build_size_and_phases;
 mod m20261117_030000_add_workload_secret_versions;
 mod m20261117_040000_add_workload_replaces;
 mod m20261118_000000_add_exports;
-mod m20261220_000000_add_export_kind;
 mod m20261120_000000_add_workload_vm_config;
 mod m20261128_000000_add_resource_group_access;
 mod m20261129_000000_add_workload_status_reason;
@@ -92,6 +91,7 @@ mod m20261212_020000_add_audit_forward_lock;
 mod m20261213_000000_add_workload_events;
 mod m20261215_000000_add_agent_attestation_keys;
 mod m20261219_000000_add_trace_spans;
+mod m20261220_000000_add_export_kind;
 pub struct Migrator;
 
 #[async_trait::async_trait]
