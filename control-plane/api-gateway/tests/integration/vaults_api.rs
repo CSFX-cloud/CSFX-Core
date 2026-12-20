@@ -415,7 +415,9 @@ async fn read_grants_and_secret_ids_require_the_reveal_permission() {
     );
     let issue = format!("{vault}/principals/web.app/secret-id");
 
-    let (_, manager) = harness.token_with_permissions(&["secrets.manage"]).await;
+    let (_, manager) = harness
+        .token_with_permissions(&["secrets.manage", "secrets.grant"])
+        .await;
     let send = |uri: &str, body: Value| {
         let uri = uri.to_string();
         let manager = manager.clone();
@@ -432,10 +434,112 @@ async fn read_grants_and_secret_ids_require_the_reveal_permission() {
     assert_eq!(send(&grants, reveal).await.0, StatusCode::CREATED);
 
     let (_, revealer) = harness
-        .token_with_permissions(&["secrets.manage", "secrets.reveal"])
+        .token_with_permissions(&["secrets.manage", "secrets.grant", "secrets.reveal"])
         .await;
     let (status, issued) = harness
         .send(Method::POST, &issue, Some(&revealer), Some(json!({})))
         .await;
     assert_eq!(status, StatusCode::OK, "{issued}");
+}
+
+const SETTINGS: &str = "/api/admin/settings/vault";
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn secret_name_rule_is_enforced_by_the_gateway() {
+    let harness = full_harness().await;
+    let (_, _, vault) = new_vault(&harness).await;
+    let secrets = format!("{vault}/secrets");
+    let rule = |pattern: Value| {
+        let harness = &harness;
+        async move {
+            harness
+                .admin(
+                    Method::PUT,
+                    SETTINGS,
+                    Some(json!({"secret_name_pattern": pattern})),
+                )
+                .await
+        }
+    };
+
+    for invalid in ["[A-Z", &"a".repeat(201)] {
+        assert_eq!(rule(json!(invalid)).await.0, StatusCode::BAD_REQUEST);
+    }
+    let (status, saved) = rule(json!("[A-Z][A-Z0-9_]*")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["secret_name_pattern"], "[A-Z][A-Z0-9_]*");
+    assert_eq!(harness.get(SETTINGS).await.1, saved);
+
+    let lower = json!({"name": "github_token", "value": "x"});
+    assert_eq!(
+        harness.post(&secrets, lower).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let upper = json!({"name": "GITHUB_TOKEN", "value": "x"});
+    assert_eq!(harness.post(&secrets, upper).await.0, StatusCode::CREATED);
+
+    assert_eq!(
+        rule(Value::Null).await.1["secret_name_pattern"],
+        Value::Null
+    );
+    let relaxed = json!({"name": "github_token", "value": "x"});
+    assert_eq!(harness.post(&secrets, relaxed).await.0, StatusCode::CREATED);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn vault_settings_require_permissions() {
+    let harness = full_harness().await;
+    let limited = harness.limited_token().await;
+    for method in [Method::GET, Method::PUT] {
+        let body = Some(json!({"secret_name_pattern": null}));
+        let anonymous = harness
+            .send(method.clone(), SETTINGS, None, body.clone())
+            .await;
+        assert_eq!(anonymous.0, StatusCode::UNAUTHORIZED);
+        let forbidden = harness.send(method, SETTINGS, Some(&limited), body).await;
+        assert_eq!(forbidden.0, StatusCode::FORBIDDEN);
+    }
+    let (_, viewer) = harness.token_with_permissions(&["secrets.view"]).await;
+    let read = harness
+        .send(Method::GET, SETTINGS, Some(&viewer), None)
+        .await;
+    assert_eq!(read.0, StatusCode::OK);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn creating_vaults_and_granting_access_have_their_own_permissions() {
+    let harness = full_harness().await;
+    let (group, _, vault) = new_vault(&harness).await;
+    let (_, manager) = harness.token_with_permissions(&["secrets.manage"]).await;
+    let create = json!({"name": format!("v-{}", Uuid::new_v4().simple())});
+    let grant = json!({"principal": "someone@csfx.test", "capability": "manage"});
+    let grants = format!("{vault}/grants");
+
+    let denied = harness
+        .send(
+            Method::POST,
+            &base(group),
+            Some(&manager),
+            Some(create.clone()),
+        )
+        .await;
+    assert_eq!(denied.0, StatusCode::FORBIDDEN);
+    let denied = harness
+        .send(Method::POST, &grants, Some(&manager), Some(grant.clone()))
+        .await;
+    assert_eq!(denied.0, StatusCode::FORBIDDEN);
+
+    let (_, creator) = harness.token_with_permissions(&["vaults.create"]).await;
+    let created = harness
+        .send(Method::POST, &base(group), Some(&creator), Some(create))
+        .await;
+    assert_eq!(created.0, StatusCode::CREATED);
+    let (_, granter) = harness.token_with_permissions(&["secrets.grant"]).await;
+    let granted = harness
+        .send(Method::POST, &grants, Some(&granter), Some(grant))
+        .await;
+    assert_eq!(granted.0, StatusCode::CREATED);
 }
