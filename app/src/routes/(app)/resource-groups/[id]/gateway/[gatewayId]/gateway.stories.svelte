@@ -29,7 +29,7 @@
 		"/dns/zone": { zone: "csfx.internal", servers: ["10.0.0.2"], console_host: "console.csfx.internal" },
 	});
 	const filled = routes(
-		[{ id: "route-1", resource_group_id: GROUP_ID, workload_id: sampleWorkloads[1].id, gateway_id: gateway.id, hostname: "app.csfx.internal", container_port: 8080, tls: true, created_at: createdAt }],
+		[{ id: "route-1", resource_group_id: GROUP_ID, workload_id: sampleWorkloads[1].id, gateway_id: gateway.id, hostname: "app.csfx.internal", container_port: 8080, tls: true, auth_required: false, created_at: createdAt }],
 		[{ id: "record-1", resource_group_id: GROUP_ID, name: "db.csfx.internal", record_type: "A", value: "10.0.0.9", ttl: 300, created_at: createdAt }],
 	);
 

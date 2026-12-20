@@ -26,7 +26,7 @@ pub fn forget_live_sessions() {
 }
 
 pub fn request_token(headers: &HeaderMap) -> Option<&str> {
-    bearer_token(headers).or_else(|| cookie_token(headers))
+    bearer_token(headers).or_else(|| cookie_value(headers, COOKIE_NAME))
 }
 
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -36,7 +36,7 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .and_then(|header| header.strip_prefix("Bearer "))
 }
 
-fn cookie_token(headers: &HeaderMap) -> Option<&str> {
+pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get("cookie")
         .and_then(|cookie_header| cookie_header.to_str().ok())
@@ -44,7 +44,7 @@ fn cookie_token(headers: &HeaderMap) -> Option<&str> {
             cookies
                 .split(';')
                 .filter_map(|cookie| cookie.trim().split_once('='))
-                .find_map(|(name, value)| (name == COOKIE_NAME).then_some(value))
+                .find_map(|(cookie_name, value)| (cookie_name == name).then_some(value))
         })
 }
 

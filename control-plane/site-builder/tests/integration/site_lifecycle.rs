@@ -172,6 +172,7 @@ async fn reconcile_creates_and_removes_ingress_routes() {
         hostname: Set(format!("old-{hostname}")),
         container_port: Set(3000),
         tls: Set(true),
+        auth_required: Set(false),
         created_at: Set(Utc::now().naive_utc()),
     }
     .insert(&stale)

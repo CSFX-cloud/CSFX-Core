@@ -105,6 +105,52 @@ pub const EXEC_PURPOSE: &str = "workload-exec";
 pub const VNC_PURPOSE: &str = "workload-vnc";
 pub const SERIAL_PURPOSE: &str = "workload-serial";
 pub const NODE_METRICS_PURPOSE: &str = "node-metrics";
+pub const INGRESS_AUTH_PURPOSE: &str = "ingress-auth";
+pub const INGRESS_SESSION_SECONDS: i64 = 3600;
+const INGRESS_AUDIENCE: &str = "csfx-ingress";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IngressClaims {
+    pub aud: String,
+    pub exp: i64,
+    pub iat: i64,
+    pub user_id: Uuid,
+    pub host: String,
+}
+
+pub fn create_ingress_session(
+    user_id: Uuid,
+    host: &str,
+) -> Result<String, jsonwebtoken::errors::Error> {
+    let now = Utc::now();
+    let claims = IngressClaims {
+        aud: INGRESS_AUDIENCE.to_string(),
+        exp: (now + Duration::seconds(INGRESS_SESSION_SECONDS)).timestamp(),
+        iat: now.timestamp(),
+        user_id,
+        host: host.to_string(),
+    };
+    encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(get_jwt_secret().as_ref())?,
+    )
+}
+
+pub fn verify_ingress_session(
+    token: &str,
+    host: &str,
+) -> Result<IngressClaims, jsonwebtoken::errors::Error> {
+    let data = decode::<IngressClaims>(
+        token,
+        &DecodingKey::from_secret(get_jwt_secret().as_ref())?,
+        &validation_for(INGRESS_AUDIENCE),
+    )?;
+    if data.claims.host != host {
+        return Err(jsonwebtoken::errors::ErrorKind::InvalidToken.into());
+    }
+    Ok(data.claims)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TicketClaims {
@@ -184,6 +230,21 @@ mod tests {
         assert!(verify_ticket(&session, EXEC_PURPOSE, user_id).is_err());
         assert!(verify_jwt(&ticket).is_err());
         assert!(verify_ticket(&ticket, EXEC_PURPOSE, user_id).is_ok());
+    }
+
+    #[test]
+    fn ingress_session_is_bound_to_its_host() {
+        std::env::set_var("JWT_SECRET", "t".repeat(MIN_JWT_SECRET_BYTES));
+        let user_id = Uuid::new_v4();
+        let token = create_ingress_session(user_id, "app.example.com").unwrap();
+        assert_eq!(
+            verify_ingress_session(&token, "app.example.com")
+                .unwrap()
+                .user_id,
+            user_id
+        );
+        assert!(verify_ingress_session(&token, "other.example.com").is_err());
+        assert!(verify_jwt(&token).is_err());
     }
 
     #[test]

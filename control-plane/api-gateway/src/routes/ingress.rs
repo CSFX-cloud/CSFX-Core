@@ -30,6 +30,8 @@ pub struct CreateIngressRequest {
     pub container_port: u16,
     #[serde(default = "default_tls")]
     pub tls: bool,
+    #[serde(default)]
+    pub auth_required: bool,
 }
 
 fn default_tls() -> bool {
@@ -45,6 +47,7 @@ pub struct IngressResponse {
     pub hostname: String,
     pub container_port: i32,
     pub tls: bool,
+    pub auth_required: bool,
     pub created_at: String,
 }
 
@@ -58,6 +61,7 @@ impl From<ingress_routes::Model> for IngressResponse {
             hostname: route.hostname,
             container_port: route.container_port,
             tls: route.tls,
+            auth_required: route.auth_required,
             created_at: route.created_at.and_utc().to_rfc3339(),
         }
     }
@@ -128,6 +132,12 @@ pub async fn create_ingress(
     ensure_group(&state, group_id).await?;
     let hostname = validate_hostname(&request.hostname)
         .map_err(|message| error(StatusCode::BAD_REQUEST, message))?;
+    if request.auth_required && !request.tls {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "login protection requires tls",
+        ));
+    }
     ensure_gateway(&state, group_id, request.gateway_id).await?;
     ensure_workload_port(&state, group_id, &request).await?;
     ensure_hostname_free(&state, &hostname).await?;
@@ -140,6 +150,7 @@ pub async fn create_ingress(
         hostname: Set(hostname),
         container_port: Set(i32::from(request.container_port)),
         tls: Set(request.tls),
+        auth_required: Set(request.auth_required),
         created_at: Set(Utc::now().naive_utc()),
     }
     .insert(&state.db_conn)

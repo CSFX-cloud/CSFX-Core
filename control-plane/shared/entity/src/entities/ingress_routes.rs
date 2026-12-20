@@ -12,6 +12,7 @@ pub struct Model {
     pub hostname: String,
     pub container_port: i32,
     pub tls: bool,
+    pub auth_required: bool,
     pub created_at: DateTime,
 }
 

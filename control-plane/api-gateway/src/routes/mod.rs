@@ -30,6 +30,7 @@ pub mod exports;
 pub mod identity_providers;
 pub mod image_resolution;
 pub mod ingress;
+pub mod ingress_auth;
 pub mod ingress_gateways;
 pub mod logs;
 pub mod master_scheduling;
@@ -247,6 +248,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(rate_limited_router)
         .merge(login_rate_limited_router)
         .merge(update::routes())
+        .merge(ingress_auth::ingress_auth_routes())
         .merge(releases::routes());
 
     let router = Router::new()
