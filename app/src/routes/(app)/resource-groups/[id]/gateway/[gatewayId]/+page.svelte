@@ -38,6 +38,7 @@
     let workloadId = $state("");
     let containerPort = $state<number | null>(null);
     let tls = $state(true);
+    let authRequired = $state(false);
 
     const gateway = $derived(rg.gateways.find((candidate) => candidate.id === gatewayId) ?? null);
     const gatewayWorkload = $derived(rg.workloads.find((workload) => workload.id === gateway?.workload_id) ?? null);
@@ -106,6 +107,7 @@
             workload_id: workloadId,
             container_port: port,
             tls,
+            auth_required: authRequired,
         });
     }
 
@@ -231,6 +233,10 @@
                                 <input type="checkbox" bind:checked={tls} disabled={selectedSite !== null} />
                                 TLS
                             </label>
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px">
+                                <input type="checkbox" bind:checked={authRequired} disabled={selectedSite !== null} />
+                                Require CSFX login
+                            </label>
                             <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={!canSubmit} aria-busy={busy}>
                                 <Plus class="cx-i" aria-hidden="true" />
                                 Connect
@@ -243,7 +249,7 @@
                     <div class="cx-section__head"><div><h2 id="gw-routes">Routes</h2></div></div>
                     <div class="cx-table-frame">
                         <table class="cx-table cx-data-table">
-                            <thead><tr><th>Hostname</th><th>Service</th><th>Port</th><th>TLS</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
+                            <thead><tr><th>Hostname</th><th>Service</th><th>Port</th><th>TLS</th><th>Login</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
                             <tbody>
                                 {#each routes as route (route.id)}
                                     <tr>
@@ -251,6 +257,7 @@
                                         <td>{workloadName(route.workload_id)}</td>
                                         <td class="cx-num">{route.container_port}</td>
                                         <td class="cx-soft">{route.tls ? "yes" : "no"}</td>
+                                        <td class="cx-soft">{route.auth_required ? "required" : "public"}</td>
                                         <td>
                                             <div class="db-actions" style="justify-content: flex-end">
                                                 <button class="cx-icon-btn cx-icon-btn--sm nd-danger" type="button" aria-label="Remove {route.hostname}" title="Remove route" onclick={() => handleDeleteRoute(route)}>

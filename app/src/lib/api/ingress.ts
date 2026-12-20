@@ -8,6 +8,7 @@ export interface IngressRoute {
     hostname: string;
     container_port: number;
     tls: boolean;
+    auth_required: boolean;
     created_at: string;
 }
 
@@ -17,6 +18,7 @@ export interface CreateIngressRequest {
     workload_id: string;
     container_port: number;
     tls: boolean;
+    auth_required: boolean;
 }
 
 export const listIngress = (groupId: string) =>
