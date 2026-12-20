@@ -13,8 +13,8 @@ use chrono::Utc;
 use entity::{entities::exports, Buckets, Exports, ResourceGroups, Volumes, Workloads};
 use futures_util::Stream;
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ConnectionTrait, DbBackend, DbConn, DbErr, EntityTrait,
-    Statement,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DbBackend, DbConn, DbErr,
+    EntityTrait, QueryFilter, QueryOrder, Statement,
 };
 use serde_json::{json, Value};
 use std::pin::Pin;
@@ -24,7 +24,7 @@ use uuid::Uuid;
 use crate::{oidc::secrets::SecretError, AppState};
 use crypto::CryptoError;
 use engine::{Exporter, Reader};
-use manifest::{Manifest, Scope, ScopeKind};
+use manifest::{BackupKind, Manifest, Scope, ScopeKind};
 use sink::SinkError;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, ExportError>> + Send>>;
@@ -129,14 +129,46 @@ async fn collect_scope(
     }
 }
 
+async fn find_base(
+    db: &DbConn,
+    export_id: Uuid,
+    scope: &Scope,
+    target_name: &str,
+) -> Result<Option<Manifest>, ExportError> {
+    let scope_id = match scope.id {
+        Some(id) => exports::Column::ScopeId.eq(id),
+        None => exports::Column::ScopeId.is_null(),
+    };
+    let row = Exports::find()
+        .filter(exports::Column::ScopeKind.eq(scope.kind.as_str()))
+        .filter(scope_id)
+        .filter(exports::Column::Target.eq(target_name))
+        .filter(exports::Column::Status.eq("completed"))
+        .filter(exports::Column::Id.ne(export_id))
+        .order_by_desc(exports::Column::CreatedAt)
+        .one(db)
+        .await?;
+    let Some(manifest) = row.and_then(|row| row.manifest) else {
+        return Ok(None);
+    };
+    Ok(Some(serde_json::from_value(manifest)?))
+}
+
 pub async fn run_export(
     state: &AppState,
     export_id: Uuid,
     scope: Scope,
-    target_name: Option<&str>,
+    kind: BackupKind,
+    target_name: &str,
 ) -> Result<Manifest, ExportError> {
-    let target = target::load(&state.db_conn, target_name).await?;
-    let mut exporter = Exporter::new(export_id, target)?;
+    let target = target::load(&state.db_conn, Some(target_name)).await?;
+    let base = match kind {
+        BackupKind::Full => None,
+        BackupKind::Incremental => {
+            find_base(&state.db_conn, export_id, &scope, target_name).await?
+        }
+    };
+    let mut exporter = Exporter::new(export_id, target, base)?;
     let schema = schema_migration(&state.db_conn).await?;
     collect_scope(state, &mut exporter, &scope).await?;
     exporter.finish(schema, scope).await
@@ -217,6 +249,7 @@ async fn record_result(
         Ok(manifest) => {
             let value =
                 serde_json::to_value(&manifest).map_err(|e| DbErr::Custom(e.to_string()))?;
+            active.kind = Set(manifest.kind.as_str().to_string());
             active.status = Set("completed".to_string());
             active.manifest = Set(Some(value));
         }
@@ -230,11 +263,18 @@ async fn record_result(
     Ok(())
 }
 
-pub async fn run_job(state: AppState, export_id: Uuid, scope: Scope, target_name: Option<String>) {
-    let result = run_export(&state, export_id, scope, target_name.as_deref()).await;
+pub async fn run_job(
+    state: AppState,
+    export_id: Uuid,
+    scope: Scope,
+    kind: BackupKind,
+    target_name: String,
+) {
+    let result = run_export(&state, export_id, scope, kind, &target_name).await;
     match &result {
         Ok(manifest) => tracing::info!(
             export_id = %export_id,
+            kind = manifest.kind.as_str(),
             artifacts = manifest.artifacts.len(),
             "export completed"
         ),

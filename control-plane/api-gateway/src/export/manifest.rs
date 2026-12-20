@@ -36,6 +36,23 @@ impl ScopeKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupKind {
+    #[default]
+    Full,
+    Incremental,
+}
+
+impl BackupKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Incremental => "incremental",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Scope {
     pub kind: ScopeKind,
@@ -49,6 +66,10 @@ pub struct Artifact {
     pub source_id: Option<Uuid>,
     pub bytes: u64,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_export: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -59,6 +80,10 @@ pub struct Manifest {
     pub export_id: Uuid,
     pub created_at: DateTime<Utc>,
     pub scope: Scope,
+    #[serde(default)]
+    pub kind: BackupKind,
+    #[serde(default)]
+    pub parent_export_id: Option<Uuid>,
     pub consistency: String,
     pub encryption: Option<EncryptionInfo>,
     pub artifacts: Vec<Artifact>,
@@ -69,6 +94,7 @@ impl Manifest {
         export_id: Uuid,
         schema_migration: String,
         scope: Scope,
+        parent_export_id: Option<Uuid>,
         encryption: Option<EncryptionInfo>,
         artifacts: Vec<Artifact>,
     ) -> Self {
@@ -79,6 +105,12 @@ impl Manifest {
             export_id,
             created_at: Utc::now(),
             scope,
+            kind: if parent_export_id.is_some() {
+                BackupKind::Incremental
+            } else {
+                BackupKind::Full
+            },
+            parent_export_id,
             consistency: "crash".to_string(),
             encryption,
             artifacts,
@@ -87,6 +119,10 @@ impl Manifest {
 
     pub fn supported_format(&self) -> bool {
         self.format == FORMAT_VERSION
+    }
+
+    pub fn artifact(&self, name: &str) -> Option<&Artifact> {
+        self.artifacts.iter().find(|artifact| artifact.name == name)
     }
 }
 
@@ -120,12 +156,15 @@ mod tests {
                 id: None,
             },
             None,
+            None,
             vec![Artifact {
                 name: "config/role.json".to_string(),
                 kind: "table".to_string(),
                 source_id: None,
                 bytes: 2,
                 sha256: sha256_hex(b"[]"),
+                content_sha256: None,
+                base_export: None,
             }],
         );
         let parsed: Manifest =
@@ -133,5 +172,37 @@ mod tests {
         assert_eq!(parsed.export_id, manifest.export_id);
         assert_eq!(parsed.scope.kind, ScopeKind::Config);
         assert!(parsed.supported_format());
+        assert_eq!(parsed.kind, BackupKind::Full);
+    }
+
+    #[test]
+    fn parent_makes_manifest_incremental() {
+        let parent = Uuid::new_v4();
+        let scope = Scope {
+            kind: ScopeKind::Config,
+            id: None,
+        };
+        let manifest = Manifest::new(
+            Uuid::new_v4(),
+            "m1".to_string(),
+            scope,
+            Some(parent),
+            None,
+            vec![],
+        );
+        assert_eq!(manifest.kind, BackupKind::Incremental);
+        assert_eq!(manifest.parent_export_id, Some(parent));
+    }
+
+    #[test]
+    fn legacy_manifest_defaults_to_full() {
+        let legacy = serde_json::json!({
+            "format": 1, "csfx_version": "0", "schema_migration": "m", "export_id": Uuid::nil(),
+            "created_at": "2026-11-18T00:00:00Z", "scope": {"kind": "config", "id": null},
+            "consistency": "crash", "encryption": null, "artifacts": []
+        });
+        let parsed: Manifest = serde_json::from_value(legacy).unwrap();
+        assert_eq!(parsed.kind, BackupKind::Full);
+        assert!(parsed.parent_export_id.is_none());
     }
 }

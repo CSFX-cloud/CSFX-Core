@@ -33,6 +33,7 @@ async fn large_artifacts_are_uploaded_in_parts_and_verified_on_read() {
         "big/blob.bin",
         None,
         pipeline::once(payload.clone()),
+        None,
     )
     .await
     .unwrap();
@@ -57,6 +58,7 @@ async fn small_artifacts_use_a_single_put_and_probe_cleans_up() {
         "small.json",
         None,
         pipeline::once(b"[]".to_vec()),
+        None,
     )
     .await
     .unwrap();

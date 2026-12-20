@@ -20,7 +20,7 @@ use crate::{
     export::{
         self,
         crypto::CryptoError,
-        manifest::{Scope, ScopeKind},
+        manifest::{BackupKind, Scope, ScopeKind},
         sink::SinkError,
         target::{self, DestinationInput, TargetView},
         ExportError, RestoreOptions,
@@ -112,6 +112,8 @@ pub struct PutTargetRequest {
 #[derive(Debug, Deserialize)]
 pub struct CreateExportRequest {
     pub scope: Scope,
+    #[serde(default)]
+    pub kind: BackupKind,
     pub target: Option<String>,
 }
 
@@ -182,7 +184,10 @@ async fn create_export(
     export::validate_scope(&state.db_conn, &request.scope)
         .await
         .map_err(api_error)?;
-    target::load(&state.db_conn, request.target.as_deref())
+    let target_name = target::resolve_name(&state.db_conn, request.target.as_deref())
+        .await
+        .map_err(api_error)?;
+    target::load(&state.db_conn, Some(&target_name))
         .await
         .map_err(api_error)?;
     let id = Uuid::new_v4();
@@ -190,6 +195,8 @@ async fn create_export(
         id: Set(id),
         scope_kind: Set(request.scope.kind.as_str().to_string()),
         scope_id: Set(request.scope.id),
+        kind: Set(request.kind.as_str().to_string()),
+        target: Set(Some(target_name.clone())),
         status: Set("running".to_string()),
         manifest: Set(None),
         error: Set(None),
@@ -204,7 +211,8 @@ async fn create_export(
         state.clone(),
         id,
         request.scope,
-        request.target,
+        request.kind,
+        target_name,
     ));
     Ok((StatusCode::ACCEPTED, Json(json!({ "id": id }))))
 }
