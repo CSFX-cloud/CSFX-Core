@@ -8,6 +8,7 @@ pub struct Config {
     pub state_dir: PathBuf,
     pub release_base_url: String,
     pub release_public_key_file: PathBuf,
+    pub release_offline_public_key_file: PathBuf,
     pub peer_substituters: Vec<String>,
     pub upstream_substituters: Vec<String>,
     pub gateway_url: Option<String>,
@@ -50,6 +51,9 @@ impl Config {
                 .to_string(),
             release_public_key_file: env::var("RELEASE_PUBLIC_KEY_FILE")
                 .unwrap_or_else(|_| "/etc/csfx/release-public-key".to_string())
+                .into(),
+            release_offline_public_key_file: env::var("RELEASE_OFFLINE_PUBLIC_KEY_FILE")
+                .unwrap_or_else(|_| "/etc/csfx/release-offline-public-key".to_string())
                 .into(),
             peer_substituters: words("PEER_SUBSTITUTERS", ""),
             upstream_substituters: words("UPSTREAM_SUBSTITUTERS", "https://cache.nixos.org"),

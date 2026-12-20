@@ -233,6 +233,7 @@ mod tests {
             state_dir: Default::default(),
             release_base_url: String::new(),
             release_public_key_file: Default::default(),
+            release_offline_public_key_file: Default::default(),
             peer_substituters: Vec::new(),
             upstream_substituters: Vec::new(),
             gateway_url: None,
