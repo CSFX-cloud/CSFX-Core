@@ -77,6 +77,7 @@ pub async fn reconcile(
             hostname: Set(hostname.clone()),
             container_port: Set(port),
             tls: Set(true),
+            auth_required: Set(false),
             created_at: Set(Utc::now().naive_utc()),
         }
         .insert(db)

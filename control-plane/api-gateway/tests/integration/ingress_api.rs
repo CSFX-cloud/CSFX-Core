@@ -59,6 +59,7 @@ async fn insert_route(
         hostname: Set(hostname.to_string()),
         container_port: Set(8080),
         tls: Set(tls),
+        auth_required: Set(false),
         created_at: Set(Utc::now().naive_utc()),
     }
     .insert(db)

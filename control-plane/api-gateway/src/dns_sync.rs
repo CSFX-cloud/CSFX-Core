@@ -372,6 +372,7 @@ mod tests {
             hostname: hostname.to_string(),
             container_port: 80,
             tls: true,
+            auth_required: false,
             created_at: NaiveDateTime::default(),
         }
     }
