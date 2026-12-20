@@ -132,6 +132,12 @@ pub async fn create_ingress(
     ensure_group(&state, group_id).await?;
     let hostname = validate_hostname(&request.hostname)
         .map_err(|message| error(StatusCode::BAD_REQUEST, message))?;
+    if request.auth_required && !request.tls {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "login protection requires tls",
+        ));
+    }
     ensure_gateway(&state, group_id, request.gateway_id).await?;
     ensure_workload_port(&state, group_id, &request).await?;
     ensure_hostname_free(&state, &hostname).await?;

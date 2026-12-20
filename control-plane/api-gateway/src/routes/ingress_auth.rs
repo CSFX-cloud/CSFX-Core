@@ -122,9 +122,8 @@ async fn authorize(
     };
     let token = create_ticket(INGRESS_AUTH_PURPOSE, route.id, claims.user_id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let scheme = if route.tls { "https" } else { "http" };
     Ok(Redirect::to(&format!(
-        "{scheme}://{}{AUTH_PATH_PREFIX}callback?route={}&token={}&next={}",
+        "https://{}{AUTH_PATH_PREFIX}callback?route={}&token={}&next={}",
         route.hostname,
         route.id,
         encode(&token),
@@ -132,11 +131,11 @@ async fn authorize(
     )))
 }
 
-fn session_cookie(token: String, secure: bool) -> Result<HeaderValue, StatusCode> {
+fn session_cookie(token: String) -> Result<HeaderValue, StatusCode> {
     let cookie = Cookie::build((SESSION_COOKIE, token))
         .path("/")
         .http_only(true)
-        .secure(secure)
+        .secure(true)
         .same_site(SameSite::Lax)
         .max_age(cookie::time::Duration::seconds(INGRESS_SESSION_SECONDS))
         .build();
@@ -157,7 +156,7 @@ async fn callback(
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let session = create_ingress_session(ticket.user_id, &route.hostname)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let cookie = session_cookie(session, route.tls)?;
+    let cookie = session_cookie(session)?;
     let next = safe_next_path(query.next.as_deref());
     Ok(([(header::SET_COOKIE, cookie)], Redirect::to(next)).into_response())
 }

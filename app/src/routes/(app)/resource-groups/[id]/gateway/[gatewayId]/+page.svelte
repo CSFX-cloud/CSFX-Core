@@ -107,7 +107,7 @@
             workload_id: workloadId,
             container_port: port,
             tls,
-            auth_required: authRequired,
+            auth_required: tls && authRequired,
         });
     }
 
@@ -234,7 +234,7 @@
                                 TLS
                             </label>
                             <label style="display: flex; align-items: center; gap: 8px; font-size: 13px">
-                                <input type="checkbox" bind:checked={authRequired} disabled={selectedSite !== null} />
+                                <input type="checkbox" bind:checked={authRequired} disabled={selectedSite !== null || !tls} />
                                 Require CSFX login
                             </label>
                             <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={!canSubmit} aria-busy={busy}>
