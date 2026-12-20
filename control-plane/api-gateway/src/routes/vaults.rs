@@ -20,7 +20,9 @@ use uuid::Uuid;
 use crate::{
     auth::{
         jwt::Claims,
-        rbac::{CanManageSecrets, CanRevealSecrets, CanViewSecrets},
+        rbac::{
+            CanCreateVaults, CanGrantSecrets, CanManageSecrets, CanRevealSecrets, CanViewSecrets,
+        },
     },
     openbao::OpenBaoError,
     rbac_service::RbacService,
@@ -207,7 +209,7 @@ pub async fn list_vaults(
 }
 
 pub async fn create_vault(
-    CanManageSecrets(claims): CanManageSecrets,
+    CanCreateVaults(claims): CanCreateVaults,
     State(state): State<AppState>,
     Path(resource_group_id): Path<Uuid>,
     Json(request): Json<CreateVaultRequest>,
@@ -568,7 +570,7 @@ async fn require_reveal_for_read_grant(
 }
 
 pub async fn create_grant(
-    CanManageSecrets(claims): CanManageSecrets,
+    CanGrantSecrets(claims): CanGrantSecrets,
     State(state): State<AppState>,
     Path((resource_group_id, vault_id)): Path<(Uuid, Uuid)>,
     Json(request): Json<GrantRequest>,
@@ -612,7 +614,7 @@ pub async fn create_grant(
 }
 
 pub async fn delete_grant(
-    CanManageSecrets(claims): CanManageSecrets,
+    CanGrantSecrets(claims): CanGrantSecrets,
     State(state): State<AppState>,
     Path((resource_group_id, vault_id, grant_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<impl IntoResponse> {
