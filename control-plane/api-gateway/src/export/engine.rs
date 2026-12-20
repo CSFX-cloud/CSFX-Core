@@ -15,10 +15,15 @@ pub struct Exporter {
     key: Option<ExportKey>,
     pub encryption: Option<EncryptionInfo>,
     artifacts: Vec<Artifact>,
+    base: Option<Manifest>,
 }
 
 impl Exporter {
-    pub fn new(export_id: Uuid, target: Target) -> Result<Self, ExportError> {
+    pub fn new(
+        export_id: Uuid,
+        target: Target,
+        base: Option<Manifest>,
+    ) -> Result<Self, ExportError> {
         let (key, encryption) = match target.passphrase.as_deref() {
             Some(passphrase) => {
                 let (key, info) = ExportKey::create(passphrase)?;
@@ -32,6 +37,7 @@ impl Exporter {
             key,
             encryption,
             artifacts: Vec::new(),
+            base,
         })
     }
 
@@ -42,16 +48,42 @@ impl Exporter {
         source_id: Option<Uuid>,
         source: ByteStream,
     ) -> Result<(), ExportError> {
-        let stored =
-            pipeline::store(&self.sink, self.export_id, &name, self.key.as_ref(), source).await?;
-        self.artifacts.push(Artifact {
+        let previous = self.previous(&name);
+        let unchanged = previous
+            .as_ref()
+            .and_then(|(_, artifact)| artifact.content_sha256.as_deref());
+        let stored = pipeline::store(
+            &self.sink,
+            self.export_id,
+            &name,
+            self.key.as_ref(),
+            source,
+            unchanged,
+        )
+        .await?;
+        let mut artifact = Artifact {
             name,
             kind: kind.to_string(),
             source_id,
             bytes: stored.bytes,
             sha256: stored.sha256,
-        });
+            content_sha256: Some(stored.content_sha256),
+            base_export: None,
+        };
+        if let (true, Some((holder, previous))) = (stored.reused, previous) {
+            artifact.bytes = previous.bytes;
+            artifact.sha256 = previous.sha256;
+            artifact.base_export = Some(holder);
+        }
+        self.artifacts.push(artifact);
         Ok(())
+    }
+
+    fn previous(&self, name: &str) -> Option<(Uuid, Artifact)> {
+        let base = self.base.as_ref()?;
+        let artifact = base.artifact(name)?;
+        let holder = artifact.base_export.unwrap_or(base.export_id);
+        Some((holder, artifact.clone()))
     }
 
     pub async fn add_bytes(
@@ -74,6 +106,7 @@ impl Exporter {
             self.export_id,
             schema_migration,
             scope,
+            self.base.map(|base| base.export_id),
             self.encryption,
             self.artifacts,
         );
@@ -88,6 +121,7 @@ impl Exporter {
 pub struct Reader {
     sink: Sink,
     key: Option<ExportKey>,
+    passphrase: Option<String>,
     pub manifest: Manifest,
 }
 
@@ -102,27 +136,41 @@ impl Reader {
         if !manifest.supported_format() || manifest.export_id != export_id {
             return Err(ExportError::UnsupportedFormat);
         }
-        let key = match (&manifest.encryption, passphrase.or(target.passphrase)) {
+        let passphrase = passphrase.or(target.passphrase);
+        let key = match (&manifest.encryption, &passphrase) {
             (None, _) => None,
             (Some(_), None) => return Err(ExportError::PassphraseRequired),
-            (Some(info), Some(passphrase)) => Some(ExportKey::open(&passphrase, info)?),
+            (Some(info), Some(passphrase)) => Some(ExportKey::open(passphrase, info)?),
         };
         Ok(Self {
             sink: target.sink,
             key,
+            passphrase,
             manifest,
         })
     }
 
     pub fn artifact(&self, name: &str) -> Result<&Artifact, ExportError> {
         self.manifest
-            .artifacts
-            .iter()
-            .find(|artifact| artifact.name == name)
+            .artifact(name)
             .ok_or_else(|| ExportError::MissingArtifact(name.to_string()))
     }
 
     pub async fn stream(&self, name: &str) -> Result<ByteStream, ExportError> {
+        let Some(holder) = self.artifact(name)?.base_export else {
+            return self.stream_stored(name).await;
+        };
+        let target = Target {
+            sink: self.sink.clone(),
+            passphrase: self.passphrase.clone(),
+        };
+        Reader::open(target, holder, None)
+            .await?
+            .stream_stored(name)
+            .await
+    }
+
+    async fn stream_stored(&self, name: &str) -> Result<ByteStream, ExportError> {
         let artifact = self.artifact(name)?;
         let source = self.sink.open(self.manifest.export_id, name).await?;
         Ok(pipeline::verified(

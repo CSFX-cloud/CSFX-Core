@@ -1,6 +1,6 @@
 <script lang="ts">
     import { untrack } from "svelte";
-    import { Download, File, Folder, FolderOpen, Trash2, Upload } from "@lucide/svelte";
+    import { Archive, Download, File, Folder, FolderOpen, Trash2, Upload } from "@lucide/svelte";
     import { page } from "$app/state";
     import { auth } from "$lib/auth/store.svelte";
     import {
@@ -13,6 +13,7 @@
         type Bucket,
         type ObjectEntry,
     } from "$lib/api/resource-groups";
+    import ScopeBackup from "$lib/components/settings/scope-backup.svelte";
     import EmptyState from "$lib/components/design-system/empty-state.svelte";
     import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import SummaryStrip from "$lib/components/design-system/summary-strip.svelte";
@@ -47,6 +48,7 @@
     let error = $state<string | null>(null);
     let uploading = $state(false);
     let fileInput = $state<HTMLInputElement | null>(null);
+    let scopeBackup = $state<ScopeBackup | null>(null);
 
     const crumbs = $derived(prefixCrumbs(currentPrefix));
     const empty = $derived(folders.length === 0 && objects.length === 0);
@@ -128,6 +130,8 @@
     });
 </script>
 
+<ScopeBackup bind:this={scopeBackup} />
+
 <div class="db-content">
     {#if loading}
         <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
@@ -140,6 +144,10 @@
             {/snippet}
             {#snippet actions()}
                 <input bind:this={fileInput} type="file" class="db-sr-only" aria-label="Choose a file to upload" onchange={handleUpload} />
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => scopeBackup?.open("bucket", bucket!.id, bucket!.name)}>
+                    <Archive class="cx-i" aria-hidden="true" />
+                    Back up
+                </button>
                 <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" disabled={uploading} aria-busy={uploading} onclick={() => fileInput?.click()}>
                     <Upload class="cx-i" aria-hidden="true" />
                     {uploading ? "Uploading" : "Upload file"}

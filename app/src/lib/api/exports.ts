@@ -4,6 +4,7 @@ import { listBuckets, listResourceGroups, listVolumes, listWorkloads } from './r
 const TARGETS_PATH = '/admin/export-targets';
 
 export type ScopeKind = 'config' | 'full' | 'resource_group' | 'workload' | 'volume' | 'bucket';
+export type BackupKind = 'full' | 'incremental';
 export type ExportStatus = 'running' | 'completed' | 'failed';
 
 export interface ExportTarget {
@@ -40,10 +41,13 @@ export interface ExportArtifact {
     source_id: string | null;
     bytes: number;
     sha256: string;
+    base_export: string | null;
 }
 
 export interface ExportManifest {
     csfx_version: string;
+    kind: BackupKind;
+    parent_export_id: string | null;
     created_at: string;
     consistency: string;
     encryption: object | null;
@@ -54,6 +58,8 @@ export interface ExportRecord {
     id: string;
     scope_kind: ScopeKind;
     scope_id: string | null;
+    kind: BackupKind;
+    target: string | null;
     status: ExportStatus;
     manifest: ExportManifest | null;
     error: string | null;
@@ -93,8 +99,8 @@ export const listExports = () => api<ExportRecord[]>('GET', '/exports');
 
 export const getExport = (id: string) => api<ExportRecord>('GET', `/exports/${id}`);
 
-export const createExport = (scope: ExportScope, target: string | null) =>
-    api<{ id: string }>('POST', '/exports', { scope, target });
+export const createExport = (scope: ExportScope, kind: BackupKind, target: string | null) =>
+    api<{ id: string }>('POST', '/exports', { scope, kind, target });
 
 export const restoreExport = (id: string, options: RestoreOptions) =>
     api<Record<string, unknown>>('POST', `/exports/${id}/restore`, options);

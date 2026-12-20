@@ -9,6 +9,8 @@ pub struct Model {
     pub id: Uuid,
     pub scope_kind: String,
     pub scope_id: Option<Uuid>,
+    pub kind: String,
+    pub target: Option<String>,
     pub status: String,
     pub manifest: Option<JsonValue>,
     pub error: Option<String>,

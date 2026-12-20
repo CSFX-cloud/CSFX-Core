@@ -13,11 +13,14 @@ use uuid::Uuid;
 pub struct Stored {
     pub bytes: u64,
     pub sha256: String,
+    pub content_sha256: String,
+    pub reused: bool,
 }
 
 struct Pump {
     writer: Writer,
     hasher: Sha256,
+    content: Sha256,
     total: u64,
 }
 
@@ -46,6 +49,7 @@ async fn pump(
     }
     while let Some(chunk) = source.next().await {
         let chunk = chunk?;
+        state.content.update(&chunk);
         let out = match encryptor.as_mut() {
             Some(sealer) => Bytes::from(sealer.update(&chunk)?),
             None => chunk,
@@ -64,11 +68,13 @@ pub async fn store(
     name: &str,
     key: Option<&ExportKey>,
     source: ByteStream,
+    unchanged: Option<&str>,
 ) -> Result<Stored, ExportError> {
     let writer = sink.writer(export_id, name).await?;
     let mut state = Pump {
         writer,
         hasher: Sha256::new(),
+        content: Sha256::new(),
         total: 0,
     };
     match pump(&mut state, key, source).await {
@@ -76,12 +82,21 @@ pub async fn store(
             let Pump {
                 writer,
                 hasher,
+                content,
                 total,
             } = state;
-            writer.finish().await?;
+            let content_sha256 = hex(&content.finalize());
+            let reused = unchanged == Some(content_sha256.as_str());
+            if reused {
+                writer.abort().await;
+            } else {
+                writer.finish().await?;
+            }
             Ok(Stored {
                 bytes: total,
                 sha256: hex(&hasher.finalize()),
+                content_sha256,
+                reused,
             })
         }
         Err(error) => {
@@ -171,7 +186,7 @@ mod tests {
         let (key, _) = ExportKey::create("pipeline passphrase").unwrap();
         for key in [None, Some(&key)] {
             let id = Uuid::new_v4();
-            let stored = store(&sink, id, "data/blob.bin", key, once(payload.clone()))
+            let stored = store(&sink, id, "data/blob.bin", key, once(payload.clone()), None)
                 .await
                 .unwrap();
             let source = sink.open(id, "data/blob.bin").await.unwrap();
@@ -189,6 +204,56 @@ mod tests {
                 Err(ExportError::ChecksumMismatch(_))
             ));
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn unchanged_content_is_hashed_but_not_kept() {
+        let root = std::env::temp_dir().join(format!("csfx-reuse-{}", Uuid::new_v4()));
+        let sink = Sink::Local(root.clone());
+        let (key, _) = ExportKey::create("reuse passphrase").unwrap();
+        let first = Uuid::new_v4();
+        let original = store(
+            &sink,
+            first,
+            "a.bin",
+            Some(&key),
+            once(b"payload".to_vec()),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!original.reused);
+        assert_eq!(original.content_sha256, sha256_hex(b"payload"));
+
+        let second = Uuid::new_v4();
+        let known = Some(original.content_sha256.as_str());
+        let again = store(
+            &sink,
+            second,
+            "a.bin",
+            Some(&key),
+            once(b"payload".to_vec()),
+            known,
+        )
+        .await
+        .unwrap();
+        assert!(again.reused);
+        assert!(sink.open(second, "a.bin").await.is_err());
+
+        let third = Uuid::new_v4();
+        let changed = store(
+            &sink,
+            third,
+            "a.bin",
+            Some(&key),
+            once(b"other".to_vec()),
+            known,
+        )
+        .await
+        .unwrap();
+        assert!(!changed.reused);
+        assert!(sink.open(third, "a.bin").await.is_ok());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -1,12 +1,16 @@
 <script lang="ts">
-    import { createExport, listScopeResources, type ExportTarget, type ScopeKind, type ScopeResource } from "$lib/api/exports";
+    import { createExport, listScopeResources, type BackupKind, type ExportTarget, type ScopeKind, type ScopeResource } from "$lib/api/exports";
     import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
-    import { SCOPES } from "$lib/utils/exports";
+    import { BACKUP_KINDS, SCOPES } from "$lib/utils/exports";
+
+    type Preset = { kind: ScopeKind; id: string; name: string };
 
     let { targets, onCreated }: { targets: ExportTarget[]; onCreated: () => Promise<void> } = $props();
 
     let dialog = $state<ModalDialog | null>(null);
     let kind = $state<ScopeKind>("config");
+    let backupKind = $state<BackupKind>("full");
+    let preset = $state<Preset | null>(null);
     let resources = $state<ScopeResource[]>([]);
     let resourceId = $state("");
     let targetName = $state("");
@@ -17,10 +21,14 @@
     const scope = $derived(SCOPES.find((item) => item.kind === kind) ?? SCOPES[0]);
     const ready = $derived(targets.length > 0 && (!scope.needsResource || resourceId !== ""));
 
-    export function open() {
-        kind = "config";
+    const backupDescription = $derived(BACKUP_KINDS.find((item) => item.kind === backupKind)?.description ?? "");
+
+    export function open(next: Preset | null = null) {
+        preset = next;
+        kind = next?.kind ?? "config";
+        backupKind = "full";
         resources = [];
-        resourceId = "";
+        resourceId = next?.id ?? "";
         targetName = targets.find((target) => target.default)?.name ?? targets[0]?.name ?? "";
         error = null;
         dialog?.open();
@@ -47,7 +55,7 @@
         saving = true;
         error = null;
         try {
-            await createExport({ kind, id: scope.needsResource ? resourceId : null }, targetName === "" ? null : targetName);
+            await createExport({ kind, id: scope.needsResource ? resourceId : null }, backupKind, targetName === "" ? null : targetName);
             dialog?.close();
             await onCreated();
         } catch (e) {
@@ -58,7 +66,7 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="New export" subtitle="Choose what to export and where to write it" size="lg" onclose={() => (error = null)}>
+<ModalDialog bind:this={dialog} title={preset ? `Back up ${preset.name}` : "New export"} subtitle={preset ? scope.description : "Choose what to export and where to write it"} size="lg" onclose={() => (error = null)}>
     <form
         class="md__fields"
         onsubmit={(event) => {
@@ -69,6 +77,7 @@
         {#if targets.length === 0}
             <p class="cx-hint cx-hint--error">Add an export target first.</p>
         {/if}
+        {#if !preset}
         <div class="cx-field">
             <label class="cx-label" for="export-scope">Scope</label>
             <select class="cx-input" id="export-scope" value={kind} onchange={(event) => selectKind(event.currentTarget.value as ScopeKind)}>
@@ -78,7 +87,8 @@
             </select>
             <p class="cx-hint">{scope.description}</p>
         </div>
-        {#if scope.needsResource}
+        {/if}
+        {#if scope.needsResource && !preset}
             <div class="cx-field">
                 <label class="cx-label" for="export-resource">{scope.label}</label>
                 <select class="cx-input" id="export-resource" bind:value={resourceId} disabled={loadingResources}>
@@ -89,6 +99,15 @@
                 </select>
             </div>
         {/if}
+        <div class="cx-field">
+            <label class="cx-label" for="export-kind">Backup type</label>
+            <select class="cx-input" id="export-kind" bind:value={backupKind}>
+                {#each BACKUP_KINDS as item (item.kind)}
+                    <option value={item.kind}>{item.label}</option>
+                {/each}
+            </select>
+            <p class="cx-hint">{backupDescription}</p>
+        </div>
         <div class="cx-field">
             <label class="cx-label" for="export-target">Target</label>
             <select class="cx-input" id="export-target" bind:value={targetName}>

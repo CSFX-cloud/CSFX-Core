@@ -1,10 +1,11 @@
 <script lang="ts">
-    import { Play, RefreshCw, Square, Trash2 } from "@lucide/svelte";
+    import { Archive, Play, RefreshCw, Square, Trash2 } from "@lucide/svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
     import { auth } from "$lib/auth/store.svelte";
     import { deleteWorkload, restartWorkload, stopWorkload } from "$lib/api/resource-groups";
     import { getNode } from "$lib/api/nodes";
+    import ScopeBackup from "$lib/components/settings/scope-backup.svelte";
     import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
     import { resourceDeleteTarget, workloadDeletePreview } from "$lib/utils/delete-preview";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
@@ -36,6 +37,7 @@
 
     let tab = $state<Tab>("console");
     let deleteDialog = $state<DeleteDialog | null>(null);
+    let scopeBackup = $state<ScopeBackup | null>(null);
     let nodeIp = $state<string | null>(null);
 
     const workload = $derived(rg.workloads.find((candidate) => candidate.id === workloadId) ?? null);
@@ -87,6 +89,7 @@
 </script>
 
 <DeleteDialog bind:this={deleteDialog} />
+<ScopeBackup bind:this={scopeBackup} />
 
 <div class="db-content">
     {#if rg.loading}
@@ -110,6 +113,9 @@
                 {/if}
                 <button class="cx-icon-btn" type="button" disabled={rg.actionBusy} aria-label="Restart" title="Restart" onclick={() => rg.run(restartWorkload, workload.id, "Failed to restart VM")}>
                     <RefreshCw class="cx-i" aria-hidden="true" />
+                </button>
+                <button class="cx-icon-btn" type="button" aria-label="Back up" title="Back up" onclick={() => scopeBackup?.open("workload", workload.id, name)}>
+                    <Archive class="cx-i" aria-hidden="true" />
                 </button>
                 <button class="cx-icon-btn nd-danger" type="button" disabled={rg.actionBusy} aria-label="Delete" title="Delete" onclick={remove}>
                     <Trash2 class="cx-i" aria-hidden="true" />

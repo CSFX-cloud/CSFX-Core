@@ -2,7 +2,7 @@ use api_gateway::{
     export::{
         self,
         engine::Exporter,
-        manifest::{Scope, ScopeKind},
+        manifest::{BackupKind, Manifest, Scope, ScopeKind},
         sink::Sink,
         sources,
         target::Target,
@@ -19,7 +19,7 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
-use entity::entities::{buckets, volumes};
+use entity::entities::{buckets, exports, volumes};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set};
 use serde_json::{json, Value};
 use std::{
@@ -154,13 +154,17 @@ async fn insert_bucket(harness: &Harness) -> Uuid {
 }
 
 fn data_options() -> RestoreOptions {
+    options_for("data")
+}
+
+fn options_for(target: &str) -> RestoreOptions {
     RestoreOptions {
-        target: Some("data".to_string()),
+        target: Some(target.to_string()),
         ..RestoreOptions::default()
     }
 }
 
-async fn configure_target(harness: &Harness, root: &std::path::Path) {
+async fn configure_target(harness: &Harness, name: &str, root: &std::path::Path) {
     let body = json!({
         "kind": "local",
         "path": root,
@@ -170,7 +174,7 @@ async fn configure_target(harness: &Harness, root: &std::path::Path) {
     let (status, _) = harness
         .admin(
             axum::http::Method::PUT,
-            "/api/admin/export-targets/data",
+            &format!("/api/admin/export-targets/{name}"),
             Some(body),
         )
         .await;
@@ -199,7 +203,7 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
     .await;
     let state = state_with_upstreams(&harness, &volume_url, &bucket_url).await;
     let root = std::env::temp_dir().join(format!("csfx-data-{}", Uuid::new_v4()));
-    configure_target(&harness, &root).await;
+    configure_target(&harness, "data", &root).await;
 
     let volume_id = insert_volume(&harness).await;
     let scope = Scope {
@@ -207,7 +211,7 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
         id: Some(volume_id),
     };
     let export_id = Uuid::new_v4();
-    let manifest = export::run_export(&state, export_id, scope, Some("data"))
+    let manifest = export::run_export(&state, export_id, scope, BackupKind::Full, "data")
         .await
         .unwrap();
     assert_eq!(manifest.artifacts.len(), 2);
@@ -239,7 +243,7 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
         id: Some(bucket_id),
     };
     let bucket_export = Uuid::new_v4();
-    export::run_export(&state, bucket_export, scope, Some("data"))
+    export::run_export(&state, bucket_export, scope, BackupKind::Full, "data")
         .await
         .unwrap();
     let row = std::fs::read(
@@ -301,7 +305,7 @@ async fn database_and_etcd_artifacts_are_captured() {
         sink: Sink::Local(root.clone()),
         passphrase: Some(PASSPHRASE.to_string()),
     };
-    let mut exporter = Exporter::new(export_id, target).unwrap();
+    let mut exporter = Exporter::new(export_id, target, None).unwrap();
     sources::database::export(&mut exporter).await.unwrap();
     sources::etcd::export(&mut exporter).await.unwrap();
     let scope = Scope {
@@ -312,5 +316,77 @@ async fn database_and_etcd_artifacts_are_captured() {
     let kinds: Vec<_> = manifest.artifacts.iter().map(|a| a.kind.as_str()).collect();
     assert_eq!(kinds, ["database", "etcd"]);
     assert!(manifest.artifacts[0].bytes > 1000);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+async fn record_completed(harness: &Harness, manifest: &Manifest, target: &str) {
+    exports::ActiveModel {
+        id: Set(manifest.export_id),
+        scope_kind: Set(manifest.scope.kind.as_str().to_string()),
+        scope_id: Set(manifest.scope.id),
+        kind: Set(manifest.kind.as_str().to_string()),
+        target: Set(Some(target.to_string())),
+        status: Set("completed".to_string()),
+        manifest: Set(Some(serde_json::to_value(manifest).unwrap())),
+        error: Set(None),
+        created_by: Set(None),
+        created_at: Set(Utc::now().into()),
+        finished_at: Set(None),
+    }
+    .insert(&harness.db)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn incremental_export_reuses_unchanged_artifacts_of_its_base() {
+    const TARGET: &str = "incremental";
+    let harness = harness().await;
+    let received = Received::default();
+    let volume_url = serve(
+        Router::new()
+            .route("/volumes/{id}/export", get(export_stream))
+            .route("/volumes/import", post(import_stream))
+            .with_state(received.clone()),
+    )
+    .await;
+    let state = state_with_upstreams(&harness, &volume_url, &volume_url).await;
+    let root = std::env::temp_dir().join(format!("csfx-incremental-{}", Uuid::new_v4()));
+    configure_target(&harness, TARGET, &root).await;
+    let volume_id = insert_volume(&harness).await;
+    let scope = || Scope {
+        kind: ScopeKind::Volume,
+        id: Some(volume_id),
+    };
+
+    let full_id = Uuid::new_v4();
+    let full = export::run_export(&state, full_id, scope(), BackupKind::Incremental, TARGET)
+        .await
+        .unwrap();
+    assert_eq!(full.kind, BackupKind::Full);
+    record_completed(&harness, &full, TARGET).await;
+
+    let delta_id = Uuid::new_v4();
+    let delta = export::run_export(&state, delta_id, scope(), BackupKind::Incremental, TARGET)
+        .await
+        .unwrap();
+    assert_eq!(delta.kind, BackupKind::Incremental);
+    assert_eq!(delta.parent_export_id, Some(full_id));
+    assert!(delta
+        .artifacts
+        .iter()
+        .all(|artifact| artifact.base_export == Some(full_id)));
+    assert!(!root
+        .join(delta_id.to_string())
+        .join(format!("volumes/{volume_id}.img"))
+        .exists());
+
+    export::restore(&state, delta_id, options_for(TARGET))
+        .await
+        .unwrap();
+    let imports = received.imports.lock().unwrap();
+    assert_eq!(imports.last().unwrap().1, payload(3 * 1024 * 1024 + 17));
+    drop(imports);
     std::fs::remove_dir_all(root).unwrap();
 }

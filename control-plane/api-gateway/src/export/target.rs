@@ -245,11 +245,15 @@ pub async fn remove(db: &DbConn, name: &str) -> Result<(), ExportError> {
     Ok(())
 }
 
+pub async fn resolve_name(db: &DbConn, name: Option<&str>) -> Result<String, ExportError> {
+    match name {
+        Some(name) => Ok(name.to_string()),
+        None => default_name(db).await?.ok_or(ExportError::NotConfigured),
+    }
+}
+
 pub async fn load(db: &DbConn, name: Option<&str>) -> Result<Target, ExportError> {
-    let name = match name {
-        Some(name) => name.to_string(),
-        None => default_name(db).await?.ok_or(ExportError::NotConfigured)?,
-    };
+    let name = resolve_name(db, name).await?;
     let stored = find_stored(db, &name).await?;
     Ok(Target {
         sink: open_sink(&stored.destination)?,
