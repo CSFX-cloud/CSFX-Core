@@ -71,6 +71,10 @@ export interface VaultAuditEntry {
     result: string;
 }
 
+export interface VaultSettings {
+    secret_name_pattern: string | null;
+}
+
 function vaultsPath(rgId: string, vaultId?: string): string {
     const root = `/resource-groups/${rgId}/vaults`;
     return vaultId ? `${root}/${vaultId}` : root;
@@ -120,3 +124,9 @@ export const deleteGrant = (rgId: string, vaultId: string, grantId: string) =>
 
 export const listVaultAudit = (rgId: string, vaultId: string) =>
     api<VaultAuditEntry[]>('GET', `${vaultsPath(rgId, vaultId)}/audit`);
+
+export const getVaultSettings = () =>
+    api<VaultSettings>('GET', '/admin/settings/vault');
+
+export const updateVaultSettings = (settings: VaultSettings) =>
+    api<VaultSettings>('PUT', '/admin/settings/vault', settings);

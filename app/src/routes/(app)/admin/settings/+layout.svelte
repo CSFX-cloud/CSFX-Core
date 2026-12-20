@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Component, Snippet } from "svelte";
-    import { Bell, KeyRound, LogOut, Network, FileText, ScrollText, ShieldCheck, SlidersHorizontal, User, Users, Download, Archive } from "@lucide/svelte";
+    import { Bell, KeyRound, LogOut, Network, FileText, ScrollText, ShieldCheck, SlidersHorizontal, User, Users, Download, Archive, Vault } from "@lucide/svelte";
     import { page } from "$app/state";
     import { logout } from "$lib/auth/api";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
@@ -38,6 +38,7 @@
                 { href: `${BASE}/users`, label: "Users", icon: Users },
                 { href: `${BASE}/identity-providers`, label: "Identity providers", icon: KeyRound },
                 { href: `${BASE}/roles`, label: "Roles", icon: ShieldCheck },
+                { href: `${BASE}/vault`, label: "Vaults", icon: Vault },
             ],
         },
     ];
