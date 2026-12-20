@@ -26,9 +26,7 @@ pub fn node_name() -> Result<String> {
 }
 
 fn verify_signed(cfg: &Config, raw: Vec<u8>, signature: String) -> Result<Signed> {
-    let public_key = std::fs::read_to_string(&cfg.release_public_key_file)
-        .with_context(|| format!("cannot read {}", cfg.release_public_key_file.display()))?;
-    let manifest = manifest::verify(&raw, &signature, &public_key)?;
+    let manifest = manifest::verify_trusted(cfg, &raw, &signature)?;
     Ok(Signed {
         manifest,
         raw,

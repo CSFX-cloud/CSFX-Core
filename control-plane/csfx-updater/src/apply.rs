@@ -21,9 +21,7 @@ pub fn load_verified(cfg: &Config, manifest_path: &Path) -> Result<Manifest> {
     let signature_path = format!("{}.sig", manifest_path.display());
     let signature = std::fs::read_to_string(&signature_path)
         .with_context(|| format!("cannot read {signature_path}"))?;
-    let public_key = std::fs::read_to_string(&cfg.release_public_key_file)
-        .with_context(|| format!("cannot read {}", cfg.release_public_key_file.display()))?;
-    manifest::verify(&raw, &signature, &public_key)
+    manifest::verify_trusted(cfg, &raw, &signature)
 }
 
 fn guard_applicable(cfg: &Config, manifest: &Manifest, force: bool) -> Result<()> {
