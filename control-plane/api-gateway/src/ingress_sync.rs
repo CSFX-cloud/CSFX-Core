@@ -13,6 +13,13 @@ const KEY_PREFIX: &str = "traefik/http/";
 const OWNED_MARKER: &str = "/csfx-";
 const SITE_EDGE_VARIABLE: &str = "CSFX_SITE_EDGE_URL";
 const REDIRECT_MIDDLEWARE: &str = "csfx-redirect-https";
+const AUTH_MIDDLEWARE: &str = "csfx-auth";
+const AUTH_CALLBACK_MIDDLEWARE: &str = "csfx-auth-callback";
+const AUTH_SERVICE: &str = "csfx-auth-gateway";
+const AUTH_CALLBACK_PRIORITY: u32 = 100_000;
+pub const AUTH_PATH_PREFIX: &str = "/.csfx/auth/";
+pub const AUTH_VERIFY_PATH: &str = "/api/ingress-auth/verify";
+pub const AUTH_CALLBACK_PATH: &str = "/api/ingress-auth/callback";
 const ENTRYPOINT_WEB: &str = "web";
 const ENTRYPOINT_WEBSECURE: &str = "websecure";
 const SYNC_INTERVAL: Duration = Duration::from_secs(10);
@@ -23,6 +30,7 @@ pub struct RouteTarget {
     pub id: Uuid,
     pub hostname: String,
     pub tls: bool,
+    pub auth_required: bool,
     pub backend: String,
 }
 
@@ -67,19 +75,37 @@ fn host_rule(hostname: &str) -> String {
     format!("Host(`{hostname}`)")
 }
 
-pub fn provider_config(routes: &[RouteTarget], zone: &str, cert_resolver: Option<&str>) -> Value {
+pub fn provider_config(
+    routes: &[RouteTarget],
+    zone: &str,
+    cert_resolver: Option<&str>,
+    auth_origin: &str,
+) -> Value {
     let mut routers = Map::new();
     let mut services = Map::new();
+    if routes.iter().any(|route| route.auth_required) {
+        services.insert(AUTH_SERVICE.to_string(), auth_service(auth_origin));
+    }
     for route in routes {
         let name = format!("csfx-{}", route.id);
         services.insert(name.clone(), service_config(&route.backend));
-        if !route.tls {
-            routers.insert(name.clone(), plain_router(&name, &route.hostname));
-            continue;
+        let router = if route.tls {
+            let resolver =
+                cert_resolver.filter(|_| !crate::dns_sync::in_zone(&route.hostname, zone));
+            routers.insert(format!("{name}-redirect"), redirect_router(&route.hostname));
+            tls_router(&name, &route.hostname, resolver)
+        } else {
+            plain_router(&name, &route.hostname)
+        };
+        if route.auth_required {
+            routers.insert(
+                format!("{name}-auth"),
+                auth_callback_router(&router, &route.hostname),
+            );
+            routers.insert(name, with_middleware(router, AUTH_MIDDLEWARE));
+        } else {
+            routers.insert(name, router);
         }
-        let resolver = cert_resolver.filter(|_| !crate::dns_sync::in_zone(&route.hostname, zone));
-        routers.insert(name.clone(), tls_router(&name, &route.hostname, resolver));
-        routers.insert(format!("{name}-redirect"), redirect_router(&route.hostname));
     }
     json!({
         "http": {
@@ -88,10 +114,39 @@ pub fn provider_config(routes: &[RouteTarget], zone: &str, cert_resolver: Option
             "middlewares": {
                 REDIRECT_MIDDLEWARE: {
                     "redirectScheme": { "scheme": "https", "permanent": true }
+                },
+                AUTH_MIDDLEWARE: {
+                    "forwardAuth": {
+                        "address": format!("{auth_origin}{AUTH_VERIFY_PATH}"),
+                        "trustForwardHeader": true
+                    }
+                },
+                AUTH_CALLBACK_MIDDLEWARE: {
+                    "replacePath": { "path": AUTH_CALLBACK_PATH }
                 }
             }
         }
     })
+}
+
+fn auth_service(auth_origin: &str) -> Value {
+    json!({ "loadBalancer": { "passHostHeader": false, "servers": [{ "url": auth_origin }] } })
+}
+
+fn with_middleware(mut router: Value, middleware: &str) -> Value {
+    router["middlewares"] = json!([middleware]);
+    router
+}
+
+fn auth_callback_router(router: &Value, hostname: &str) -> Value {
+    let mut callback = with_middleware(router.clone(), AUTH_CALLBACK_MIDDLEWARE);
+    callback["rule"] = json!(format!(
+        "{} && PathPrefix(`{AUTH_PATH_PREFIX}`)",
+        host_rule(hostname)
+    ));
+    callback["service"] = json!(AUTH_SERVICE);
+    callback["priority"] = json!(AUTH_CALLBACK_PRIORITY);
+    callback
 }
 
 fn service_config(backend: &str) -> Value {
@@ -163,6 +218,7 @@ pub fn domain_target(domain: site_domains::Model, backend: &str) -> RouteTarget 
         id: domain.id,
         hostname: domain.hostname,
         tls: true,
+        auth_required: false,
         backend: backend.to_string(),
     }
 }
@@ -271,6 +327,7 @@ fn resolve_target(
         id: route.id,
         hostname: route.hostname,
         tls: route.tls,
+        auth_required: route.auth_required,
         backend: format!("http://{tunnel_ip}:{node_port}"),
     })
 }
@@ -389,12 +446,14 @@ mod tests {
     use super::*;
 
     const ZONE: &str = "csfx.internal";
+    const ORIGIN: &str = "https://console.example.com";
 
     fn target(hostname: &str, tls: bool) -> RouteTarget {
         RouteTarget {
             id: Uuid::nil(),
             hostname: hostname.to_string(),
             tls,
+            auth_required: false,
             backend: "http://10.100.0.4:30001".to_string(),
         }
     }
@@ -435,7 +494,7 @@ mod tests {
 
     #[test]
     fn plain_route_uses_the_web_entrypoint_only() {
-        let config = provider_config(&[target("app.example.com", false)], ZONE, None);
+        let config = provider_config(&[target("app.example.com", false)], ZONE, None, ORIGIN);
         let routers = &config["http"]["routers"];
         let router = &routers[router_name()];
         assert_eq!(router["rule"], "Host(`app.example.com`)");
@@ -454,6 +513,7 @@ mod tests {
             &[target("app.example.com", true)],
             ZONE,
             Some("letsencrypt"),
+            ORIGIN,
         );
         let routers = &config["http"]["routers"];
         let router = &routers[router_name()];
@@ -469,11 +529,32 @@ mod tests {
     }
 
     #[test]
+    fn protected_route_forwards_auth_and_keeps_a_public_callback() {
+        let mut protected = target("app.example.com", true);
+        protected.auth_required = true;
+        let config = provider_config(&[protected], ZONE, None, ORIGIN);
+        let routers = &config["http"]["routers"];
+        assert_eq!(routers[router_name()]["middlewares"], json!(["csfx-auth"]));
+        let callback = &routers[format!("{}-auth", router_name())];
+        assert_eq!(callback["service"], "csfx-auth-gateway");
+        assert_eq!(callback["middlewares"], json!(["csfx-auth-callback"]));
+        assert!(callback["rule"]
+            .as_str()
+            .unwrap()
+            .contains("PathPrefix(`/.csfx/auth/`)"));
+        assert_eq!(
+            config["http"]["middlewares"]["csfx-auth"]["forwardAuth"]["address"],
+            "https://console.example.com/api/ingress-auth/verify"
+        );
+    }
+
+    #[test]
     fn zone_tls_route_never_uses_a_cert_resolver() {
         let config = provider_config(
             &[target("web.csfx.internal", true)],
             ZONE,
             Some("letsencrypt"),
+            ORIGIN,
         );
         let router = &config["http"]["routers"][router_name()];
         assert_eq!(router["tls"], json!({}));
@@ -492,7 +573,7 @@ mod tests {
 
     #[test]
     fn empty_gateway_still_serves_a_valid_document() {
-        let config = provider_config(&[], ZONE, None);
+        let config = provider_config(&[], ZONE, None, ORIGIN);
         assert_eq!(config["http"]["routers"], json!({}));
         assert_eq!(config["http"]["services"], json!({}));
     }

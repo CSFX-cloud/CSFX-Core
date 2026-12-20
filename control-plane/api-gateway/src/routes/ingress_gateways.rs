@@ -2,7 +2,7 @@ use crate::routes::agent_proxy::agent_port;
 use crate::service_client::Service;
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::Json,
     routing::{delete, get},
     Router,
@@ -461,7 +461,12 @@ pub async fn gateway_config(
         .map_err(internal)?;
     let zone = dns_sync::zone_from_env();
     let resolver = acme_settings().map(|(resolver, _)| resolver);
-    let mut config = ingress_sync::provider_config(&targets, &zone, resolver.as_deref());
+    let mut config = ingress_sync::provider_config(
+        &targets,
+        &zone,
+        resolver.as_deref(),
+        &crate::oidc::public_origin(&HeaderMap::new()),
+    );
     let platform = dns_sync::platform_hostname(&zone);
     let mut sans = ingress_sync::zone_hostnames(&targets, &zone);
     sans.retain(|hostname| !hostname_policy::is_platform_name(hostname, &platform));
