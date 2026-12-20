@@ -22,10 +22,11 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::{oidc::secrets::SecretError, AppState};
-use crypto::CryptoError;
+use crypto::{CryptoError, ExportKey};
 use engine::{Exporter, Reader};
-use manifest::{BackupKind, Manifest, Scope, ScopeKind};
+use manifest::{BackupKind, Manifest, Scope, ScopeKind, MANIFEST_NAME};
 use sink::SinkError;
+use target::Target;
 
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, ExportError>> + Send>>;
 
@@ -134,6 +135,7 @@ async fn find_base(
     export_id: Uuid,
     scope: &Scope,
     target_name: &str,
+    target: &Target,
 ) -> Result<Option<Manifest>, ExportError> {
     let scope_id = match scope.id {
         Some(id) => exports::Column::ScopeId.eq(id),
@@ -151,7 +153,22 @@ async fn find_base(
     let Some(manifest) = row.and_then(|row| row.manifest) else {
         return Ok(None);
     };
-    Ok(Some(serde_json::from_value(manifest)?))
+    let manifest: Manifest = serde_json::from_value(manifest)?;
+    Ok(reusable(&manifest, target).await.then_some(manifest))
+}
+
+async fn reusable(base: &Manifest, target: &Target) -> bool {
+    let same_key = match (&base.encryption, &target.passphrase) {
+        (None, None) => true,
+        (Some(info), Some(passphrase)) => ExportKey::open(passphrase, info).is_ok(),
+        _ => false,
+    };
+    same_key
+        && target
+            .sink
+            .open(base.export_id, MANIFEST_NAME)
+            .await
+            .is_ok()
 }
 
 pub async fn run_export(
@@ -165,7 +182,7 @@ pub async fn run_export(
     let base = match kind {
         BackupKind::Full => None,
         BackupKind::Incremental => {
-            find_base(&state.db_conn, export_id, &scope, target_name).await?
+            find_base(&state.db_conn, export_id, &scope, target_name, &target).await?
         }
     };
     let mut exporter = Exporter::new(export_id, target, base)?;
