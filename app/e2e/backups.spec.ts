@@ -23,7 +23,8 @@ test('lists export targets and recent exports', async ({ page }) => {
 test('starts an export and shows it running', async ({ page }) => {
 	await openBackups(page);
 	await page.getByRole('button', { name: 'New export' }).click();
-	await page.getByLabel('Scope').selectOption('config');
+	await page.getByLabel('Scope').click();
+	await page.getByRole('option', { name: 'Configuration' }).click();
 	await page.getByRole('button', { name: 'Start export' }).click();
 	await expect(page.locator('.cx-status', { hasText: /running/i })).toBeVisible();
 	await expect(page.locator('.cx-status', { hasText: /running/i })).toHaveCount(0, { timeout: 15_000 });

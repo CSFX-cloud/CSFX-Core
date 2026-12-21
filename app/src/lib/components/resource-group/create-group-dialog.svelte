@@ -2,7 +2,7 @@
     import { auth } from "$lib/auth/store.svelte";
     import { createResourceGroup, suggestCidr, type ResourceGroup } from "$lib/api/resource-groups";
     import IconPicker from "$lib/components/icon-picker.svelte";
-    import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
 
     const DEFAULT_CIDR = "10.100.0.0/24";
     const DEFAULT_ICON = "mdi:cube-outline";
@@ -10,7 +10,7 @@
 
     let { oncreated }: { oncreated: (group: ResourceGroup) => void } = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let dialog = $state<FormDrawer | null>(null);
     let name = $state("");
     let cidr = $state(DEFAULT_CIDR);
     let description = $state("");
@@ -58,8 +58,16 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="New resource group" size="md" onclose={() => (error = null)}>
+<FormDrawer bind:this={dialog} title="New resource group" onclose={() => (error = null)}>
+    {#snippet footer()}
+        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" form="group-form" disabled={creating || !valid} aria-busy={creating}>
+            {creating ? "Creating" : "Create group"}
+        </button>
+    {/snippet}
+
     <form
+        id="group-form"
         class="md__fields"
         onsubmit={(event) => {
             event.preventDefault();
@@ -83,11 +91,5 @@
         <div class="md__sep"></div>
         <IconPicker bind:icon bind:color />
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-        <div class="md__foot">
-            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
-            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={creating || !valid} aria-busy={creating}>
-                {creating ? "Creating" : "Create group"}
-            </button>
-        </div>
     </form>
-</ModalDialog>
+</FormDrawer>

@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { createVolume, updateWorkload, type Volume, type Workload } from "$lib/api/resource-groups";
     import SideDrawer from "$lib/components/shell/side-drawer.svelte";
 
@@ -63,12 +65,7 @@
     >
         <div class="cx-field">
             <label class="cx-label" for="av-choice">Volume</label>
-            <select class="cx-control" id="av-choice" bind:value={choice}>
-                <option value={NEW_VOLUME}>Create new volume</option>
-                {#each available as volume (volume.id)}
-                    <option value={volume.id}>{volume.name} ({volume.size_gb} GB)</option>
-                {/each}
-            </select>
+            <Select class="cx-control" id="av-choice" bind:value={choice} options={[{ value: NEW_VOLUME, label: "Create new volume" }, ...available.map((volume) => ({ value: volume.id, label: `${volume.name} (${volume.size_gb} GB)` }))]} />
         </div>
         {#if creating}
             <div class="cx-field">
@@ -77,7 +74,7 @@
             </div>
             <div class="cx-field">
                 <label class="cx-label" for="av-size">Size (GB)</label>
-                <input class="cx-control" id="av-size" type="number" min="1" bind:value={sizeGb} />
+                <NumberInput class="cx-control" id="av-size" min={1} bind:value={sizeGb} />
             </div>
         {/if}
         <div class="cx-field">

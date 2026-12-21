@@ -1,6 +1,7 @@
 <script lang="ts">
     import { Box, Cpu, ExternalLink, HardDrive, KeyRound, Plus, RefreshCw, Search, ShieldCheck, Square } from "@lucide/svelte";
     import type { Component } from "svelte";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
     import type { Gateway } from "$lib/api/ingress";
     import {
         deleteBucket,
@@ -224,18 +225,12 @@
 <ScopeBackup bind:this={scopeBackup} />
 
 {#if allResources.length === 0}
-    <section class="cx-stage empty" aria-label="No resources">
-        <div class="cx-stage__canvas"></div>
-        <div class="empty__in">
-            <span class="glow" aria-hidden="true"><Plus class="cx-i" /></span>
-            <h2>Nothing runs in {groupName} yet.</h2>
-            <p>Add a VM, container, volume or bucket. It joins this group's private network automatically.</p>
-            <a class="cx-btn cx-btn--primary cx-btn--sm" href="{base}/add" style="margin-top: 8px">
-                <Plus class="cx-i" aria-hidden="true" />
-                Add resource
-            </a>
-        </div>
-    </section>
+    <EmptyState icon={Plus} title="Nothing runs in {groupName} yet." description="Add a VM, container, volume or bucket. It joins this group's private network automatically.">
+        <a class="cx-btn cx-btn--primary cx-btn--sm" href="{base}/add">
+            <Plus class="cx-i" aria-hidden="true" />
+            Add resource
+        </a>
+    </EmptyState>
 {:else}
     <section class="rg-list" aria-label="Resources in {groupName}">
         <div class="cx-toolbar">

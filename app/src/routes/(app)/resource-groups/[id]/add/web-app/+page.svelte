@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { ChevronLeft } from "@lucide/svelte";
     import { goto } from "$app/navigation";
     import { auth } from "$lib/auth/store.svelte";
@@ -350,7 +351,7 @@
                             </div>
                             <div class="cx-field">
                                 <label class="cx-label" for="wa-port">Port</label>
-                                <input class="cx-input" id="wa-port" type="number" min="1" max="65535" bind:value={containerPort} />
+                                <NumberInput class="cx-input" id="wa-port" min={1} max={65535} bind:value={containerPort} />
                             </div>
                         </div>
                     {/if}

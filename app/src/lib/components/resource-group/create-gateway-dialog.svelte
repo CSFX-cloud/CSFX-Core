@@ -1,10 +1,10 @@
 <script lang="ts">
     import CreateGatewayForm from "./create-gateway-form.svelte";
-    import ModalDialog from "./modal-dialog.svelte";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
 
     let { rgId, onCreated }: { rgId: string; onCreated: (gatewayId: string) => Promise<void> } = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let dialog = $state<FormDrawer | null>(null);
 
     export function open() {
         dialog?.open();
@@ -16,6 +16,6 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="Create API gateway" size="md">
+<FormDrawer bind:this={dialog} title="Create API gateway">
     <CreateGatewayForm {rgId} onCreated={created} oncancel={() => dialog?.close()} />
-</ModalDialog>
+</FormDrawer>

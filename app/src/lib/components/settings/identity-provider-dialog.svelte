@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
+    import { NumberInput } from "$lib/components/ui/number-input";
     import Icon from "@iconify/svelte";
     import { auth } from "$lib/auth/store.svelte";
     import { PROVIDER_PRESETS, type ProviderPreset } from "./identity-provider-presets";
@@ -145,6 +147,7 @@
     function removeMapping(index: number) {
         mappings.splice(index, 1);
     }
+    const roleOptions = $derived(roles.map((role) => ({ value: role.id, label: role.name })));
 </script>
 
 <SideDrawer
@@ -243,10 +246,7 @@
             <h3 class="st-subhead">Access</h3>
             <div class="cx-field">
                 <label class="cx-label" for="idp-default-role">Default role when no group matches</label>
-                <select class="cx-input" id="idp-default-role" bind:value={defaultRoleId}>
-                    <option value="">None, deny sign-in</option>
-                    {#each roles as role (role.id)}<option value={role.id}>{role.name}</option>{/each}
-                </select>
+                <Select id="idp-default-role" bind:value={defaultRoleId} options={[{ value: "", label: "None, deny sign-in" }, ...roleOptions]} />
             </div>
             <div class="st-note st-split">
                 <span>Create users on first sign-in</span>
@@ -264,10 +264,8 @@
             {#each mappings as mapping, index (index)}
                 <div class="st-mapping">
                     <input class="cx-input cx-mono" placeholder="Group name" aria-label="External group" bind:value={mapping.external_group} />
-                    <select class="cx-input" aria-label="Role" bind:value={mapping.role_id}>
-                        {#each roles as role (role.id)}<option value={role.id}>{role.name}</option>{/each}
-                    </select>
-                    <input class="cx-input" type="number" aria-label="Priority" title="Priority, highest wins" bind:value={mapping.priority} />
+                    <Select aria-label="Role" bind:value={mapping.role_id} options={roleOptions} />
+                    <NumberInput class="cx-input" aria-label="Priority" title="Priority, highest wins" bind:value={mapping.priority} />
                     <button class="cx-icon-btn cx-icon-btn--sm" type="button" aria-label="Remove mapping" title="Remove mapping" onclick={() => removeMapping(index)}><Trash2 class="cx-i" aria-hidden="true" /></button>
                 </div>
             {:else}

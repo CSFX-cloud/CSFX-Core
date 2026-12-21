@@ -140,7 +140,7 @@
 </script>
 
 <ExportTargetDialog bind:this={targetDialog} onSaved={loadTargets} />
-<ExportDialog bind:this={exportDialog} {targets} onCreated={reloadExports} />
+<ExportDialog bind:this={exportDialog} {targets} onCreated={reloadExports} onaddtarget={() => targetDialog?.open()} />
 <RestoreDialog bind:this={restoreDialog} {targets} />
 
 <SettingsPage title="Backups" description="Export the platform configuration and tenant data to a local path or S3 compatible storage, and restore from it." {error}>

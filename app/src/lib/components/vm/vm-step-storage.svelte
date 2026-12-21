@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import type { Volume } from "$lib/api/resource-groups";
     import type { VmDraft } from "./vm-draft.svelte";
 
@@ -10,7 +11,7 @@
 <div class="md__fields md__fields--two">
     <div class="cx-field md__span">
         <label class="cx-label" for="vm-disk-gb">Boot disk (GB)</label>
-        <input id="vm-disk-gb" type="number" min="1" step="1" class="cx-input" bind:value={draft.diskGb} />
+        <NumberInput id="vm-disk-gb" min={1} step={1} class="cx-input" bind:value={draft.diskGb} />
         <p class="cx-hint">The boot disk is created empty and the ISO installs the system onto it.</p>
     </div>
     <div class="cx-field md__span">

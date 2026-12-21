@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { untrack } from "svelte";
     import { RefreshCw } from "@lucide/svelte";
     import { updateWorkload, type Workload } from "$lib/api/resource-groups";
@@ -13,6 +15,12 @@
             .map(([key, value]) => `${key}=${value}`)
             .join("\n"),
     );
+    const RESTART_POLICIES: { value: "always" | "on-failure" | "never"; label: string }[] = [
+        { value: "always", label: "Always" },
+        { value: "on-failure", label: "On failure" },
+        { value: "never", label: "Never" },
+    ];
+
     let restartPolicy = $state(initial.restart_policy as "always" | "on-failure" | "never");
     let maxRestarts = $state(initial.max_restarts !== null ? String(initial.max_restarts) : "");
     let error = $state<string | null>(null);
@@ -82,12 +90,8 @@
         <div class="cx-form__row">
             <div><label for="s-restart-policy">Restart</label><p>What happens when the container exits.</p></div>
             <div class="cx-form__fields">
-                <select class="cx-control" id="s-restart-policy" aria-label="Restart policy" bind:value={restartPolicy}>
-                    <option value="always">Always</option>
-                    <option value="on-failure">On failure</option>
-                    <option value="never">Never</option>
-                </select>
-                <input class="cx-control" id="s-max-restarts" type="number" min="0" placeholder="Max restarts, unlimited" aria-label="Max restarts" bind:value={maxRestarts} />
+                <Select class="cx-control" id="s-restart-policy" bind:value={restartPolicy} options={RESTART_POLICIES} />
+                <NumberInput class="cx-control" id="s-max-restarts" min={0} placeholder="Max restarts, unlimited" aria-label="Max restarts" bind:value={maxRestarts} />
             </div>
         </div>
         {#if error}<p class="cx-hint cx-hint--error" style="padding: 0 16px">{error}</p>{/if}

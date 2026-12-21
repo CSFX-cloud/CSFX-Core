@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
     import { Plus, Trash2 } from "@lucide/svelte";
     import { auth } from "$lib/auth/store.svelte";
     import { addSiteEnv, deleteSiteEnv, type EnvScope, type SiteDetail } from "$lib/api/sites";
@@ -12,6 +13,12 @@
 
     let name = $state("");
     let value = $state("");
+    const SCOPES: { value: EnvScope; label: string }[] = [
+        { value: "all", label: "All" },
+        { value: "production", label: "Production" },
+        { value: "preview", label: "Preview" },
+    ];
+
     let secret = $state("");
     let scope = $state<EnvScope>("all");
     let secretNames = $state<string[]>([]);
@@ -102,10 +109,7 @@
         </div>
         <div class="cx-field">
             <label class="cx-label" for="ep-secret">From vault</label>
-            <select class="cx-input" id="ep-secret" bind:value={secret} disabled={secretNames.length === 0}>
-                <option value="">Plain value</option>
-                {#each secretNames as secretName (secretName)}<option value={secretName}>{secretName}</option>{/each}
-            </select>
+            <Select id="ep-secret" bind:value={secret} options={[{ value: "", label: "Plain value" }, ...secretNames.map((secretName) => ({ value: secretName, label: secretName }))]} disabled={secretNames.length === 0} />
         </div>
         <div class="cx-field">
             <label class="cx-label" for="ep-value">Value</label>
@@ -113,11 +117,7 @@
         </div>
         <div class="cx-field">
             <label class="cx-label" for="ep-scope">Used in</label>
-            <select class="cx-input" id="ep-scope" bind:value={scope}>
-                <option value="all">All</option>
-                <option value="production">Production</option>
-                <option value="preview">Preview</option>
-            </select>
+            <Select id="ep-scope" bind:value={scope} options={SCOPES} />
         </div>
         <button class="cx-btn cx-btn--secondary cx-btn--sm" type="submit" disabled={!valid || adding}>
             <Plus class="cx-i" aria-hidden="true" />

@@ -1,10 +1,14 @@
 <script lang="ts">
     import { createSecret, getVaultSettings, updateSecret, type SecretInput, type SecretSummary } from "$lib/api/vaults";
-    import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
+    import { getLocalTimeZone, today } from "@internationalized/date";
+    import { DateInput } from "$lib/components/ui/date-input";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
 
     let { rgId, vaultId, onSaved }: { rgId: string; vaultId: string; onSaved: () => Promise<void> } = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    const minimumDate = today(getLocalTimeZone()).toString();
+
+    let dialog = $state<FormDrawer | null>(null);
     let existing = $state<SecretSummary | null>(null);
     let name = $state("");
     let value = $state("");
@@ -45,8 +49,16 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title={existing ? `New version of ${existing.name}` : "New secret"} onclose={() => (error = null)}>
+<FormDrawer bind:this={dialog} title={existing ? `New version of ${existing.name}` : "New secret"} onclose={() => (error = null)}>
+    {#snippet footer()}
+        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" form="secret-form" disabled={saving || !value || (!existing && !name.trim())} aria-busy={saving}>
+            {saving ? "Saving" : "Save"}
+        </button>
+    {/snippet}
+
     <form
+        id="secret-form"
         class="md__fields"
         onsubmit={(event) => {
             event.preventDefault();
@@ -66,14 +78,8 @@
         </div>
         <div class="cx-field">
             <label class="cx-label" for="secret-expires">Expires</label>
-            <input class="cx-input" id="secret-expires" type="date" bind:value={expiresAt} />
+            <DateInput id="secret-expires" min={minimumDate} bind:value={expiresAt} />
         </div>
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-        <div class="md__foot">
-            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
-            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={saving || !value || (!existing && !name.trim())} aria-busy={saving}>
-                {saving ? "Saving" : "Save"}
-            </button>
-        </div>
     </form>
-</ModalDialog>
+</FormDrawer>

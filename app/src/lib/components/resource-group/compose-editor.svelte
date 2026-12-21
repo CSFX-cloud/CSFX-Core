@@ -8,7 +8,7 @@
     import { highlightYaml } from "$lib/utils/yaml-highlight";
 
     const STACK_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-    const PLACEHOLDER = 'services:\n  redis:\n    image: redis:7\n  web:\n    image: nginx:alpine\n    ports:\n      - "8080:80"';
+    const EXAMPLE = 'services:\n  redis:\n    image: redis:7\n  web:\n    image: nginx:alpine\n    ports:\n      - "8080:80"';
 
     type Props = {
         rgId: string;
@@ -106,18 +106,23 @@
         <section class="cx-panel cp-editor" aria-labelledby="cp-file">
             <div class="cp-editor__bar">
                 <b id="cp-file">docker-compose.yml</b>
+                <div class="db-actions">
+                {#if yaml.trim() === ""}
+                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => (yaml = EXAMPLE)}>Load example</button>
+                {/if}
                 <label class="cx-btn cx-btn--secondary cx-btn--sm" style="cursor: pointer">
                     <Upload class="cx-i" aria-hidden="true" />
                     Upload file
                     <input type="file" accept=".yml,.yaml" class="db-sr-only" onchange={upload} />
                 </label>
+                </div>
             </div>
             <div class="cp-code">
                 <div class="cp-code__nums" bind:this={gutter} aria-hidden="true">
                     {#each { length: lineCount } as _, index (index)}<div>{index + 1}</div>{/each}
                 </div>
                 <pre class="cp-code__layer" bind:this={layer}>{@html highlighted}</pre>
-                <textarea class="cp-code__input" aria-label="Compose file" spellcheck="false" placeholder={PLACEHOLDER} bind:this={textarea} onscroll={syncScroll} bind:value={yaml}></textarea>
+                <textarea class="cp-code__input" aria-label="Compose file" spellcheck="false" placeholder="Paste a docker-compose.yml or upload a file" bind:this={textarea} onscroll={syncScroll} bind:value={yaml}></textarea>
             </div>
         </section>
 

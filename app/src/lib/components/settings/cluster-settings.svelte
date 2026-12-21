@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
     import SettingsSection from "$lib/components/settings/settings-section.svelte";
@@ -135,11 +136,11 @@
                 <label class="cx-label" for="vip-address">Address</label>
                 <input class="cx-input" id="vip-address" type="text" placeholder="192.168.1.50" bind:value={address} />
                 <label class="cx-label" for="vip-prefix">Prefix length</label>
-                <input class="cx-input" id="vip-prefix" type="number" min="8" max="30" bind:value={prefixLength} />
+                <NumberInput class="cx-input" id="vip-prefix" min={8} max={30} bind:value={prefixLength} />
                 <label class="cx-label" for="vip-router">Router id</label>
-                <input class="cx-input" id="vip-router" type="number" min="1" max="255" bind:value={routerId} />
+                <NumberInput class="cx-input" id="vip-router" min={1} max={255} bind:value={routerId} />
                 <div class="st-row">
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="submit" style="height: 44px" disabled={saving || !address.trim() || snapshot === stored} aria-busy={saving}>
+                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="submit" disabled={saving || !address.trim() || snapshot === stored} aria-busy={saving}>
                         {saving ? "Saving" : "Save"}
                     </button>
                 </div>

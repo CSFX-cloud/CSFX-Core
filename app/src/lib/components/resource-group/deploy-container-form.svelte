@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import {
         createWorkload,
         type PortMapping,
@@ -142,24 +143,24 @@
     </div>
     <div class="cx-field">
         <label class="cx-label" for="d-replicas">Replicas</label>
-        <input id="d-replicas" type="number" min="1" max="32" class="cx-input" bind:value={formReplicas} />
+        <NumberInput id="d-replicas" min={1} max={32} class="cx-input" bind:value={formReplicas} />
     </div>
     <div class="cx-field">
         <label class="cx-label" for="d-cpu">{formMode === "fixed" ? "CPU (millicores)" : "CPU request (millicores)"}</label>
-        <input id="d-cpu" type="number" class="cx-input" placeholder="500" bind:value={formCpu} />
+        <NumberInput id="d-cpu" class="cx-input" placeholder="500" bind:value={formCpu} />
     </div>
     <div class="cx-field">
         <label class="cx-label" for="d-mem">{formMode === "fixed" ? "Memory (MB)" : "Memory request (MB)"}</label>
-        <input id="d-mem" type="number" class="cx-input" placeholder="512" bind:value={formMemory} />
+        <NumberInput id="d-mem" class="cx-input" placeholder="512" bind:value={formMemory} />
     </div>
     {#if formMode === "burst"}
         <div class="cx-field">
             <label class="cx-label" for="d-cpu-limit">CPU limit (millicores)</label>
-            <input id="d-cpu-limit" type="number" class="cx-input" bind:value={formCpuLimit} />
+            <NumberInput id="d-cpu-limit" class="cx-input" bind:value={formCpuLimit} />
         </div>
         <div class="cx-field">
             <label class="cx-label" for="d-mem-limit">Memory limit (MB)</label>
-            <input id="d-mem-limit" type="number" class="cx-input" bind:value={formMemoryLimit} />
+            <NumberInput id="d-mem-limit" class="cx-input" bind:value={formMemoryLimit} />
         </div>
         {#if limitInvalid}<p class="cx-hint cx-hint--error md__span">Limits must not be below the requests.</p>{/if}
     {:else if formMode === "auto"}
@@ -169,7 +170,7 @@
     {/if}
     <div class="cx-field">
         <label class="cx-label" for="d-disk">Disk (MB)</label>
-        <input id="d-disk" type="number" class="cx-input" placeholder="1024" bind:value={formDisk} />
+        <NumberInput id="d-disk" class="cx-input" placeholder="1024" bind:value={formDisk} />
     </div>
     <div class="cx-field md__span">
         <div class="md__foot" style="justify-content: space-between; align-items: center">
@@ -185,10 +186,10 @@
                     {@const rPort = String(row.rgPort).trim()}
                     {@const nPort = String(row.nodePort).trim()}
                     <div style="display: grid; grid-template-columns: 1fr auto 1fr 1fr auto auto; gap: var(--space-2); align-items: center">
-                        <input type="number" class="cx-input cx-mono" placeholder="80" aria-label="Container port" bind:value={row.containerPort} />
+                        <NumberInput class="cx-input cx-mono" placeholder="80" aria-label="Container port" bind:value={row.containerPort} />
                         <ArrowRight class="cx-i" aria-hidden="true" />
-                        <input type="number" class="cx-input cx-mono" placeholder="8080" aria-label="RG port" bind:value={row.rgPort} />
-                        <input type="number" class="cx-input cx-mono" placeholder="35000" aria-label="Node port" bind:value={row.nodePort} />
+                        <NumberInput class="cx-input cx-mono" placeholder="8080" aria-label="RG port" bind:value={row.rgPort} />
+                        <NumberInput class="cx-input cx-mono" placeholder="35000" aria-label="Node port" bind:value={row.nodePort} />
                         <Select
                             bind:value={row.protocol}
                             options={[

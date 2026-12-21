@@ -31,8 +31,7 @@
     }
 </script>
 
-<section class="cx-panel st-panel" aria-labelledby="gs-general">
-    <div><h3 id="gs-general">General</h3><p>Name, icon and network of this resource group.</p></div>
+<section class="cx-panel st-panel" aria-label="General">
     <form
         class="rd-form"
         onsubmit={(event) => {
@@ -42,9 +41,10 @@
     >
         <div class="cx-field">
             <span class="cx-label">Icon</span>
-            <button class="gd-tile" type="button" aria-label="Edit icon" title="Edit icon" onclick={oneditappearance}>
+            <div class="st-row" style="align-items: center">
                 <GroupTile {group} size="lg" />
-            </button>
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={oneditappearance}>Change icon and color</button>
+            </div>
         </div>
         <div class="cx-field">
             <label class="cx-label" for="gs-name">Name</label>

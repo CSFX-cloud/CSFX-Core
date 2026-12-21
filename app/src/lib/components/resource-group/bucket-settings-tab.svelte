@@ -1,4 +1,7 @@
 <script lang="ts">
+    import { DateInput } from "$lib/components/ui/date-input";
+    import { Select } from "$lib/components/ui/select";
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { untrack } from "svelte";
     import { Trash2 } from "@lucide/svelte";
     import { auth } from "$lib/auth/store.svelte";
@@ -26,6 +29,11 @@
     let newKeyExpiry = $state("");
     let creating = $state(false);
     let createdKey = $state<BucketAccessKeyCreated | null>(null);
+    const EXPOSURES: { value: "internal" | "external"; label: string }[] = [
+        { value: "internal", label: "Internal (resource group only)" },
+        { value: "external", label: "External (public endpoint)" },
+    ];
+
     let exposure = $state<"internal" | "external">(initial.exposure === "external" ? "external" : "internal");
     let quotaGib = $state(initial.quota_max_size ? String(initial.quota_max_size / BYTES_PER_GIB) : "");
     let maxObjects = $state(initial.quota_max_objects ? String(initial.quota_max_objects) : "");
@@ -149,7 +157,7 @@
             <div><label for="bs-key-name">New key</label><p>The expiry date is optional.</p></div>
             <div class="cx-form__fields">
                 <input class="cx-control" id="bs-key-name" placeholder="Key name" autocomplete="off" bind:value={newKeyName} />
-                <input class="cx-control" type="date" aria-label="Expiry date (optional)" bind:value={newKeyExpiry} />
+                <DateInput class="cx-control" aria-label="Expiry date (optional)" bind:value={newKeyExpiry} />
             </div>
         </div>
         <div class="cx-form__foot">
@@ -173,22 +181,19 @@
         <div class="cx-form__row">
             <div><label for="bs-exposure">Exposure</label><p>Who can reach the S3 endpoint.</p></div>
             <div class="cx-form__fields">
-                <select class="cx-control" id="bs-exposure" bind:value={exposure}>
-                    <option value="internal">Internal (resource group only)</option>
-                    <option value="external">External (public endpoint)</option>
-                </select>
+                <Select class="cx-control" id="bs-exposure" bind:value={exposure} options={EXPOSURES} />
             </div>
         </div>
         <div class="cx-form__row">
             <div><label for="bs-quota">Size quota (GiB)</label><p>Maximum total size of all objects.</p></div>
             <div class="cx-form__fields">
-                <input class="cx-control" id="bs-quota" type="number" min="0" step="any" placeholder="Unlimited" bind:value={quotaGib} />
+                <NumberInput class="cx-control" id="bs-quota" min={0} step="any" placeholder="Unlimited" bind:value={quotaGib} />
             </div>
         </div>
         <div class="cx-form__row">
             <div><label for="bs-objects">Object quota</label><p>Maximum number of objects.</p></div>
             <div class="cx-form__fields">
-                <input class="cx-control" id="bs-objects" type="number" min="0" step="1" placeholder="Unlimited" bind:value={maxObjects} />
+                <NumberInput class="cx-control" id="bs-objects" min={0} step={1} placeholder="Unlimited" bind:value={maxObjects} />
             </div>
         </div>
         <div class="cx-form__foot">

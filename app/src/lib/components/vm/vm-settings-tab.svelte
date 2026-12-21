@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { untrack } from "svelte";
     import { Plus, Trash2 } from "@lucide/svelte";
     import VmAddStorageDialog from "./vm-add-storage-dialog.svelte";
@@ -68,14 +70,14 @@
         <div class="cx-form__row">
             <div><label for="vms-vcpus">CPU and memory</label><p>Virtual CPUs and memory assigned to the guest.</p></div>
             <div class="cx-form__fields vm-settings__pair">
-                <input id="vms-vcpus" type="number" min="1" step="1" class="cx-control" aria-label="vCPUs" bind:value={form.vcpus} />
-                <input id="vms-mem" type="number" min="0.5" step="0.5" class="cx-control" aria-label="Memory in GB" bind:value={form.memoryGb} />
+                <NumberInput id="vms-vcpus" min={1} step={1} class="cx-control" aria-label="vCPUs" bind:value={form.vcpus} />
+                <NumberInput id="vms-mem" min={0.5} step={0.5} class="cx-control" aria-label="Memory in GB" bind:value={form.memoryGb} />
             </div>
         </div>
         <div class="cx-form__row">
             <div><label for="vms-disk">Disk (GB)</label><p>The disk can only grow. Extend the partition inside the guest to use the new space.</p></div>
             <div class="cx-form__fields">
-                <input id="vms-disk" type="number" min={currentDiskGb} step="1" class="cx-control" bind:value={form.diskGb} />
+                <NumberInput id="vms-disk" min={currentDiskGb} step={1} class="cx-control" bind:value={form.diskGb} />
             </div>
         </div>
         <div class="cx-form__row">
@@ -128,9 +130,7 @@
         <div class="cx-form__row">
             <div><label for="vms-nic">Adapter model</label><p>{selectedModel?.detail ?? "Emulated network device."}</p></div>
             <div class="cx-form__fields">
-                <select class="cx-control" id="vms-nic" bind:value={form.nicModel}>
-                    {#each NIC_MODELS as model (model.id)}<option value={model.id}>{model.label}</option>{/each}
-                </select>
+                <Select class="cx-control" id="vms-nic" bind:value={form.nicModel} options={NIC_MODELS.map((model) => ({ value: model.id, label: model.label }))} />
             </div>
         </div>
         {#if error}<p class="cx-hint cx-hint--error" style="padding: 0 16px">{error}</p>{/if}

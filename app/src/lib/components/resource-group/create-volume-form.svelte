@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { createVolume, type Volume } from "$lib/api/resource-groups";
 
     const DEFAULT_SIZE_GB = "10";
@@ -41,7 +42,7 @@
     </div>
     <div class="cx-field">
         <label class="cx-label" for="v-size">Size (GB)</label>
-        <input class="cx-input" id="v-size" type="number" min="1" placeholder={DEFAULT_SIZE_GB} bind:value={sizeGb} />
+        <NumberInput class="cx-input" id="v-size" min={1} placeholder={DEFAULT_SIZE_GB} bind:value={sizeGb} />
     </div>
     {#if error}<p class="cx-hint cx-hint--error md__span">{error}</p>{/if}
     <div class="md__foot md__span">

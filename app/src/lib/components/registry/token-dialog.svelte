@@ -1,16 +1,22 @@
 <script lang="ts">
     import { Check, Copy } from "@lucide/svelte";
     import { createToken, type CreatedToken, type TokenScope } from "$lib/api/registries";
-    import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
+    import { Select } from "$lib/components/ui/select";
     import { createClipboard } from "$lib/utils/clipboard.svelte";
 
     type Props = { rgId: string; registryId: string; onCreated: () => Promise<void> };
 
     let { rgId, registryId, onCreated }: Props = $props();
 
+    const SCOPE_OPTIONS: { value: TokenScope; label: string }[] = [
+        { value: "push", label: "Push and pull" },
+        { value: "pull", label: "Pull only" },
+    ];
+
     const clipboard = createClipboard();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let dialog = $state<FormDrawer | null>(null);
     let name = $state("");
     let scope = $state<TokenScope>("push");
     let creating = $state(false);
@@ -43,7 +49,17 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="New access token" subtitle="Use it to log in with docker, buildah or skopeo." onclose={reset}>
+<FormDrawer bind:this={dialog} title="New access token" subtitle="Use it to log in with docker, buildah or skopeo." onclose={reset}>
+    {#snippet footer()}
+        {#if created}
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => dialog?.close()}>Done</button>
+        {:else}
+            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" form="token-form" disabled={creating || !name.trim()} aria-busy={creating}>
+                {creating ? "Creating" : "Create token"}
+            </button>
+        {/if}
+    {/snippet}
     {#if created}
         <div class="md__fields">
             <p class="cx-hint">Copy the secret now. It is not shown again.</p>
@@ -58,12 +74,10 @@
                     </div>
                 </div>
             {/each}
-            <div class="md__foot">
-                <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => dialog?.close()}>Done</button>
-            </div>
         </div>
     {:else}
         <form
+            id="token-form"
             class="md__fields"
             onsubmit={(event) => {
                 event.preventDefault();
@@ -76,18 +90,9 @@
             </div>
             <div class="cx-field">
                 <label class="cx-label" for="rt-scope">Access</label>
-                <select class="cx-input" id="rt-scope" bind:value={scope}>
-                    <option value="push">Push and pull</option>
-                    <option value="pull">Pull only</option>
-                </select>
+                <Select id="rt-scope" bind:value={scope} options={SCOPE_OPTIONS} />
             </div>
             {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-            <div class="md__foot">
-                <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
-                <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={creating || !name.trim()} aria-busy={creating}>
-                    {creating ? "Creating" : "Create token"}
-                </button>
-            </div>
         </form>
     {/if}
-</ModalDialog>
+</FormDrawer>

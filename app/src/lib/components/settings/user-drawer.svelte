@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
     import SideDrawer from "$lib/components/shell/side-drawer.svelte";
     import UserAvatar from "$lib/components/user-avatar.svelte";
     import type { OrganizationRole, OrganizationUser } from "$lib/api/users";
@@ -74,11 +75,7 @@
         >
             <div class="cx-field">
                 <label class="cx-label" for="drawer-role">Role</label>
-                <select class="cx-input" id="drawer-role" bind:value={roleId} disabled={busy || isSelf}>
-                    {#each roles as role (role.id)}
-                        <option value={role.id}>{role.name}</option>
-                    {/each}
-                </select>
+                <Select id="drawer-role" bind:value={roleId} options={roles.map((role) => ({ value: role.id, label: role.name }))} disabled={busy || isSelf} />
                 {#if isSelf}<p class="cx-hint">You cannot change your own role.</p>{/if}
             </div>
         </form>

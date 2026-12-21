@@ -6,13 +6,12 @@
         resourceGroupIconImageUrl,
         type ResourceGroup,
     } from "$lib/api/resource-groups";
-    import { Button } from "$lib/components/ui/button/index.js";
     import IconPicker from "$lib/components/icon-picker.svelte";
-    import ModalDialog from "./modal-dialog.svelte";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
 
     let { group, onUpdated }: { group: ResourceGroup | null; onUpdated: (group: ResourceGroup) => void } = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let dialog = $state<FormDrawer | null>(null);
     let icon = $state("mdi:cube-outline");
     let color = $state("#6366f1");
     let saving = $state(false);
@@ -66,7 +65,15 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="Edit Appearance" onclose={() => (error = null)}>
+<FormDrawer bind:this={dialog} title="Edit appearance" onclose={() => (error = null)}>
+    {#snippet footer()}
+        {#if error}<p class="cx-hint cx-hint--error" style="margin-right: auto">{error}</p>{/if}
+        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={save} disabled={saving} aria-busy={saving}>
+            {saving ? "Saving" : "Save"}
+        </button>
+    {/snippet}
+
     <IconPicker
         bind:icon
         bind:color
@@ -76,13 +83,4 @@
         onUploadImage={uploadImage}
         onRemoveImage={removeImage}
     />
-    {#if error}
-        <p class="text-xs text-destructive">{error}</p>
-    {/if}
-    <div class="flex gap-2 justify-end">
-        <Button size="sm" variant="outline" onclick={() => dialog?.close()}>Cancel</Button>
-        <Button size="sm" onclick={save} disabled={saving}>
-            {saving ? "Saving..." : "Save"}
-        </Button>
-    </div>
-</ModalDialog>
+</FormDrawer>
