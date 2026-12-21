@@ -2,6 +2,7 @@ use crate::backoff;
 use crate::wireguard::{self, Peer};
 use std::time::Duration;
 use tokio::net::TcpStream;
+use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
 use tracing::warn;
 
@@ -9,7 +10,13 @@ const PROBE_PORT: u16 = 9;
 const PROBE_SAMPLE_SIZE: usize = 8;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub async fn isolated_from_peers() -> bool {
+pub type IsolationVerdict = OnceCell<bool>;
+
+pub async fn isolated_from_peers(verdict: &IsolationVerdict) -> bool {
+    *verdict.get_or_init(probe_peers).await
+}
+
+async fn probe_peers() -> bool {
     let peers = match wireguard::load_peer_cache().await {
         Ok(peers) => peers,
         Err(error) => {

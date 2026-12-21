@@ -11,6 +11,7 @@ use tracing::error;
 use crate::ceph::CephSync;
 use crate::client::ApiClient;
 use crate::firecracker::runtime::FirecrackerRuntime;
+use crate::isolation::IsolationVerdict;
 use crate::local_state::LocalState;
 use crate::qemu::runtime::QemuRuntime;
 use crate::rg_dns::RgDnsRegistry;
@@ -51,9 +52,9 @@ pub struct Reconciler {
 }
 
 impl Reconciler {
-    pub async fn reconcile(&self) {
+    pub async fn reconcile(&self, verdict: &IsolationVerdict) {
         let assigned_volumes = self.process_volumes().await;
-        let resource_group_ids = self.process_workloads().await;
+        let resource_group_ids = self.process_workloads(verdict).await;
         if let Some(volumes) = &assigned_volumes {
             self.release_unassigned_volumes(volumes).await;
         }

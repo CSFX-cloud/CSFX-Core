@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use crate::isolation::{self, IsolationVerdict};
+
 const DEFAULT_FENCE_AFTER_SECS: u64 = 150;
 
 pub struct FenceGuard {
@@ -41,8 +43,12 @@ impl FenceGuard {
         true
     }
 
-    pub async fn should_fence(&mut self, error: &anyhow::Error) -> bool {
-        if is_unreachable(error) && crate::isolation::isolated_from_peers().await {
+    pub async fn should_fence(
+        &mut self,
+        error: &anyhow::Error,
+        verdict: &IsolationVerdict,
+    ) -> bool {
+        if is_unreachable(error) && isolation::isolated_from_peers(verdict).await {
             return self.record_isolation(Instant::now());
         }
         self.record_contact(Instant::now());
@@ -84,6 +90,19 @@ mod tests {
         let start = Instant::now();
         let mut guard = FenceGuard::new(0, start);
         assert!(!guard.record_isolation(start + Duration::from_secs(10_000)));
+    }
+
+    #[tokio::test]
+    async fn a_known_verdict_is_reused_for_fencing() {
+        let start = Instant::now() - Duration::from_secs(120);
+        let mut guard = FenceGuard::new(60, start);
+        let error = reqwest::Client::new()
+            .get("http://127.0.0.1:1")
+            .send()
+            .await
+            .unwrap_err();
+        let verdict = IsolationVerdict::from(true);
+        assert!(guard.should_fence(&error.into(), &verdict).await);
     }
 
     #[tokio::test]
