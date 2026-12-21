@@ -11,25 +11,25 @@ const CEPH_OWNER: &str = "ceph:ceph";
 const CONNECT_TIMEOUT_SECS: &str = "10";
 const OSD_MEMORY_TARGET_BYTES: u64 = 1 << 30;
 
-pub struct ClusterSecrets {
+pub struct CephSecrets {
     pub mon: String,
     pub admin: String,
 }
 
-pub fn read_secrets() -> Result<ClusterSecrets> {
+pub fn read_secrets() -> Result<CephSecrets> {
     let env = std::fs::read_to_string(CEPH_ENV)
         .with_context(|| format!("{CEPH_ENV} is missing, this node cannot run monitors"))?;
     parse_secrets(&env)
 }
 
-fn parse_secrets(env: &str) -> Result<ClusterSecrets> {
+fn parse_secrets(env: &str) -> Result<CephSecrets> {
     let value = |key: &str| {
         env.lines()
             .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
             .map(|value| value.trim().to_string())
             .with_context(|| format!("{key} is missing from {CEPH_ENV}"))
     };
-    Ok(ClusterSecrets {
+    Ok(CephSecrets {
         mon: value("CEPH_MON_SECRET")?,
         admin: value("CEPH_ADMIN_SECRET")?,
     })
@@ -60,7 +60,7 @@ pub fn admin_keyring(secret: &str) -> String {
     )
 }
 
-pub fn mon_keyring(secrets: &ClusterSecrets) -> String {
+pub fn mon_keyring(secrets: &CephSecrets) -> String {
     format!(
         "[mon.]\n\tkey = {}\n\tcaps mon = \"allow *\"\n{}",
         secrets.mon,
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn mon_keyrings_carry_the_admin_client() {
-        let keyring = mon_keyring(&ClusterSecrets {
+        let keyring = mon_keyring(&CephSecrets {
             mon: "M".to_string(),
             admin: "A".to_string(),
         });
