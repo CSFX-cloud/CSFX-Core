@@ -24,11 +24,15 @@ pub async fn sampled_verdict(verdict: &IsolationVerdict) -> Verdict {
 
 async fn probe_sample() -> Verdict {
     let probed_at = Instant::now();
-    let targets = sample(mesh_targets().await, PROBE_SAMPLE_SIZE);
+    let isolated = silent_after_escalation(mesh_targets().await).await;
     Verdict {
         probed_at,
-        isolated: all_silent(targets).await,
+        isolated,
     }
+}
+
+async fn silent_after_escalation(targets: Vec<String>) -> bool {
+    all_silent(sample(targets.clone(), PROBE_SAMPLE_SIZE)).await && all_silent(targets).await
 }
 
 pub async fn isolated_from_all_peers() -> bool {
@@ -127,6 +131,14 @@ mod tests {
         let mut sampled = sample(vec!["a".to_string(), "b".to_string()], PROBE_SAMPLE_SIZE);
         sampled.sort();
         assert_eq!(sampled, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn one_live_peer_outside_the_sample_is_still_found() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut targets: Vec<String> = (1..40).map(|n| format!("192.0.2.{n}:9")).collect();
+        targets.push(listener.local_addr().unwrap().to_string());
+        assert!(!silent_after_escalation(targets).await);
     }
 
     #[tokio::test]
