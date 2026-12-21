@@ -320,6 +320,17 @@ async fn ceph_delete_skips_missing_image_and_reports_failures() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
+async fn node_local_volumes_never_reach_ceph_once_it_is_enabled() {
+    let local = create(&router(false).await, &unique("failrm-local")).await;
+    assert_eq!(local["status"], "available");
+
+    let app = router(true).await;
+    let (status, _) = call(&app, Method::DELETE, &path(&local, ""), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
 async fn ceph_snapshot_failure_is_reported() {
     let app = router(true).await;
     let volume = create(&app, &unique("failsnap")).await;

@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::ceph::storage::pool_spec;
 
-use crate::ceph::ops::CephManager;
+use crate::ceph::ops::{CephManager, CephSlot};
 use crate::ceph::storage::rbd::is_not_found;
 use crate::ceph::storage::types::CephVolume;
 use crate::db::volumes as db;
@@ -36,26 +36,38 @@ pub(crate) fn place_in_namespace(req: &mut CreateVolumeRequest) -> Result<(), St
 
 pub struct VolumeService {
     pub(crate) db: DatabaseConnection,
-    pub(crate) ceph: Option<Arc<CephManager>>,
+    ceph: CephSlot,
 }
 
 impl VolumeService {
-    pub fn new(db: DatabaseConnection, ceph: Option<Arc<CephManager>>) -> Self {
+    pub fn new(db: DatabaseConnection, ceph: CephSlot) -> Self {
         Self { db, ceph }
+    }
+
+    pub(crate) fn ceph(&self) -> Option<Arc<CephManager>> {
+        self.ceph.get()
+    }
+
+    pub(crate) fn ceph_for(&self, volume: &volumes::Model) -> Option<Arc<CephManager>> {
+        if volume.node_local {
+            return None;
+        }
+        self.ceph()
     }
 
     pub async fn create_volume(
         &self,
         mut req: CreateVolumeRequest,
     ) -> Result<VolumeResponse, String> {
-        if self.ceph.is_some() {
+        let ceph = self.ceph();
+        if ceph.is_some() {
             place_in_namespace(&mut req)?;
         }
-        let model = db::create(&self.db, &req, self.ceph.is_none())
+        let model = db::create(&self.db, &req, ceph.is_none())
             .await
             .map_err(|e| e.to_string())?;
 
-        let Some(ceph) = &self.ceph else {
+        let Some(ceph) = ceph else {
             return self.mark(model.id, VolumeStatus::Available).await;
         };
 
@@ -125,7 +137,7 @@ impl VolumeService {
     }
 
     pub async fn finish_delete(&self, model: &volumes::Model) -> Result<(), String> {
-        if let Some(ceph) = &self.ceph {
+        if let Some(ceph) = self.ceph_for(model) {
             let rbd = &ceph.rbd_manager;
             let exists = rbd
                 .image_exists(&model.pool, &model.image_name)
@@ -163,7 +175,7 @@ impl VolumeService {
             )));
         }
 
-        if let Some(ceph) = &self.ceph {
+        if let Some(ceph) = self.ceph_for(&model) {
             ceph.rbd_manager
                 .resize_image(&model.pool, &model.image_name, (req.size_gb as u64) * 1024)
                 .await
@@ -228,7 +240,7 @@ impl VolumeService {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Volume {} not found", volume_id))?;
 
-        if let Some(ceph) = &self.ceph {
+        if let Some(ceph) = self.ceph_for(&model) {
             ceph.rbd_manager
                 .create_snapshot(&model.pool, &model.image_name, &req.name)
                 .await
@@ -258,7 +270,7 @@ impl VolumeService {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Snapshot {} not found", snapshot_id))?;
 
-        if let Some(ceph) = &self.ceph {
+        if let Some(ceph) = self.ceph_for(&model) {
             let removed = ceph
                 .rbd_manager
                 .delete_snapshot(&model.pool, &model.image_name, &snapshot.name)
@@ -302,7 +314,7 @@ impl VolumeService {
     }
 
     async fn fence_volume(&self, volume: &volumes::Model) -> Result<(), String> {
-        let Some(ceph) = &self.ceph else {
+        let Some(ceph) = self.ceph_for(volume) else {
             return Ok(());
         };
 

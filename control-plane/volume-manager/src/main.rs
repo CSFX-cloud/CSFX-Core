@@ -27,29 +27,25 @@ async fn main() -> anyhow::Result<()> {
     shared::spawn_log_writer(log_receiver, db.clone());
     shared::observability::spawn_pool_gauges("default", db.clone());
 
-    let ceph_manager = if std::env::var("CEPH_MON_HOSTS").is_ok() {
-        let manager = ceph::ops::init_ceph().await?;
+    let ceph_slot = ceph::ops::CephSlot::default();
+    if std::env::var("CEPH_MON_HOSTS").is_ok() {
+        ceph_slot.set(Arc::new(ceph::ops::init_ceph().await?));
         log_info!("main", "Ceph storage initialized");
-        Some(Arc::new(manager))
     } else {
-        log_info!("main", "CEPH_MON_HOSTS not set, running without Ceph");
-        None
-    };
-
-    let volume_service = Arc::new(services::volume::VolumeService::new(
-        db.clone(),
-        ceph_manager.clone(),
-    ));
-
-    if let Some(ceph) = ceph_manager {
-        let leader = LeaderLease::connect(LEADER_KEY).await?;
-        tokio::spawn(services::reconcile::run(
-            db.clone(),
-            ceph,
-            volume_service.clone(),
-            leader,
-        ));
+        log_info!(
+            "main",
+            "CEPH_MON_HOSTS not set, waiting for the managed ceph cluster"
+        );
     }
+
+    let volume_service = Arc::new(services::volume::VolumeService::new(db.clone(), ceph_slot));
+
+    let leader = LeaderLease::connect(LEADER_KEY).await?;
+    tokio::spawn(services::reconcile::run(
+        db.clone(),
+        volume_service.clone(),
+        leader,
+    ));
 
     let state = server::AppState { db, volume_service };
 
