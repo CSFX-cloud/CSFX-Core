@@ -1,14 +1,14 @@
 <script lang="ts">
     import type { Volume } from "$lib/api/resource-groups";
     import CreateVolumeForm from "$lib/components/resource-group/create-volume-form.svelte";
-    import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
 
     type Mode = "existing" | "new";
     type Props = { rgId: string; free: Volume[]; onPick: (volumeId: string) => void; onVolumeCreated: () => Promise<unknown> };
 
     let { rgId, free, onPick, onVolumeCreated }: Props = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let dialog = $state<FormDrawer | null>(null);
     let mode = $state<Mode>("existing");
     let selectedId = $state("");
 
@@ -31,7 +31,7 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="Add block storage" subtitle="Attached as an additional disk">
+<FormDrawer bind:this={dialog} title="Add block storage" subtitle="Attached as an additional disk">
     <div class="md__fields">
         <div class="cx-tabs cx-tabs--contained cx-tabs--sm vm-storage-tabs" role="tablist" aria-label="Block storage source">
             <button class="cx-tab" type="button" role="tab" aria-selected={mode === "existing"} disabled={free.length === 0} onclick={() => (mode = "existing")}>Use existing</button>
@@ -54,4 +54,4 @@
             <CreateVolumeForm {rgId} onCreated={created} oncancel={() => dialog?.close()} />
         {/if}
     </div>
-</ModalDialog>
+</FormDrawer>

@@ -1,13 +1,14 @@
 <script lang="ts">
     import { createExport, listScopeResources, type BackupKind, type ExportTarget, type ScopeKind, type ScopeResource } from "$lib/api/exports";
-    import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
+    import { Select } from "$lib/components/ui/select";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
     import { BACKUP_KINDS, SCOPES } from "$lib/utils/exports";
 
     type Preset = { kind: ScopeKind; id: string; name: string };
 
-    let { targets, onCreated }: { targets: ExportTarget[]; onCreated: () => Promise<void> } = $props();
+    let { targets, onCreated, onaddtarget }: { targets: ExportTarget[]; onCreated: () => Promise<void>; onaddtarget?: () => void } = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let dialog = $state<FormDrawer | null>(null);
     let kind = $state<ScopeKind>("config");
     let backupKind = $state<BackupKind>("full");
     let preset = $state<Preset | null>(null);
@@ -66,8 +67,16 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title={preset ? `Back up ${preset.name}` : "New export"} subtitle={preset ? scope.description : "Choose what to export and where to write it"} size="lg" onclose={() => (error = null)}>
+<FormDrawer bind:this={dialog} title={preset ? `Back up ${preset.name}` : "New export"} subtitle={preset ? scope.description : "Choose what to export and where to write it"} wide onclose={() => (error = null)}>
+    {#snippet footer()}
+        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" form="export-form" disabled={saving || !ready} aria-busy={saving}>
+            {saving ? "Starting" : "Start export"}
+        </button>
+    {/snippet}
+
     <form
+        id="export-form"
         class="md__fields"
         onsubmit={(event) => {
             event.preventDefault();
@@ -75,53 +84,37 @@
         }}
     >
         {#if targets.length === 0}
-            <p class="cx-hint cx-hint--error">Add an export target first.</p>
+            <div class="st-note st-split">
+                <span>Exports need a target to be written to.</span>
+                {#if onaddtarget}
+                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" onclick={() => (dialog?.close(), onaddtarget())}>Add target</button>
+                {:else}
+                    <a class="cx-btn cx-btn--secondary cx-btn--sm" href="/admin/settings/backups">Add target</a>
+                {/if}
+            </div>
         {/if}
         {#if !preset}
         <div class="cx-field">
             <label class="cx-label" for="export-scope">Scope</label>
-            <select class="cx-input" id="export-scope" value={kind} onchange={(event) => selectKind(event.currentTarget.value as ScopeKind)}>
-                {#each SCOPES as item (item.kind)}
-                    <option value={item.kind}>{item.label}</option>
-                {/each}
-            </select>
+            <Select id="export-scope" value={kind} options={SCOPES.map((item) => ({ value: item.kind, label: item.label }))} onchange={selectKind} />
             <p class="cx-hint">{scope.description}</p>
         </div>
         {/if}
         {#if scope.needsResource && !preset}
             <div class="cx-field">
                 <label class="cx-label" for="export-resource">{scope.label}</label>
-                <select class="cx-input" id="export-resource" bind:value={resourceId} disabled={loadingResources}>
-                    <option value="" disabled>{loadingResources ? "Loading" : "Select"}</option>
-                    {#each resources as resource (resource.id)}
-                        <option value={resource.id}>{resource.name}</option>
-                    {/each}
-                </select>
+                <Select id="export-resource" bind:value={resourceId} options={resources.map((resource) => ({ value: resource.id, label: resource.name }))} placeholder={loadingResources ? "Loading" : "Select"} disabled={loadingResources} />
             </div>
         {/if}
         <div class="cx-field">
             <label class="cx-label" for="export-kind">Backup type</label>
-            <select class="cx-input" id="export-kind" bind:value={backupKind}>
-                {#each BACKUP_KINDS as item (item.kind)}
-                    <option value={item.kind}>{item.label}</option>
-                {/each}
-            </select>
+            <Select id="export-kind" bind:value={backupKind} options={BACKUP_KINDS.map((item) => ({ value: item.kind, label: item.label }))} />
             <p class="cx-hint">{backupDescription}</p>
         </div>
         <div class="cx-field">
             <label class="cx-label" for="export-target">Target</label>
-            <select class="cx-input" id="export-target" bind:value={targetName}>
-                {#each targets as target (target.name)}
-                    <option value={target.name}>{target.name}{target.default ? " (default)" : ""}{target.encrypted ? ", encrypted" : ""}</option>
-                {/each}
-            </select>
+            <Select id="export-target" bind:value={targetName} options={targets.map((target) => ({ value: target.name, label: `${target.name}${target.default ? " (default)" : ""}${target.encrypted ? ", encrypted" : ""}` }))} disabled={targets.length === 0} />
         </div>
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-        <div class="md__foot">
-            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
-            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={saving || !ready} aria-busy={saving}>
-                {saving ? "Starting" : "Start export"}
-            </button>
-        </div>
     </form>
-</ModalDialog>
+</FormDrawer>

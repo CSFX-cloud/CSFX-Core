@@ -1,12 +1,12 @@
 <script lang="ts">
     import { saveExportTarget, type ExportTargetInput } from "$lib/api/exports";
-    import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
 
     const MIN_PASSPHRASE_LENGTH = 12;
 
     let { onSaved }: { onSaved: () => Promise<void> } = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let dialog = $state<FormDrawer | null>(null);
     let name = $state("");
     let kind = $state<"local" | "s3">("local");
     let path = $state("");
@@ -85,8 +85,16 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="Add export target" subtitle="Where exports are written" size="lg" onclose={() => (error = null)}>
+<FormDrawer bind:this={dialog} title="Add export target" subtitle="Where exports are written" wide onclose={() => (error = null)}>
+    {#snippet footer()}
+        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" form="target-form" disabled={saving || !complete} aria-busy={saving}>
+            {saving ? "Saving" : "Save target"}
+        </button>
+    {/snippet}
+
     <form
+        id="target-form"
         class="md__fields"
         onsubmit={(event) => {
             event.preventDefault();
@@ -160,11 +168,5 @@
         {/if}
         <label class="cx-check"><input type="checkbox" bind:checked={makeDefault} /> Use as default target</label>
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-        <div class="md__foot">
-            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
-            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={saving || !complete} aria-busy={saving}>
-                {saving ? "Saving" : "Save target"}
-            </button>
-        </div>
     </form>
-</ModalDialog>
+</FormDrawer>

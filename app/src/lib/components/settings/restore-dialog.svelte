@@ -1,12 +1,13 @@
 <script lang="ts">
     import { listNodes, type Node } from "$lib/api/nodes";
     import { restoreExport, type ExportRecord, type ExportTarget } from "$lib/api/exports";
-    import ModalDialog from "$lib/components/resource-group/modal-dialog.svelte";
+    import { Select } from "$lib/components/ui/select";
+    import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
     import { scopeLabel } from "$lib/utils/exports";
 
     let { targets }: { targets: ExportTarget[] } = $props();
 
-    let dialog = $state<ModalDialog | null>(null);
+    let dialog = $state<FormDrawer | null>(null);
     let record = $state<ExportRecord | null>(null);
     let targetName = $state("");
     let passphrase = $state("");
@@ -66,8 +67,18 @@
     }
 </script>
 
-<ModalDialog bind:this={dialog} title="Restore export" subtitle={record ? `${scopeLabel(record.scope_kind)} ${record.id}` : undefined} size="lg">
+<FormDrawer bind:this={dialog} title="Restore export" subtitle={record ? `${scopeLabel(record.scope_kind)} ${record.id}` : undefined} wide>
+    {#snippet footer()}
+        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>{outcome ? "Close" : "Cancel"}</button>
+        {#if !outcome}
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" form="restore-form" disabled={restoring || targets.length === 0} aria-busy={restoring}>
+                {restoring ? "Restoring" : "Restore"}
+            </button>
+        {/if}
+    {/snippet}
+
     <form
+        id="restore-form"
         class="md__fields"
         onsubmit={(event) => {
             event.preventDefault();
@@ -77,11 +88,7 @@
         <div class="st-note">{consequence}</div>
         <div class="cx-field">
             <label class="cx-label" for="restore-target">Read from target</label>
-            <select class="cx-input" id="restore-target" bind:value={targetName}>
-                {#each targets as target (target.name)}
-                    <option value={target.name}>{target.name}{target.default ? " (default)" : ""}</option>
-                {/each}
-            </select>
+            <Select id="restore-target" bind:value={targetName} options={targets.map((target) => ({ value: target.name, label: `${target.name}${target.default ? " (default)" : ""}` }))} />
         </div>
         {#if encrypted}
             <div class="cx-field">
@@ -92,23 +99,10 @@
         {#if needsAgent}
             <div class="cx-field">
                 <label class="cx-label" for="restore-agent">Agent for vm boot disks</label>
-                <select class="cx-input" id="restore-agent" bind:value={agentId}>
-                    <option value="">The agent the workload is assigned to</option>
-                    {#each nodes as node (node.id)}
-                        <option value={node.id}>{node.name}</option>
-                    {/each}
-                </select>
+                <Select id="restore-agent" bind:value={agentId} options={[{ value: "", label: "The agent the workload is assigned to" }, ...nodes.map((node) => ({ value: node.id, label: node.name }))]} />
             </div>
         {/if}
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
         {#if outcome}<pre class="st-note cx-mono" style="overflow: auto; max-height: 240px">{outcome}</pre>{/if}
-        <div class="md__foot">
-            <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>{outcome ? "Close" : "Cancel"}</button>
-            {#if !outcome}
-                <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={restoring || targets.length === 0} aria-busy={restoring}>
-                    {restoring ? "Restoring" : "Restore"}
-                </button>
-            {/if}
-        </div>
     </form>
-</ModalDialog>
+</FormDrawer>
