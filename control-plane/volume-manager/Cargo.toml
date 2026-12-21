@@ -12,6 +12,7 @@ path = "src/main.rs"
 # Internal dependencies
 shared = { path = "../shared/shared" }
 entity = { path = "../shared/entity" }
+csfx-agent-api = { path = "../shared/agent-api" }
 
 # Async runtime
 tokio = { workspace = true }
@@ -40,6 +41,8 @@ anyhow = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
+rand = { workspace = true }
+base64 = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 opentelemetry-otlp = { workspace = true }

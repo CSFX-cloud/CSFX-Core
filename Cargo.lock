@@ -5902,7 +5902,9 @@ version = "0.2.2"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.22.1",
  "chrono",
+ "csfx-agent-api",
  "dotenvy",
  "entity",
  "futures-util",
@@ -5912,6 +5914,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry-semantic-conventions",
  "opentelemetry_sdk",
+ "rand 0.10.3",
  "rustls",
  "sea-orm",
  "serde",
