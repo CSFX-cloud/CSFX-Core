@@ -1,11 +1,10 @@
-use chrono::Utc;
-use entity::entities::{agent_metrics, agents};
-use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-use uuid::Uuid;
+use entity::entities::agents;
+use sea_orm::DatabaseConnection;
 
-use crate::db::events;
+use crate::db::agent_metrics::SustainedFloor;
+use crate::db::events::{self, OpenEvents};
 
-const SUSTAINED_WINDOW_SECS: i64 = 300;
+pub const SUSTAINED_WINDOW_SECS: i64 = 300;
 const CPU_THRESHOLD_PERCENT: f32 = 90.0;
 const MEMORY_THRESHOLD_PERCENT: f32 = 90.0;
 const DISK_THRESHOLD_PERCENT: f32 = 85.0;
@@ -38,70 +37,28 @@ const RULES: &[ThresholdRule] = &[
     },
 ];
 
-fn sample_value(sample: &agent_metrics::Model, event_type: &str) -> Option<f32> {
+fn floor_value(floor: &SustainedFloor, event_type: &str) -> Option<f32> {
     match event_type {
-        "high_cpu" => sample.cpu_usage_percent,
-        "high_memory" => sample.memory_usage_percent,
-        "high_disk" => sample.disk_usage_percent,
+        "high_cpu" => Some(floor.cpu),
+        "high_memory" => Some(floor.memory),
+        "high_disk" => Some(floor.disk),
         _ => None,
     }
 }
 
-async fn is_sustained_above(
+pub const EVENT_TYPES: [&str; 3] = ["high_cpu", "high_memory", "high_disk"];
+
+pub async fn check_agent(
     db: &DatabaseConnection,
-    agent_id: Uuid,
-    event_type: &str,
-    threshold: f32,
-) -> anyhow::Result<bool> {
-    let cutoff = Utc::now().naive_utc() - chrono::Duration::seconds(SUSTAINED_WINDOW_SECS);
-
-    let samples = agent_metrics::Entity::find()
-        .filter(agent_metrics::Column::AgentId.eq(agent_id))
-        .filter(agent_metrics::Column::Timestamp.gt(cutoff))
-        .order_by_desc(agent_metrics::Column::Timestamp)
-        .limit(20)
-        .all(db)
-        .await?;
-
-    if samples.is_empty() {
-        return Ok(false);
-    }
-
-    Ok(samples
-        .iter()
-        .all(|s| sample_value(s, event_type).is_some_and(|v| v > threshold)))
-}
-
-pub async fn check_agent(db: &DatabaseConnection, agent: &agents::Model) {
+    agent: &agents::Model,
+    open: &OpenEvents,
+    floor: Option<&SustainedFloor>,
+) {
     for rule in RULES {
-        let sustained =
-            match is_sustained_above(db, agent.id, rule.event_type, rule.threshold).await {
-                Ok(v) => v,
-                Err(e) => {
-                    crate::log_error!(
-                        "hardware_alerts",
-                        &format!(
-                            "Failed to evaluate rule agent_id={} rule={} err={}",
-                            agent.id, rule.event_type, e
-                        )
-                    );
-                    continue;
-                }
-            };
-
-        let existing = match events::find_open(db, agent.id, rule.event_type).await {
-            Ok(v) => v,
-            Err(e) => {
-                crate::log_error!(
-                    "hardware_alerts",
-                    &format!(
-                        "Failed to query open event agent_id={} rule={} err={}",
-                        agent.id, rule.event_type, e
-                    )
-                );
-                continue;
-            }
-        };
+        let sustained = floor
+            .and_then(|floor| floor_value(floor, rule.event_type))
+            .is_some_and(|value| value > rule.threshold);
+        let existing = open.get(&(agent.id, rule.event_type.to_string()));
 
         match (sustained, existing) {
             (true, None) => {
