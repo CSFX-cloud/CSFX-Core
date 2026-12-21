@@ -9,12 +9,12 @@ pub struct CephManager {
     pub rbd_manager: RbdManager,
 }
 
-/// Initialisiert Ceph-Cluster und erstellt Standard-Pools
 pub async fn init_ceph() -> Result<CephManager> {
-    crate::log_info!("ceph_init", "Initializing Ceph storage system");
+    init_ceph_with(CephConfig::from_env()?).await
+}
 
-    // Konfiguration laden
-    let config = CephConfig::from_env()?;
+pub async fn init_ceph_with(config: CephConfig) -> Result<CephManager> {
+    crate::log_info!("ceph_init", "Initializing Ceph storage system");
     crate::log_debug!(
         "ceph_init",
         &format!("Using {} monitor hosts", config.mon_hosts.len())

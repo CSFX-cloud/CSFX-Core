@@ -44,8 +44,12 @@ impl VolumeService {
         Self { db, ceph }
     }
 
-    pub(crate) fn ceph(&self) -> Option<Arc<CephManager>> {
+    pub fn ceph(&self) -> Option<Arc<CephManager>> {
         self.ceph.get()
+    }
+
+    pub(crate) fn attach_ceph(&self, manager: Arc<CephManager>) {
+        self.ceph.set(manager);
     }
 
     pub(crate) fn ceph_for(&self, volume: &volumes::Model) -> Option<Arc<CephManager>> {

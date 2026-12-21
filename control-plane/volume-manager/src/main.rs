@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use shared::leader::LeaderLease;
-use volume_manager::{ceph, log_error, log_info, logger, server, services};
+use volume_manager::{ceph, cluster, log_error, log_info, logger, server, services};
 
 const LEADER_KEY: &str = "/csfx/leaders/volume-manager";
 
@@ -44,8 +44,15 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(services::reconcile::run(
         db.clone(),
         volume_service.clone(),
-        leader,
+        leader.clone(),
     ));
+    if volume_service.ceph().is_none() {
+        tokio::spawn(cluster::controller::run(
+            db.clone(),
+            volume_service.clone(),
+            leader,
+        ));
+    }
 
     let state = server::AppState { db, volume_service };
 
