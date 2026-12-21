@@ -42,6 +42,8 @@ pub struct AssignedVolume {
     pub status: String,
     #[serde(default)]
     pub size_gb: i64,
+    #[serde(default)]
+    pub node_local: bool,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -588,6 +590,22 @@ impl ApiClient {
         let request = self.request(Method::POST, "/api/agents/self/ceph-key");
         let response = self.send_checked(request, action).await?;
         response.json().await.context("Invalid ceph key reply")
+    }
+
+    pub async fn report_storage(&self, report: &csfx_agent_api::ceph::StorageReport) -> Result<()> {
+        let builder = self
+            .request(Method::PUT, "/api/agents/self/storage")
+            .json(report);
+        self.send_checked(builder, "report storage").await.map(drop)
+    }
+
+    pub async fn fetch_ceph_plan(&self) -> Result<Option<csfx_agent_api::ceph::CephNodePlan>> {
+        let request = self.request(Method::GET, "/api/agents/self/ceph");
+        let response = self.send_checked(request, "fetch ceph plan").await?;
+        if response.status() == reqwest::StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        response.json().await.map(Some).context("Invalid ceph plan")
     }
 
     pub async fn fetch_assigned_volumes(&self) -> Result<Vec<AssignedVolume>> {

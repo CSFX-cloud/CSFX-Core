@@ -1,5 +1,5 @@
 use axum::http::{Method, StatusCode};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::common::harness;
 
@@ -103,6 +103,7 @@ async fn settings_require_permissions() {
         (Method::GET, "/api/admin/settings/logs-retention"),
         (Method::GET, "/api/admin/settings/notifications"),
         (Method::PUT, "/api/admin/settings/master-scheduling"),
+        (Method::PUT, "/api/admin/settings/ceph"),
         (Method::PUT, "/api/settings/avatar-fallback"),
     ] {
         let (status, _) = harness
@@ -131,5 +132,27 @@ async fn master_scheduling_toggle_round_trips() {
         assert_eq!(body["enabled"], enabled);
         let (_, current) = harness.get(uri).await;
         assert_eq!(current["enabled"], enabled);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn ceph_osd_file_limit_round_trips_and_rejects_tiny_values() {
+    let harness = harness().await;
+    let uri = "/api/admin/settings/ceph";
+
+    let (status, _) = harness
+        .admin(Method::PUT, uri, Some(json!({"osd_file_max_gb": 5})))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    for limit in [json!(80), Value::Null] {
+        let (status, body) = harness
+            .admin(Method::PUT, uri, Some(json!({"osd_file_max_gb": limit})))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["osd_file_max_gb"], limit);
+        let (_, current) = harness.get(uri).await;
+        assert_eq!(current["osd_file_max_gb"], limit);
     }
 }

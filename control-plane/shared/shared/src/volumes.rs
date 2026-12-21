@@ -80,12 +80,24 @@ async fn claim_one(
         )
         .col_expr(volumes::Column::Status, Expr::value(STATUS_IN_USE))
         .col_expr(
+            volumes::Column::HomeAgentId,
+            Expr::cust_with_values(
+                "CASE WHEN node_local THEN COALESCE(home_agent_id, $1) END",
+                [agent_id],
+            ),
+        )
+        .col_expr(
             volumes::Column::UpdatedAt,
             Expr::value(Utc::now().naive_utc()),
         )
         .filter(volumes::Column::Id.eq(volume_id))
         .filter(volumes::Column::Status.is_in([STATUS_AVAILABLE, STATUS_IN_USE]))
         .filter(claimable_by(agent_id, workload_id))
+        .filter(
+            Condition::any()
+                .add(volumes::Column::HomeAgentId.is_null())
+                .add(volumes::Column::HomeAgentId.eq(agent_id)),
+        )
         .exec(db)
         .await?;
     Ok(claimed.rows_affected == 1)

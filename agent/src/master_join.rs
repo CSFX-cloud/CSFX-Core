@@ -26,6 +26,7 @@ const ETCD_PEER_MATERIAL_PATHS: [&str; 5] = [
 ];
 const CP_ENV_PATH: &str = "/etc/csfx/cp.env";
 const GARAGE_ENV_PATH: &str = "/etc/csfx/garage.env";
+const CEPH_ENV_PATH: &str = "/etc/csfx/ceph.env";
 pub(crate) const CLUSTER_ENV_PATH: &str = "/etc/csfx/cluster.env";
 const ETCD_JOIN_ENV_PATH: &str = "/etc/csfx/etcd-join.env";
 const PATRONI_SUPERUSER_PATH: &str = "/etc/csfx/patroni-superuser-password";
@@ -182,7 +183,19 @@ async fn apply_secrets(plan: &JoinPlan, secrets: &ClusterSecrets) -> Result<()> 
     )
     .await?;
     write_openbao_credentials(secrets)?;
+    if let Some(ceph_env) = render_ceph_env(secrets) {
+        write_file(CEPH_ENV_PATH, &ceph_env, 0o600)?;
+    }
     write_file(SETUP_DONE_FILE, "", 0o600)
+}
+
+fn render_ceph_env(secrets: &ClusterSecrets) -> Option<String> {
+    Some(format!(
+        "CEPH_FSID={}\nCEPH_MON_SECRET={}\nCEPH_ADMIN_SECRET={}\n",
+        secrets.ceph_fsid.as_deref()?,
+        secrets.ceph_mon_secret.as_deref()?,
+        secrets.ceph_admin_secret.as_deref()?
+    ))
 }
 
 fn write_openbao_credentials(secrets: &ClusterSecrets) -> Result<()> {
@@ -323,7 +336,23 @@ mod tests {
             registry_role_id: "registry-role".into(),
             registry_secret_id: "registry-secret".into(),
             site_secret: Some("site".into()),
+            ceph_fsid: Some("fsid".into()),
+            ceph_mon_secret: Some("mon".into()),
+            ceph_admin_secret: Some("admin".into()),
         }
+    }
+
+    #[test]
+    fn ceph_env_needs_every_cluster_secret() {
+        assert_eq!(
+            render_ceph_env(&secrets()).unwrap(),
+            "CEPH_FSID=fsid\nCEPH_MON_SECRET=mon\nCEPH_ADMIN_SECRET=admin\n"
+        );
+        let partial = ClusterSecrets {
+            ceph_admin_secret: None,
+            ..secrets()
+        };
+        assert!(render_ceph_env(&partial).is_none());
     }
 
     fn plan() -> JoinPlan {

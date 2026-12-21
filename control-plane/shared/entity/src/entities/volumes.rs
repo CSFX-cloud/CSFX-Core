@@ -22,6 +22,8 @@ pub struct Model {
     pub zone: String,
     pub generation: i64,
     pub observed_generation: i64,
+    pub node_local: bool,
+    pub home_agent_id: Option<Uuid>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

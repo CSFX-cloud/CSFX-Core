@@ -35,6 +35,12 @@ pub struct ClusterSecrets {
     pub registry_secret_id: String,
     #[serde(default)]
     pub site_secret: Option<String>,
+    #[serde(default)]
+    pub ceph_fsid: Option<String>,
+    #[serde(default)]
+    pub ceph_mon_secret: Option<String>,
+    #[serde(default)]
+    pub ceph_admin_secret: Option<String>,
 }
 
 fn peer_addresses(initial_cluster: &str, own_name: &str) -> Vec<IpAddr> {

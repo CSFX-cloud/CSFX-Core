@@ -2,6 +2,7 @@ import type { ExportRecord, ExportTarget } from "$lib/api/exports";
 import type { IdentityProvider } from "$lib/api/identity-providers";
 import type { Permission, Role } from "$lib/api/roles";
 import type { Node } from "$lib/api/nodes";
+import type { CephNode, CephStatus } from "$lib/api/storage";
 import type { ReleaseEntry, ReleaseNotes, RolloutStatus, RolloutView } from "$lib/api/system";
 import type { OrganizationUser } from "$lib/api/users";
 import { sampleNodes } from "./cluster-fixtures";
@@ -161,6 +162,40 @@ export function sampleRollout(status: RolloutStatus, wave: number, updatedCount:
     };
 }
 
+const GIB = 1_073_741_824;
+
+const cephNode = (agentId: string, overrides: Partial<CephNode>): CephNode => ({
+    agent_id: agentId,
+    data_free_bytes: 96 * GIB,
+    free_disks: [],
+    has_cluster_secrets: false,
+    mon: false,
+    osd_id: null,
+    osd_device: null,
+    osd_file_bytes: null,
+    osd_out: false,
+    ...overrides,
+});
+
+export const cephActive: CephStatus = {
+    phase: "active",
+    fsid: "4c6b1f0e-2d0a-4f3e-9c1b-7f1d2e3a4b5c",
+    osd_file_max_bytes: null,
+    status: {
+        quorum_names: ["m7a1c2e90", "m9b3d4f01", "mc5e6a7b2"],
+        health: { status: "HEALTH_OK" },
+        osdmap: { num_osds: 3, num_up_osds: 3, num_in_osds: 3 },
+        pgmap: { bytes_used: 42 * GIB, bytes_total: 240 * GIB },
+    },
+    nodes: [
+        cephNode("7a1c2e90-1111-4a7e-8c2d-000000000001", { has_cluster_secrets: true, mon: true, osd_id: 0, osd_file_bytes: 48 * GIB }),
+        cephNode("9b3d4f01-2222-4a7e-8c2d-000000000002", { has_cluster_secrets: true, mon: true, osd_id: 1, osd_device: "/dev/nvme1n1" }),
+        cephNode("c5e6a7b2-3333-4a7e-8c2d-000000000003", { has_cluster_secrets: true, mon: true, osd_id: 2, osd_file_bytes: 48 * GIB, osd_out: true, data_free_bytes: 6 * GIB }),
+    ],
+};
+
+export const cephInactive: CephStatus = { phase: "inactive", fsid: null, status: null, osd_file_max_bytes: null, nodes: [cephNode("7a1c2e90-1111-4a7e-8c2d-000000000001", { has_cluster_secrets: true })] };
+
 export const settingsRoutes: Record<string, unknown> = {
     "/system/releases": { current_version: "0.42.0", update_available: true, latest_update: "0.43.0", releases: sampleReleases },
     "/system/update/status": { current_version: "0.42.0", desired_version: null, build_status: null, last_result: "success", paused: false, rollout: null },
@@ -182,6 +217,8 @@ export const settingsRoutes: Record<string, unknown> = {
     "/admin/settings/notifications": { enabled: true, server_url: "https://ntfy.sh", topic: "csfx-alerts", token_set: true, min_severity: "warning" },
     "/admin/settings/logs-retention": { retention_days: 30 },
     "/admin/settings/vault": { secret_name_pattern: "[A-Z][A-Z0-9_]*" },
+    "/admin/settings/ceph": { osd_file_max_gb: null },
+    "/storage/ceph": cephActive,
     "/admin/settings/master-scheduling": { enabled: false },
     "/cluster/vip": { vip: { address: "192.168.10.50", prefix_length: 24, router_id: 51 } },
     "/admin/settings/ssh": { enabled: false, effective: false, expires_at: null },

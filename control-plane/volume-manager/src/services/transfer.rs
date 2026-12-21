@@ -76,8 +76,7 @@ async fn next_chunk(mut state: Exporting) -> Option<(io::Result<Bytes>, Exportin
 
 impl VolumeService {
     fn ceph_manager(&self) -> Result<Arc<CephManager>, ServiceError> {
-        self.ceph
-            .clone()
+        self.ceph()
             .ok_or_else(|| ServiceError::Internal("ceph is not configured".to_string()))
     }
 
@@ -95,7 +94,9 @@ impl VolumeService {
                 model.status
             )));
         }
-        let ceph = self.ceph_manager()?;
+        let ceph = self.ceph_for(&model).ok_or_else(|| {
+            ServiceError::Conflict(format!("Volume {id} is node-local and cannot be exported"))
+        })?;
         let snapshot = format!("{SNAPSHOT_PREFIX}{}", Uuid::new_v4());
         ceph.rbd_manager
             .create_snapshot(&model.pool, &model.image_name, &snapshot)
@@ -169,7 +170,7 @@ impl VolumeService {
             .ensure_namespace(request.pool.as_deref().unwrap_or(db::DEFAULT_POOL))
             .await
             .map_err(|e| format!("{e:#}"))?;
-        let model = db::create(&self.db, &request)
+        let model = db::create(&self.db, &request, false)
             .await
             .map_err(|e| e.to_string())?;
         match self

@@ -1,4 +1,5 @@
 pub mod ceph;
+pub mod cluster;
 pub mod db;
 pub mod handlers;
 pub mod logger;

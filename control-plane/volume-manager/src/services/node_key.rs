@@ -31,7 +31,7 @@ pub struct NodeKey {
 
 impl VolumeService {
     pub async fn issue_node_key(&self, agent_id: Uuid) -> Result<Option<NodeKey>, String> {
-        if self.ceph.is_none() {
+        if self.ceph().is_none() {
             return Ok(None);
         }
         let volumes = db::list_models(&self.db).await.map_err(|e| e.to_string())?;
@@ -48,7 +48,7 @@ impl VolumeService {
     }
 
     pub async fn revoke_node_key(&self, agent_id: Uuid) -> Result<(), String> {
-        if self.ceph.is_none() {
+        if self.ceph().is_none() {
             return Ok(());
         }
         node_keys::revoke(agent_id)
@@ -80,6 +80,8 @@ mod tests {
             zone: String::new(),
             generation: 0,
             observed_generation: 0,
+            node_local: false,
+            home_agent_id: None,
         }
     }
 

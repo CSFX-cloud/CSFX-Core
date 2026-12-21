@@ -196,7 +196,94 @@ pub async fn get_agents_hosting_resource_group(
 pub async fn get_volume_agent(
     db: &DatabaseConnection,
     volume_id: Uuid,
+    workload_id: Option<Uuid>,
 ) -> Result<Option<Uuid>, sea_orm::DbErr> {
-    let vol = volumes::Entity::find_by_id(volume_id).one(db).await?;
-    Ok(vol.and_then(|v| v.attached_to_agent))
+    let volume = volumes::Entity::find_by_id(volume_id).one(db).await?;
+    Ok(volume.and_then(|volume| volume_pin(&volume, workload_id)))
+}
+
+fn volume_pin(volume: &volumes::Model, workload_id: Option<Uuid>) -> Option<Uuid> {
+    let held_by_workload = workload_id.is_some() && volume.attached_to_workload == workload_id;
+    if held_by_workload {
+        return volume.home_agent_id;
+    }
+    volume.attached_to_agent.or(volume.home_agent_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn volume(
+        attached_to_agent: Option<Uuid>,
+        attached_to_workload: Option<Uuid>,
+        home_agent_id: Option<Uuid>,
+    ) -> volumes::Model {
+        volumes::Model {
+            id: Uuid::new_v4(),
+            name: "v".to_string(),
+            size_gb: 1,
+            pool: "p".to_string(),
+            image_name: "i".to_string(),
+            status: "in_use".to_string(),
+            attached_to_agent,
+            attached_to_workload,
+            mapped_device: None,
+            organization_id: None,
+            resource_group_id: None,
+            created_at: Default::default(),
+            updated_at: None,
+            site_id: String::new(),
+            zone: String::new(),
+            generation: 0,
+            observed_generation: 0,
+            node_local: home_agent_id.is_some(),
+            home_agent_id,
+        }
+    }
+
+    #[test]
+    fn attachments_of_other_holders_pin_to_their_agent() {
+        let agent = Uuid::new_v4();
+        assert_eq!(
+            volume_pin(&volume(Some(agent), None, None), None),
+            Some(agent)
+        );
+        assert_eq!(
+            volume_pin(
+                &volume(Some(agent), Some(Uuid::new_v4()), None),
+                Some(Uuid::new_v4())
+            ),
+            Some(agent)
+        );
+    }
+
+    #[test]
+    fn a_workload_may_move_its_own_shared_volumes_but_not_local_ones() {
+        let dead_agent = Uuid::new_v4();
+        let workload = Uuid::new_v4();
+        assert_eq!(
+            volume_pin(
+                &volume(Some(dead_agent), Some(workload), None),
+                Some(workload)
+            ),
+            None
+        );
+        assert_eq!(
+            volume_pin(
+                &volume(Some(dead_agent), Some(workload), Some(dead_agent)),
+                Some(workload)
+            ),
+            Some(dead_agent)
+        );
+    }
+
+    #[test]
+    fn released_local_volumes_stay_on_their_home_node() {
+        let home = Uuid::new_v4();
+        assert_eq!(
+            volume_pin(&volume(None, None, Some(home)), None),
+            Some(home)
+        );
+    }
 }

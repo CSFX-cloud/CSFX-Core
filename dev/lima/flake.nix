@@ -54,6 +54,6 @@
     in
     {
       nixosConfigurations =
-        mkNodes "" true [ "cp1" "w1" ] // mkNodes "ha-" false [ "cp1" "cp2" "cp3" ];
+        mkNodes "" true [ "cp1" "w1" "w2" ] // mkNodes "ha-" false [ "cp1" "cp2" "cp3" ];
     };
 }

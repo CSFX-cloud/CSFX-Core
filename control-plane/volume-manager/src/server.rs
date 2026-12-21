@@ -3,7 +3,7 @@ use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 
 use crate::{
-    handlers::{internal, volumes},
+    handlers::{cluster, internal, volumes},
     services::volume::VolumeService,
 };
 
@@ -61,6 +61,12 @@ pub fn create_router(state: AppState) -> Router {
             "/internal/agents/{id}/ceph-key",
             axum::routing::post(internal::issue_node_key).delete(internal::revoke_node_key),
         )
+        .route(
+            "/internal/agents/{id}/storage",
+            axum::routing::put(cluster::record_storage),
+        )
+        .route("/internal/agents/{id}/ceph", get(cluster::node_plan))
+        .route("/internal/ceph/status", get(cluster::cluster_status))
         .with_state(state);
     shared::observability::instrument(router)
 }

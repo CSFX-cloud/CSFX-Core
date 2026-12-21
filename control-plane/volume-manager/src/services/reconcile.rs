@@ -115,16 +115,19 @@ impl OrphanTracker {
 
 struct Reconciler {
     db: DatabaseConnection,
-    ceph: Arc<CephManager>,
     service: Arc<VolumeService>,
     tracker: OrphanTracker,
 }
 
 impl Reconciler {
-    async fn run_once(&mut self) -> anyhow::Result<()> {
-        let models = db::list_models(&self.db).await?;
+    async fn run_once(&mut self, ceph: &CephManager) -> anyhow::Result<()> {
+        let models: Vec<volumes::Model> = db::list_models(&self.db)
+            .await?
+            .into_iter()
+            .filter(|model| !model.node_local)
+            .collect();
         let rows: Vec<RowView> = models.iter().map(RowView::from).collect();
-        let images = self.list_pool_images(&rows).await?;
+        let images = list_pool_images(ceph, &rows).await?;
 
         for repair in stuck_repairs(&rows, &images, Utc::now().naive_utc(), GRACE) {
             self.apply(repair, &models).await;
@@ -132,24 +135,9 @@ impl Reconciler {
 
         let candidates = orphan_candidates(&rows, &images);
         for (pool, image) in self.tracker.confirmed(candidates, Instant::now(), GRACE) {
-            self.remove_orphan(&pool, &image).await;
+            remove_orphan(ceph, &pool, &image).await;
         }
         Ok(())
-    }
-
-    async fn list_pool_images(&self, rows: &[RowView]) -> anyhow::Result<HashSet<ImageKey>> {
-        let mut pools: HashSet<&str> = rows.iter().map(|row| row.pool.as_str()).collect();
-        pools.insert(db::DEFAULT_POOL);
-        let namespaced_default = format!("{}/{}", db::DEFAULT_POOL, pool_spec::NAMESPACE);
-        pools.insert(&namespaced_default);
-
-        let mut images = HashSet::new();
-        for pool in pools {
-            for image in self.ceph.rbd_manager.list_images(pool).await? {
-                images.insert((pool.to_string(), image));
-            }
-        }
-        Ok(images)
     }
 
     async fn apply(&self, repair: Repair, models: &[volumes::Model]) {
@@ -176,49 +164,64 @@ impl Reconciler {
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
+}
 
-    async fn remove_orphan(&self, pool: &str, image: &str) {
-        let rbd = &self.ceph.rbd_manager;
-        let removed = match rbd.purge_snapshots(pool, image).await {
-            Ok(()) => rbd.delete_image(pool, image).await,
-            Err(e) => Err(e),
-        };
-        match removed {
-            Ok(()) => log_warn!(
-                "reconcile",
-                &format!("Removed orphan image pool={} image={}", pool, image)
-            ),
-            Err(e) => log_error!(
-                "reconcile",
-                &format!(
-                    "Orphan removal failed pool={} image={} err={:#}",
-                    pool, image, e
-                )
-            ),
+async fn list_pool_images(
+    ceph: &CephManager,
+    rows: &[RowView],
+) -> anyhow::Result<HashSet<ImageKey>> {
+    let mut pools: HashSet<&str> = rows.iter().map(|row| row.pool.as_str()).collect();
+    pools.insert(db::DEFAULT_POOL);
+    let namespaced_default = format!("{}/{}", db::DEFAULT_POOL, pool_spec::NAMESPACE);
+    pools.insert(&namespaced_default);
+
+    let mut images = HashSet::new();
+    for pool in pools {
+        for image in ceph.rbd_manager.list_images(pool).await? {
+            images.insert((pool.to_string(), image));
         }
+    }
+    Ok(images)
+}
+
+async fn remove_orphan(ceph: &CephManager, pool: &str, image: &str) {
+    let rbd = &ceph.rbd_manager;
+    let removed = match rbd.purge_snapshots(pool, image).await {
+        Ok(()) => rbd.delete_image(pool, image).await,
+        Err(e) => Err(e),
+    };
+    match removed {
+        Ok(()) => log_warn!(
+            "reconcile",
+            &format!("Removed orphan image pool={} image={}", pool, image)
+        ),
+        Err(e) => log_error!(
+            "reconcile",
+            &format!(
+                "Orphan removal failed pool={} image={} err={:#}",
+                pool, image, e
+            )
+        ),
     }
 }
 
-pub async fn run(
-    db: DatabaseConnection,
-    ceph: Arc<CephManager>,
-    service: Arc<VolumeService>,
-    leader: LeaderLease,
-) {
+pub async fn run(db: DatabaseConnection, service: Arc<VolumeService>, leader: LeaderLease) {
     let mut reconciler = Reconciler {
         db,
-        ceph,
         service,
         tracker: OrphanTracker::default(),
     };
     let mut tick = tokio::time::interval(RECONCILE_INTERVAL);
     loop {
         tick.tick().await;
-        if !leader.is_leader() {
-            reconciler.tracker = OrphanTracker::default();
-            continue;
-        }
-        if let Err(e) = reconciler.run_once().await {
+        let ceph = match reconciler.service.ceph() {
+            Some(ceph) if leader.is_leader() => ceph,
+            _ => {
+                reconciler.tracker = OrphanTracker::default();
+                continue;
+            }
+        };
+        if let Err(e) = reconciler.run_once(&ceph).await {
             log_error!("reconcile", &format!("Reconcile pass failed err={:#}", e));
         }
     }

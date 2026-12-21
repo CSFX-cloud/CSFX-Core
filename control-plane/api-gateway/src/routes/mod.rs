@@ -22,6 +22,7 @@ pub mod agent_stream;
 pub mod agents;
 pub mod app_proxy;
 pub mod buckets;
+pub mod ceph_storage;
 pub mod cluster;
 pub mod cluster_vip;
 pub mod dns_records;
@@ -187,6 +188,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
 
     let agent_unmetered_router = Router::new()
         .merge(agents::agents_unmetered_routes())
+        .merge(ceph_storage::ceph_agent_routes())
         .merge(agent_logs::agent_logs_routes())
         .merge(resource_group_agent::resource_groups_agent_routes())
         .merge(agent_stream::agent_stream_routes())
@@ -226,6 +228,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(traces::traces_routes())
         .merge(settings::settings_routes())
         .merge(master_scheduling::master_scheduling_routes())
+        .merge(ceph_storage::ceph_storage_routes())
         .merge(exports::exports_routes())
         .merge(s3_proxy::s3_proxy_routes())
         .layer(axum::middleware::from_fn(crate::audit::audit_user_actions))

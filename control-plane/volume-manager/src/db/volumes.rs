@@ -34,6 +34,7 @@ pub fn is_managed_image_name(image: &str) -> bool {
 pub async fn create(
     db: &DatabaseConnection,
     req: &CreateVolumeRequest,
+    node_local: bool,
 ) -> Result<volumes::Model, sea_orm::DbErr> {
     let pool = req.pool.clone().unwrap_or_else(|| DEFAULT_POOL.to_string());
 
@@ -51,6 +52,7 @@ pub async fn create(
         resource_group_id: Set(req.resource_group_id),
         created_at: Set(Utc::now().naive_utc()),
         updated_at: Set(None),
+        node_local: Set(node_local),
         ..Default::default()
     };
 

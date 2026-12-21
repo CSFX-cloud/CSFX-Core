@@ -8,7 +8,7 @@ use entity::entities::agents;
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection};
 use uuid::Uuid;
 use volume_manager::ceph::core::{CephClient, CephConfig};
-use volume_manager::ceph::ops::CephManager;
+use volume_manager::ceph::ops::{CephManager, CephSlot};
 use volume_manager::ceph::storage::{PoolManager, RbdManager};
 use volume_manager::server::{create_router, AppState};
 use volume_manager::services::volume::VolumeService;
@@ -89,7 +89,11 @@ pub fn ceph_manager() -> CephManager {
 }
 
 pub fn service(db: DatabaseConnection, ceph: Option<CephManager>) -> Arc<VolumeService> {
-    Arc::new(VolumeService::new(db, ceph.map(Arc::new)))
+    let slot = CephSlot::default();
+    if let Some(ceph) = ceph {
+        slot.set(Arc::new(ceph));
+    }
+    Arc::new(VolumeService::new(db, slot))
 }
 
 pub async fn router(with_ceph: bool) -> Router {

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tracing::{error, info, warn};
 
 use crate::config::MGMT_WG_PORT;
-use crate::reconcile::{MountedVolumes, Reconciler, Runtimes};
+use crate::reconcile::{MountedVolumes, Reconciler, Runtimes, VolumeFailures};
 use crate::rg_dns::RgDnsRegistry;
 use crate::start_tracker::StartTracker;
 use crate::state::WorkloadTable;
@@ -94,7 +94,9 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
         runtimes,
         workloads,
         volumes: MountedVolumes::default(),
+        volume_failures: VolumeFailures::default(),
         starts: StartTracker::from_env(),
+        ceph: crate::ceph::CephSync::default(),
         rg_dns,
         local_state,
     };

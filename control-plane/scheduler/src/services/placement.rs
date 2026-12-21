@@ -37,6 +37,7 @@ pub struct Demand<'a> {
     pub node_ports: Vec<u16>,
     pub architecture: Option<&'a str>,
     pub exclude_masters: bool,
+    pub pinned_agent: Option<Uuid>,
 }
 
 pub fn pick(demand: &Demand, agents: &[AgentResources], strategy: Strategy) -> Option<Uuid> {
@@ -96,6 +97,13 @@ pub fn unplaceable_reason(demand: &Demand, agents: &[AgentResources]) -> String 
             count(&|a| !node_ports_free(demand, a)),
             "a requested node port is already in use".to_string(),
         ),
+        (
+            count(&|a| !pin_allows(demand, a)),
+            format!(
+                "its volumes are stored on node {}",
+                demand.pinned_agent.unwrap_or_default()
+            ),
+        ),
     ];
     let reasons: Vec<String> = causes
         .into_iter()
@@ -145,6 +153,13 @@ fn fits(demand: &Demand, agent: &AgentResources) -> bool {
         && master_allowed(demand, agent)
         && architecture_matches(demand, agent)
         && node_ports_free(demand, agent)
+        && pin_allows(demand, agent)
+}
+
+fn pin_allows(demand: &Demand, agent: &AgentResources) -> bool {
+    demand
+        .pinned_agent
+        .is_none_or(|pinned| pinned == agent.agent_id)
 }
 
 fn master_allowed(demand: &Demand, agent: &AgentResources) -> bool {
@@ -253,6 +268,7 @@ mod tests {
             node_ports: Vec::new(),
             architecture: None,
             exclude_masters: false,
+            pinned_agent: None,
         }
     }
 
@@ -508,5 +524,26 @@ mod tests {
             ..demand(None)
         };
         assert_eq!(pick(&excluded, &agents, Strategy::Spread), None);
+    }
+
+    #[test]
+    fn pinned_workloads_only_land_on_the_node_holding_their_volumes() {
+        let agents = vec![agent(7000, 14, true), agent(2000, 4, true)];
+        let pinned = Demand {
+            pinned_agent: Some(agents[1].agent_id),
+            ..demand(None)
+        };
+        assert_eq!(
+            pick(&pinned, &agents, Strategy::Spread),
+            Some(agents[1].agent_id)
+        );
+
+        let stranded = Demand {
+            pinned_agent: Some(Uuid::new_v4()),
+            ..demand(None)
+        };
+        assert_eq!(pick(&stranded, &agents, Strategy::Spread), None);
+        assert!(unplaceable_reason(&stranded, &agents)
+            .contains("2/2 nodes: its volumes are stored on node"));
     }
 }

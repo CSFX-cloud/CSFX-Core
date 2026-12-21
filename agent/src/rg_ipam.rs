@@ -62,6 +62,7 @@ async fn allocate_in(
                 file.write_all(workload_id.as_bytes())
                     .await
                     .context("failed to write ipam claim")?;
+                file.flush().await.context("failed to flush ipam claim")?;
                 return Ok(ip);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
