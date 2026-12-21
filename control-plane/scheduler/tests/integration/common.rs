@@ -275,6 +275,19 @@ pub async fn insert_volume_in_group(db: &DatabaseConnection, group: Option<Uuid>
     id
 }
 
+pub async fn insert_local_volume(db: &DatabaseConnection) -> Uuid {
+    let id = insert_volume(db, None, None).await;
+    entity::entities::volumes::ActiveModel {
+        id: Set(id),
+        node_local: Set(true),
+        ..Default::default()
+    }
+    .update(db)
+    .await
+    .expect("volume must be updated");
+    id
+}
+
 pub async fn insert_bucket_in_group(db: &DatabaseConnection, group: Option<Uuid>) -> Uuid {
     let id = Uuid::new_v4();
     entity::entities::buckets::ActiveModel {

@@ -1,5 +1,5 @@
 use crate::models::workload::CreateWorkloadRequest;
-use crate::services::scheduler::SchedulerService;
+use crate::services::scheduler::{request_volume_ids, SchedulerService};
 use shared::bootstrap_tokens::ROLE_MASTER;
 use shared::master_scheduling::masters_schedulable;
 
@@ -47,7 +47,10 @@ impl SchedulerService {
         &self,
         req: &CreateWorkloadRequest,
     ) -> Result<(), String> {
-        let Some(agent_id) = self.resolve_volume_affinity(req).await? else {
+        let Some(agent_id) = self
+            .resolve_volume_affinity(&request_volume_ids(req), None)
+            .await?
+        else {
             return Ok(());
         };
         let role = crate::db::agents::get_role(&self.db, agent_id)

@@ -1,12 +1,12 @@
 use scheduler::db::workloads;
 use scheduler::models::workload::{CreateWorkloadRequest, Named, WorkloadStatus};
-use sea_orm::EntityTrait;
+use sea_orm::{ActiveModelTrait, EntityTrait};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::common::{
-    insert_agent, insert_resource_group, insert_volume, placing, placing_exclusive,
-    request_with_volumes, small_request, unique_name, Placing,
+    insert_agent, insert_local_volume, insert_resource_group, insert_volume, placing,
+    placing_exclusive, request_with_volumes, small_request, unique_name, Placing,
 };
 
 fn request_with_ports(name: &str, node_port: u16) -> CreateWorkloadRequest {
@@ -382,6 +382,83 @@ async fn volumes_held_by_another_workload_leave_the_workload_pending() {
         volume_state(&fixture, volume).await.attached_to_workload,
         Some(holder.id)
     );
+}
+
+#[tokio::test]
+#[ignore = "requires postgres"]
+async fn local_volumes_stay_on_the_node_that_first_claimed_them() {
+    let fixture = placing().await;
+    let home = insert_agent(&fixture.db).await;
+    let other = insert_agent(&fixture.db).await;
+    let volume = insert_local_volume(&fixture.db).await;
+
+    assert!(shared::volumes::claim(&fixture.db, &[volume], home, None)
+        .await
+        .unwrap());
+    assert_eq!(
+        volume_state(&fixture, volume).await.home_agent_id,
+        Some(home)
+    );
+    shared::volumes::release(&fixture.db, volume).await.unwrap();
+
+    let released = volume_state(&fixture, volume).await;
+    assert!(released.attached_to_agent.is_none());
+    assert_eq!(released.home_agent_id, Some(home));
+    assert!(!shared::volumes::claim(&fixture.db, &[volume], other, None)
+        .await
+        .unwrap());
+
+    let response = fixture
+        .service
+        .schedule(request_with_volumes(&unique_name("homed"), &[volume]))
+        .await
+        .unwrap();
+    assert_eq!(response.assigned_agent_id, Some(home));
+}
+
+#[tokio::test]
+#[ignore = "requires postgres"]
+async fn shared_volumes_get_no_home_node() {
+    let fixture = placing().await;
+    let agent = insert_agent(&fixture.db).await;
+    let volume = insert_volume(&fixture.db, None, None).await;
+
+    assert!(shared::volumes::claim(&fixture.db, &[volume], agent, None)
+        .await
+        .unwrap());
+    assert!(volume_state(&fixture, volume).await.home_agent_id.is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires postgres"]
+async fn local_volumes_on_an_offline_node_leave_the_workload_pending() {
+    let fixture = placing().await;
+    let volume = insert_local_volume(&fixture.db).await;
+    let gone = Uuid::new_v4();
+    entity::entities::volumes::ActiveModel {
+        id: sea_orm::Set(volume),
+        home_agent_id: sea_orm::Set(Some(gone)),
+        ..Default::default()
+    }
+    .update(&fixture.db)
+    .await
+    .unwrap();
+
+    let response = fixture
+        .service
+        .schedule(request_with_volumes(&unique_name("stranded"), &[volume]))
+        .await
+        .unwrap();
+
+    assert!(matches!(response.status, WorkloadStatus::Pending));
+    let stored = workloads::get_by_id(&fixture.db, response.workload_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored
+        .status_reason
+        .unwrap_or_default()
+        .contains(&format!("its volumes are stored on node {gone}")));
 }
 
 fn oversized_request(name: &str) -> CreateWorkloadRequest {

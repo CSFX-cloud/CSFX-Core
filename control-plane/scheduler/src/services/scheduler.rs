@@ -106,14 +106,12 @@ impl SchedulerService {
         req: CreateWorkloadRequest,
         replaced: Option<Uuid>,
     ) -> Result<CreateWorkloadResponse, String> {
-        let mut agents = self.schedulable_agents().await?;
-
-        if let Some(required_agent) = self.resolve_volume_affinity(&req).await? {
-            agents.retain(|a| a.agent_id == required_agent);
-        }
-
+        let agents = self.schedulable_agents().await?;
+        let pinned = self
+            .resolve_volume_affinity(&request_volume_ids(&req), Some(workload.id))
+            .await?;
         let preferred = self.hosting_agents(req.resource_group_id).await?;
-        let demand = demand_for(&workload, preferred.as_ref());
+        let demand = demand_for(&workload, preferred.as_ref(), pinned);
 
         let Some(agent_id) = placement::pick(&demand, &agents, self.strategy) else {
             if replaced.is_some() {
@@ -185,8 +183,18 @@ impl SchedulerService {
         agents: &mut [AgentResources],
         expected_agent: Option<Uuid>,
     ) -> Result<Option<Uuid>, String> {
+        let pinned = match self
+            .resolve_volume_affinity(&volume_ids_of(workload), Some(workload.id))
+            .await
+        {
+            Ok(pinned) => pinned,
+            Err(reason) => {
+                self.store_pending_reason(workload.id, &reason).await;
+                return Ok(None);
+            }
+        };
         let preferred = self.hosting_agents(workload.resource_group_id).await?;
-        let demand = demand_for(workload, preferred.as_ref());
+        let demand = demand_for(workload, preferred.as_ref(), pinned);
         let Some(agent_id) = placement::pick(&demand, agents, self.strategy) else {
             crate::log_debug!("scheduler", &unplaceable_message(workload, &demand, agents));
             if expected_agent.is_none() {
@@ -250,17 +258,13 @@ impl SchedulerService {
 
     pub(crate) async fn resolve_volume_affinity(
         &self,
-        req: &CreateWorkloadRequest,
+        volume_ids: &[Uuid],
+        workload_id: Option<Uuid>,
     ) -> Result<Option<Uuid>, String> {
-        let mounts = match &req.volume_mounts {
-            Some(m) if !m.is_empty() => m,
-            _ => return Ok(None),
-        };
-
         let mut pinned: Option<Uuid> = None;
 
-        for mount in mounts {
-            let agent_id = crate::db::agents::get_volume_agent(&self.db, mount.volume_id)
+        for &volume_id in volume_ids {
+            let agent_id = crate::db::agents::get_volume_agent(&self.db, volume_id, workload_id)
                 .await
                 .map_err(|e| format!("Failed to check volume affinity: {}", e))?;
 
@@ -457,9 +461,18 @@ async fn inject_bucket_env(req: &mut CreateWorkloadRequest) {
         .extend(bucket_env);
 }
 
+pub(crate) fn request_volume_ids(req: &CreateWorkloadRequest) -> Vec<Uuid> {
+    req.volume_mounts
+        .iter()
+        .flatten()
+        .map(|mount| mount.volume_id)
+        .collect()
+}
+
 fn demand_for<'a>(
     workload: &'a workloads::Model,
     preferred_agents: Option<&'a HashSet<Uuid>>,
+    pinned_agent: Option<Uuid>,
 ) -> Demand<'a> {
     Demand {
         cpu_millicores: workload.cpu_millicores,
@@ -480,6 +493,7 @@ fn demand_for<'a>(
             .as_ref()
             .and_then(|config| config["architecture"].as_str()),
         exclude_masters: workload.exclude_masters,
+        pinned_agent,
     }
 }
 

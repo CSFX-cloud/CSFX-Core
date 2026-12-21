@@ -80,6 +80,8 @@ mod tests {
             zone: String::new(),
             generation: 0,
             observed_generation: 0,
+            node_local: false,
+            home_agent_id: None,
         }
     }
 

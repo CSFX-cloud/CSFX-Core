@@ -93,6 +93,7 @@ mod m20261215_000000_add_agent_attestation_keys;
 mod m20261219_000000_add_trace_spans;
 mod m20261220_000000_add_export_kind;
 mod m20261221_000000_add_ingress_auth_required;
+mod m20261222_000000_add_volume_home_agent;
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -185,6 +186,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261219_000000_add_trace_spans::Migration),
             Box::new(m20261220_000000_add_export_kind::Migration),
             Box::new(m20261221_000000_add_ingress_auth_required::Migration),
+            Box::new(m20261222_000000_add_volume_home_agent::Migration),
         ]
     }
 }

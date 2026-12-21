@@ -51,7 +51,7 @@ impl VolumeService {
         if self.ceph.is_some() {
             place_in_namespace(&mut req)?;
         }
-        let model = db::create(&self.db, &req)
+        let model = db::create(&self.db, &req, self.ceph.is_none())
             .await
             .map_err(|e| e.to_string())?;
 

@@ -169,7 +169,7 @@ impl VolumeService {
             .ensure_namespace(request.pool.as_deref().unwrap_or(db::DEFAULT_POOL))
             .await
             .map_err(|e| format!("{e:#}"))?;
-        let model = db::create(&self.db, &request)
+        let model = db::create(&self.db, &request, false)
             .await
             .map_err(|e| e.to_string())?;
         match self
