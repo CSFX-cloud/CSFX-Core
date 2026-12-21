@@ -42,6 +42,8 @@ pub struct AssignedVolume {
     pub status: String,
     #[serde(default)]
     pub size_gb: i64,
+    #[serde(default)]
+    pub node_local: bool,
 }
 
 #[derive(Debug, Serialize, Clone)]

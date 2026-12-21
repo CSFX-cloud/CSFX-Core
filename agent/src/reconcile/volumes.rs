@@ -177,6 +177,7 @@ async fn grow_mapped_volumes(volumes: &[client::AssignedVolume], mounted: &Mount
             &volume.image_name,
             &device,
             volume.size_gb as u64,
+            volume.node_local,
         )
         .await
         {
@@ -197,7 +198,7 @@ async fn attach_volume_device(
         Some(mapped) => mapped.device.clone(),
         None => {
             let size_gb = u64::try_from(volume.size_gb).unwrap_or_default();
-            rbd::map_device(&volume.pool, &volume.image_name, size_gb).await?
+            rbd::map_device(&volume.pool, &volume.image_name, size_gb, volume.node_local).await?
         }
     };
 

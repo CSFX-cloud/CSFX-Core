@@ -147,10 +147,22 @@ async fn unmap_image_device(device: &str) -> Result<()> {
     Ok(())
 }
 
+fn ceph_configured() -> bool {
+    std::env::var("CEPH_MON_HOSTS").is_ok_and(|hosts| !hosts.is_empty())
+}
+
 pub async fn list_mapped() -> Result<Vec<MappedImage>> {
-    if let Some(dir) = local::volume_dir() {
-        return local::list_attached(&dir).await;
+    let mut mapped = match local::volume_dir() {
+        Some(dir) => local::list_attached(&dir).await?,
+        None => Vec::new(),
+    };
+    if ceph_configured() {
+        mapped.extend(list_rbd_mapped().await?);
     }
+    Ok(mapped)
+}
+
+async fn list_rbd_mapped() -> Result<Vec<MappedImage>> {
     let output = Command::new("rbd")
         .args(["showmapped", "--format", "json"])
         .output()
@@ -242,13 +254,19 @@ async fn device_bytes(device: &str) -> Result<u64> {
         .context("Invalid blockdev output")
 }
 
-pub async fn grow_image_to(pool: &str, image: &str, device: &str, size_gb: u64) -> Result<bool> {
+pub async fn grow_image_to(
+    pool: &str,
+    image: &str,
+    device: &str,
+    size_gb: u64,
+    node_local: bool,
+) -> Result<bool> {
     if device_bytes(device).await? >= size_gb * BYTES_PER_GB {
         return Ok(false);
     }
 
-    if let Some(dir) = local::volume_dir() {
-        local::ensure_image_size(&dir, pool, image, size_gb).await?;
+    if node_local {
+        local::ensure_image_size(&local::required_dir()?, pool, image, size_gb).await?;
         units::start_image_unit(units::MAP_UNIT_PREFIX, pool, image).await?;
         return Ok(true);
     }
@@ -359,7 +377,7 @@ mod tests {
                 "rbd",
                 r#"echo '[{"pool":"csfx","name":"vol-1","device":"/dev/rbd0"}]'"#,
             )]);
-            let mapped = list_mapped().await.unwrap();
+            let mapped = list_rbd_mapped().await.unwrap();
             assert_eq!(mapped.len(), 1);
             assert_eq!(
                 tools.calls("rbd"),
@@ -367,7 +385,7 @@ mod tests {
             );
         }
         let _tools = FakeTools::install(&[("rbd", "echo down >&2\nexit 1")]);
-        assert!(list_mapped()
+        assert!(list_rbd_mapped()
             .await
             .err()
             .unwrap()
@@ -389,7 +407,7 @@ mod tests {
     async fn images_smaller_than_requested_are_resized() {
         let tools = FakeTools::install(&[("blockdev", "echo 5368709120"), ("rbd", "exit 0")]);
 
-        assert!(grow_image_to("csfx", "vol-1", "/dev/loop0", 10)
+        assert!(grow_image_to("csfx", "vol-1", "/dev/loop0", 10, false)
             .await
             .unwrap());
         assert!(tools.calls("rbd")[0].starts_with("resize csfx/vol-1 --size 10240"));
@@ -399,7 +417,7 @@ mod tests {
     async fn images_at_the_requested_size_are_left_alone() {
         let tools = FakeTools::install(&[("blockdev", "echo 10737418240"), ("rbd", "exit 0")]);
 
-        assert!(!grow_image_to("csfx", "vol-1", "/dev/loop0", 10)
+        assert!(!grow_image_to("csfx", "vol-1", "/dev/loop0", 10, false)
             .await
             .unwrap());
         assert!(tools.calls("rbd").is_empty());

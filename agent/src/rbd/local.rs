@@ -15,6 +15,18 @@ pub fn volume_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+pub fn required_dir() -> Result<PathBuf> {
+    volume_dir().context("local volumes are not configured on this node")
+}
+
+pub fn holds_image(pool: &str, image: &str) -> bool {
+    volume_dir().is_some_and(|dir| image_path(&dir, pool, image).is_file())
+}
+
+pub fn is_loop_device(device: &str) -> bool {
+    device.starts_with("/dev/loop")
+}
+
 fn image_path(dir: &Path, pool: &str, image: &str) -> PathBuf {
     dir.join(pool).join(format!("{image}{IMAGE_EXTENSION}"))
 }
