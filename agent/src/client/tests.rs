@@ -258,6 +258,7 @@ async fn push_endpoints_skip_empty_payloads() {
         unit: "u".to_string(),
         message: "m".to_string(),
         timestamp_micros: Some(1),
+        occurrences: 1,
     };
     client.push_logs(vec![entry]).await.unwrap();
 }

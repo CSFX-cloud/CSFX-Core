@@ -241,6 +241,7 @@ pub struct JournalEntry {
     pub unit: String,
     pub message: String,
     pub timestamp_micros: Option<i64>,
+    pub occurrences: u64,
 }
 
 #[derive(serde::Serialize)]

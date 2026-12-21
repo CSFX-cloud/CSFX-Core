@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{ChildStdout, Command};
 use tokio::time::{interval, sleep, MissedTickBehavior};
@@ -10,12 +10,18 @@ use tracing::{error, warn};
 
 use crate::client::{ApiClient, JournalEntry};
 
+mod batch;
+
+use batch::Batch;
+
 const CURSOR_FILE: &str = "/var/lib/csfx/journal.cursor";
 const MAX_PRIORITY: &str = "warning";
 const BATCH_SIZE: usize = 100;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(2);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 const ERROR_PRIORITY_MAX: u8 = 3;
+const LINES_PER_MINUTE_ENV: &str = "CSFX_JOURNAL_MAX_LINES_PER_MINUTE";
+const DEFAULT_LINES_PER_MINUTE: u32 = 120;
 const IGNORED_UNIT_PREFIXES: [&str; 1] = ["serial-getty@"];
 
 #[derive(Deserialize)]
@@ -71,6 +77,7 @@ fn parse_line(line: &str) -> Option<JournalEntry> {
         unit,
         message,
         timestamp_micros: raw.timestamp_micros.and_then(|t| t.parse().ok()),
+        occurrences: 1,
     })
 }
 
@@ -90,11 +97,19 @@ fn spawn_journalctl() -> Result<(tokio::process::Child, ChildStdout)> {
     Ok((child, stdout))
 }
 
-async fn ship(client: &ApiClient, batch: &mut Vec<JournalEntry>, failing: &mut bool) {
-    if batch.is_empty() {
+fn lines_per_minute() -> u32 {
+    std::env::var(LINES_PER_MINUTE_ENV)
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|limit| *limit > 0)
+        .unwrap_or(DEFAULT_LINES_PER_MINUTE)
+}
+
+async fn ship(client: &ApiClient, batch: &mut Batch, failing: &mut bool) {
+    let entries = batch.take();
+    if entries.is_empty() {
         return;
     }
-    let entries = std::mem::take(batch);
     match client.push_logs(entries).await {
         Ok(()) => *failing = false,
         Err(e) if !*failing => {
@@ -110,7 +125,7 @@ async fn stream_once(client: &ApiClient) -> Result<()> {
     let mut lines = BufReader::new(stdout).lines();
     let mut ticker = interval(FLUSH_INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut batch = Vec::with_capacity(BATCH_SIZE);
+    let mut batch = Batch::new(lines_per_minute(), Instant::now());
     let mut failing = false;
 
     loop {
@@ -120,7 +135,9 @@ async fn stream_once(client: &ApiClient) -> Result<()> {
                     ship(client, &mut batch, &mut failing).await;
                     return Ok(());
                 };
-                batch.extend(parse_line(&line));
+                if let Some(entry) = parse_line(&line) {
+                    batch.push(entry, Instant::now());
+                }
                 if batch.len() >= BATCH_SIZE {
                     ship(client, &mut batch, &mut failing).await;
                 }
@@ -223,17 +240,18 @@ mod tests {
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let client = ApiClient::new(url, "pub".to_string(), None, None).unwrap();
 
-        let mut batch = Vec::new();
+        let mut batch = Batch::new(60, Instant::now());
         let mut failing = false;
         ship(&client, &mut batch, &mut failing).await;
         assert_eq!(hits.load(Ordering::SeqCst), 0);
 
         for _ in 0..2 {
-            batch.extend(parse_line(
-                &json!({"MESSAGE": "m", "PRIORITY": "3"}).to_string(),
-            ));
+            batch.push(
+                parse_line(&json!({"MESSAGE": "m", "PRIORITY": "3"}).to_string()).unwrap(),
+                Instant::now(),
+            );
             ship(&client, &mut batch, &mut failing).await;
-            assert!(batch.is_empty());
+            assert_eq!(batch.len(), 0);
             assert!(failing);
         }
         assert_eq!(hits.load(Ordering::SeqCst), 2);
