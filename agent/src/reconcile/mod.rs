@@ -8,6 +8,7 @@ mod workloads;
 use std::sync::Arc;
 use tracing::error;
 
+use crate::ceph::CephSync;
 use crate::client::ApiClient;
 use crate::firecracker::runtime::FirecrackerRuntime;
 use crate::local_state::LocalState;
@@ -44,6 +45,7 @@ pub struct Reconciler {
     pub volumes: MountedVolumes,
     pub volume_failures: VolumeFailures,
     pub starts: StartTracker,
+    pub ceph: CephSync,
     pub rg_dns: Arc<RgDnsRegistry>,
     pub local_state: Arc<LocalState>,
 }
@@ -70,6 +72,7 @@ impl Reconciler {
         self.runtimes.firecracker.check_dns_liveness().await;
         self.runtimes.qemu.check_dhcp_liveness().await;
         self.cleanup_stale_resource_groups().await;
+        self.ceph.run(&self.client).await;
     }
 
     pub async fn fence_all(&self) {
@@ -115,6 +118,7 @@ pub(crate) mod fixtures {
             volumes: MountedVolumes::default(),
             volume_failures: VolumeFailures::default(),
             starts: StartTracker::default(),
+            ceph: CephSync::default(),
             rg_dns: Arc::new(RgDnsRegistry::new()),
             local_state: Arc::new(local_state),
         }

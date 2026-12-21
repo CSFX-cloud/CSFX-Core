@@ -2,6 +2,7 @@ mod agent_stream;
 mod arp;
 mod backoff;
 mod bootstrap;
+mod ceph;
 mod cgroup_stats;
 mod cidr;
 mod client;
@@ -93,6 +94,9 @@ async fn main() -> Result<()> {
     }
     if command.as_deref() == Some("--rbd") {
         return rbd::run_in_unit(args.next(), args.next()).await;
+    }
+    if command.as_deref() == Some("--ceph") {
+        return ceph::run_in_unit(args.next(), args.next()).await;
     }
 
     let join_ticket = bootstrap::join_ticket()?;

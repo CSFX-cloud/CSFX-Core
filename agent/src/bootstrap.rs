@@ -96,6 +96,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
         volumes: MountedVolumes::default(),
         volume_failures: VolumeFailures::default(),
         starts: StartTracker::from_env(),
+        ceph: crate::ceph::CephSync::default(),
         rg_dns,
         local_state,
     };
