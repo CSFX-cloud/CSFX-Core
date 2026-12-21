@@ -96,6 +96,8 @@ in
       "csfx-rbd-map@".serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --rbd map %I";
       "csfx-rbd-unmap@".serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --rbd unmap %I";
       "csfx-fsgrow@".serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --grow-filesystem %i";
+      csfx-ceph-apply.serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --ceph apply";
+      "csfx-ceph-osd@".serviceConfig.ExecStartPre = lib.mkForce "+${binDir}/csfx-agent --ceph osd-attach %i";
       "csfx-vmm-qemu@".serviceConfig = {
         ExecStartPre = lib.mkForce "+${binDir}/csfx-agent --vmm-prepare qemu %i";
         ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec qemu %i";
