@@ -140,11 +140,11 @@ macro_rules! log_error {
 #[macro_export]
 macro_rules! log_debug {
     ($module:expr, $desc:expr) => {
-        $crate::logger::log_message(
-            $crate::logger::LogLevel::Debug,
-            $module,
-            concat!(file!(), ":", line!()),
-            $desc,
+        ::tracing::debug!(
+            module = %$module,
+            location = %concat!(file!(), ":", line!()),
+            "{}",
+            $desc
         )
     };
 }
