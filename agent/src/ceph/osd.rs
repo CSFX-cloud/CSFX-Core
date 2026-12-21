@@ -81,7 +81,7 @@ async fn create_osd(osd: &OsdPlan, dir: &str) -> Result<()> {
             "--setuser",
             "ceph",
             "--setgroup",
-            "ceph",
+            "disk",
         ],
         &[],
     )

@@ -87,6 +87,7 @@ mod tests {
         let entry = |device: &str, file: &str| LoopEntry {
             device: device.to_string(),
             back_file: PathBuf::from(file),
+            backing: None,
         };
         let mapped = mapped_images(
             Path::new("/vol"),

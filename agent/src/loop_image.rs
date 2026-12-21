@@ -7,6 +7,7 @@ use tokio::process::Command;
 pub struct LoopEntry {
     pub device: String,
     pub back_file: PathBuf,
+    pub backing: Option<(u64, String)>,
 }
 
 #[derive(Deserialize)]
@@ -20,6 +21,10 @@ struct RawEntry {
     name: String,
     #[serde(rename = "back-file")]
     back_file: Option<String>,
+    #[serde(rename = "back-ino", default)]
+    back_ino: Option<u64>,
+    #[serde(rename = "back-maj:min", default)]
+    back_device: Option<String>,
 }
 
 pub async fn ensure_len(path: &Path, bytes: u64) -> Result<bool> {
@@ -44,16 +49,42 @@ pub async fn ensure_len(path: &Path, bytes: u64) -> Result<bool> {
 }
 
 pub async fn list() -> Result<Vec<LoopEntry>> {
-    parse(&losetup(&["--list", "--json", "--output", "NAME,BACK-FILE"]).await?)
+    parse(
+        &losetup(&[
+            "--list",
+            "--json",
+            "--output",
+            "NAME,BACK-FILE,BACK-INO,BACK-MAJ:MIN",
+        ])
+        .await?,
+    )
 }
 
 pub async fn devices_of(path: &Path) -> Result<Vec<String>> {
+    let identity = file_identity(path);
     Ok(list()
         .await?
         .into_iter()
-        .filter(|entry| entry.back_file == path)
+        .filter(|entry| backs(entry, path, identity.as_ref()))
         .map(|entry| entry.device)
         .collect())
+}
+
+fn file_identity(path: &Path) -> Option<(u64, String)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::metadata(path).ok()?;
+    let device = metadata.dev();
+    Some((
+        metadata.ino(),
+        format!("{}:{}", libc::major(device), libc::minor(device)),
+    ))
+}
+
+fn backs(entry: &LoopEntry, path: &Path, identity: Option<&(u64, String)>) -> bool {
+    match (&entry.backing, identity) {
+        (Some(backing), Some(identity)) => backing == identity,
+        _ => entry.back_file == path,
+    }
 }
 
 pub async fn attach(path: &Path) -> Result<String> {
@@ -94,6 +125,7 @@ fn parse(raw: &str) -> Result<Vec<LoopEntry>> {
             Some(LoopEntry {
                 device: entry.name,
                 back_file: PathBuf::from(entry.back_file?),
+                backing: entry.back_ino.zip(entry.back_device),
             })
         })
         .collect())
@@ -107,14 +139,23 @@ mod tests {
     fn listings_keep_only_file_backed_devices() {
         let raw = r#"{"loopdevices":[
             {"name":"/dev/loop0","back-file":"/vol/a.img"},
+            {"name":"/dev/loop1","back-file":"/ceph/osd-0.img","back-ino":12,"back-maj:min":"254:16"},
             {"name":"/dev/loop3","back-file":null}
         ]}"#;
         assert_eq!(
             parse(raw).unwrap(),
-            vec![LoopEntry {
-                device: "/dev/loop0".to_string(),
-                back_file: PathBuf::from("/vol/a.img")
-            }]
+            vec![
+                LoopEntry {
+                    device: "/dev/loop0".to_string(),
+                    back_file: PathBuf::from("/vol/a.img"),
+                    backing: None,
+                },
+                LoopEntry {
+                    device: "/dev/loop1".to_string(),
+                    back_file: PathBuf::from("/ceph/osd-0.img"),
+                    backing: Some((12, "254:16".to_string())),
+                },
+            ]
         );
         assert!(parse("").unwrap().is_empty());
         assert!(parse("nope").is_err());
@@ -128,5 +169,32 @@ mod tests {
         assert!(!ensure_len(&path, 1024).await.unwrap());
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 2048);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn devices_match_by_inode_when_the_path_is_namespaced() {
+        let entry = |back_file: &str, backing: Option<(u64, &str)>| LoopEntry {
+            device: "/dev/loop1".to_string(),
+            back_file: PathBuf::from(back_file),
+            backing: backing.map(|(ino, device)| (ino, device.to_string())),
+        };
+        let path = Path::new("/var/lib/csfx-data/ceph/osd-0.img");
+        let identity = (12, "254:16".to_string());
+        assert!(backs(
+            &entry("/ceph/osd-0.img", Some((12, "254:16"))),
+            path,
+            Some(&identity)
+        ));
+        assert!(!backs(
+            &entry("/ceph/osd-0.img", Some((13, "254:16"))),
+            path,
+            Some(&identity)
+        ));
+        assert!(backs(
+            &entry("/var/lib/csfx-data/ceph/osd-0.img", None),
+            path,
+            Some(&identity)
+        ));
+        assert!(!backs(&entry("/ceph/osd-0.img", None), path, None));
     }
 }
