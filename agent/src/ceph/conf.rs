@@ -44,10 +44,14 @@ pub fn render_conf(plan: &CephNodePlan) -> String {
          auth_cluster_required = cephx\n\
          auth_service_required = cephx\n\
          auth_client_required = cephx\n\
+         auth_allow_insecure_global_id_reclaim = false\n\
          osd_pool_default_size = 3\n\
          osd_pool_default_min_size = 2\n\
          osd_memory_target = {OSD_MEMORY_TARGET_BYTES}\n\
-         mon_allow_pool_delete = false\n",
+         mon_allow_pool_delete = false\n\
+         log_to_file = false\n\
+         log_to_stderr = true\n\
+         mon_cluster_log_to_file = false\n",
         plan.fsid,
         plan.mon_host(),
         plan.public_addr
