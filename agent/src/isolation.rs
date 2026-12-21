@@ -35,7 +35,7 @@ fn probe_targets(peers: &[Peer]) -> Vec<String> {
     peers
         .iter()
         .filter(|peer| peer.endpoint.is_some())
-        .filter_map(|peer| peer.allowed_ips.split('/').next())
+        .filter_map(|peer| peer.allowed_ips.strip_suffix("/32"))
         .map(|address| format!("{address}:{PROBE_PORT}"))
         .collect()
 }
@@ -89,6 +89,7 @@ mod tests {
         let peers = vec![
             peer(Some("192.168.105.5:51820"), "10.100.0.3/32"),
             peer(None, "10.200.0.9/32"),
+            peer(Some("203.0.113.7:51820"), "192.168.83.0/24"),
         ];
         assert_eq!(probe_targets(&peers), vec!["10.100.0.3:9".to_string()]);
     }
