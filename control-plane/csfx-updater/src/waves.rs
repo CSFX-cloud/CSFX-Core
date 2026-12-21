@@ -33,12 +33,21 @@ pub enum Decision {
     Halt,
 }
 
-pub fn cumulative_sizes(fleet: usize) -> Vec<usize> {
+pub fn cumulative_sizes(fleet: usize, max_wave_hosts: usize) -> Vec<usize> {
+    let step = max_wave_hosts.max(1);
     let mut sizes: Vec<usize> = Vec::new();
-    for target in [1, fleet.div_ceil(20), fleet.div_ceil(4)] {
+    for target in [
+        1,
+        fleet.div_ceil(20),
+        fleet.div_ceil(4),
+        fleet.div_ceil(2),
+        fleet,
+    ] {
         let target = target.min(fleet);
-        if target > sizes.last().copied().unwrap_or(0) {
-            sizes.push(target);
+        let mut last = sizes.last().copied().unwrap_or(0);
+        while last < target {
+            last = target.min(last + step);
+            sizes.push(last);
         }
     }
     sizes
@@ -54,8 +63,8 @@ pub fn decide(total: usize, failed: usize, elapsed: u64, bake: u64, max_percent:
     Decision::Advance
 }
 
-pub fn plan(version: &str, order: Vec<String>, now: u64) -> State {
-    let sizes = cumulative_sizes(order.len());
+pub fn plan(version: &str, order: Vec<String>, now: u64, max_wave_hosts: usize) -> State {
+    let sizes = cumulative_sizes(order.len(), max_wave_hosts);
     let status = if sizes.is_empty() {
         Status::Complete
     } else {
@@ -169,7 +178,7 @@ async fn save(etcd: &mut Client, state: &State) -> Result<()> {
         .await
 }
 
-pub async fn begin(etcd: &mut Client, version: &str) -> Result<()> {
+pub async fn begin(cfg: &Config, etcd: &mut Client, version: &str) -> Result<()> {
     if load(etcd)
         .await?
         .is_some_and(|state| state.version == version)
@@ -178,7 +187,12 @@ pub async fn begin(etcd: &mut Client, version: &str) -> Result<()> {
     }
     let now = now_secs();
     let entries = etcd.entries_with_prefix(etcd::FLEET_PREFIX).await?;
-    let state = plan(version, eligible_hosts(&entries, now), now);
+    let state = plan(
+        version,
+        eligible_hosts(&entries, now),
+        now,
+        cfg.wave_max_hosts,
+    );
     save(etcd, &state).await?;
     info!(
         version,
@@ -241,6 +255,7 @@ mod tests {
             health_check_retry_interval_secs: 1,
             wave_bake_secs: 100,
             wave_max_failure_percent: 10,
+            wave_max_hosts: 50,
         }
     }
 
@@ -257,12 +272,33 @@ mod tests {
 
     #[test]
     fn wave_sizes_scale_with_the_fleet() {
-        assert_eq!(cumulative_sizes(0), Vec::<usize>::new());
-        assert_eq!(cumulative_sizes(1), vec![1]);
-        assert_eq!(cumulative_sizes(3), vec![1]);
-        assert_eq!(cumulative_sizes(10), vec![1, 3]);
-        assert_eq!(cumulative_sizes(100), vec![1, 5, 25]);
-        assert_eq!(cumulative_sizes(1000), vec![1, 50, 250]);
+        assert_eq!(cumulative_sizes(0, 50), Vec::<usize>::new());
+        assert_eq!(cumulative_sizes(1, 50), vec![1]);
+        assert_eq!(cumulative_sizes(3, 50), vec![1, 2, 3]);
+        assert_eq!(cumulative_sizes(10, 50), vec![1, 3, 5, 10]);
+        assert_eq!(cumulative_sizes(100, 50), vec![1, 5, 25, 50, 100]);
+    }
+
+    #[test]
+    fn the_last_wave_always_covers_the_whole_fleet() {
+        for fleet in 1..300 {
+            assert_eq!(cumulative_sizes(fleet, 7).last(), Some(&fleet));
+        }
+    }
+
+    #[test]
+    fn no_wave_exceeds_the_host_cap() {
+        let mut previous = 0;
+        for size in cumulative_sizes(1000, 40) {
+            assert!(size - previous <= 40);
+            previous = size;
+        }
+        assert_eq!(previous, 1000);
+    }
+
+    #[test]
+    fn a_zero_cap_still_terminates() {
+        assert_eq!(cumulative_sizes(3, 0), vec![1, 2, 3]);
     }
 
     #[test]
@@ -280,12 +316,12 @@ mod tests {
 
     #[test]
     fn an_empty_fleet_completes_immediately() {
-        assert_eq!(plan("1", Vec::new(), 0).status, Status::Complete);
+        assert_eq!(plan("1", Vec::new(), 0, 50).status, Status::Complete);
     }
 
     #[test]
     fn rollout_advances_through_waves_then_completes() {
-        let mut state = plan("1", hosts(100), 0);
+        let mut state = plan("1", hosts(100), 0, 50);
         assert_eq!(state.admitted().unwrap().len(), 1);
         state = next(&state, 0, 100, &config());
         assert_eq!((state.wave, state.admitted().unwrap().len()), (1, 5));
@@ -293,13 +329,30 @@ mod tests {
         state = next(&state, 0, 200, &config());
         assert_eq!(state.admitted().unwrap().len(), 25);
         state = next(&state, 0, 300, &config());
+        assert_eq!(state.admitted().unwrap().len(), 50);
+        state = next(&state, 0, 400, &config());
+        assert_eq!(state.admitted().unwrap().len(), 100);
+        assert_eq!(state.status, Status::Running);
+        state = next(&state, 0, 500, &config());
         assert_eq!(state.status, Status::Complete);
         assert!(state.admitted().is_none());
     }
 
     #[test]
+    fn a_failure_in_the_last_wave_halts_the_rollout() {
+        let mut state = plan("1", hosts(100), 0, 50);
+        for step in 1..=4 {
+            state = next(&state, 0, step * 100, &config());
+        }
+        assert_eq!(state.wave_hosts().len(), 50);
+        let halted = next(&state, 10, 500, &config());
+        assert_eq!(halted.status, Status::Halted);
+        assert_eq!(halted.admitted().unwrap().len(), 100);
+    }
+
+    #[test]
     fn rollout_halts_and_stays_halted_on_failures() {
-        let state = plan("1", hosts(100), 0);
+        let state = plan("1", hosts(100), 0, 50);
         let halted = next(&state, 1, 100, &config());
         assert_eq!(halted.status, Status::Halted);
         assert_eq!(halted.admitted().unwrap().len(), 1);
@@ -308,7 +361,7 @@ mod tests {
 
     #[test]
     fn rollout_waits_before_the_bake_time_is_over() {
-        let state = plan("1", hosts(100), 0);
+        let state = plan("1", hosts(100), 0, 50);
         assert_eq!(next(&state, 1, 50, &config()), state);
     }
 

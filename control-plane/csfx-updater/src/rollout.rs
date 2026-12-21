@@ -109,13 +109,13 @@ async fn store(
         .await
 }
 
-async fn mark_applied(etcd: &mut Client, node: &str, version: &str) -> Result<()> {
+async fn mark_applied(cfg: &Config, etcd: &mut Client, node: &str, version: &str) -> Result<()> {
     etcd.put(&format!("{}{node}", etcd::APPLIED_PREFIX), version)
         .await?;
-    release_to_workers(etcd, version).await
+    release_to_workers(cfg, etcd, version).await
 }
 
-async fn release_to_workers(etcd: &mut Client, version: &str) -> Result<()> {
+async fn release_to_workers(cfg: &Config, etcd: &mut Client, version: &str) -> Result<()> {
     let applied = etcd.values_with_prefix(etcd::APPLIED_PREFIX).await?;
     let masters = etcd.member_count().await?;
     if applied
@@ -126,7 +126,7 @@ async fn release_to_workers(etcd: &mut Client, version: &str) -> Result<()> {
     {
         return Ok(());
     }
-    waves::begin(etcd, version).await?;
+    waves::begin(cfg, etcd, version).await?;
     for arch in ARCHES {
         let raw = etcd
             .get(&format!("{}{arch}", etcd::MANIFEST_PREFIX))
@@ -148,6 +148,7 @@ async fn release_to_workers(etcd: &mut Client, version: &str) -> Result<()> {
 }
 
 async fn record_outcome(
+    cfg: &Config,
     etcd: &mut Client,
     node: &str,
     manifest: &Manifest,
@@ -155,7 +156,7 @@ async fn record_outcome(
 ) -> Result<()> {
     match outcome {
         Outcome::Applied | Outcome::AlreadyCurrent => {
-            mark_applied(etcd, node, &manifest.version).await?;
+            mark_applied(cfg, etcd, node, &manifest.version).await?;
             etcd.put(etcd::BUILD_STATUS_KEY, "ready").await?;
             etcd.put(etcd::RESULT_KEY, "success").await
         }
@@ -189,7 +190,7 @@ async fn install(
     .await?;
     etcd.put(etcd::BUILD_STATUS_KEY, "building").await?;
     match apply::apply(cfg, &manifest_path, forced).await {
-        Ok(outcome) => record_outcome(etcd, node, &signed.manifest, &outcome).await,
+        Ok(outcome) => record_outcome(cfg, etcd, node, &signed.manifest, &outcome).await,
         Err(error) => {
             error!(%error, version = %signed.manifest.version, "update failed");
             record_failure(etcd).await
@@ -232,7 +233,7 @@ async fn already_current(
     if signed.manifest.toplevel != nix::current_system().await? {
         return Ok(false);
     }
-    mark_applied(etcd, node, &signed.manifest.version).await?;
+    mark_applied(cfg, etcd, node, &signed.manifest.version).await?;
     Ok(true)
 }
 
@@ -244,7 +245,7 @@ async fn resume(cfg: &Config, etcd: &mut Client, node: &str) -> Result<()> {
     info!(version = %pending.manifest.version, "resuming interrupted update");
     let outcome = apply::finish_pending(cfg).await;
     let recorded = match &outcome {
-        Ok(outcome) => record_outcome(etcd, node, &pending.manifest, outcome).await,
+        Ok(outcome) => record_outcome(cfg, etcd, node, &pending.manifest, outcome).await,
         Err(_) => record_failure(etcd).await,
     };
     if let Some(lock) = lock {
