@@ -26,6 +26,15 @@ impl From<String> for ServiceError {
     }
 }
 
+fn delete_error(message: String) -> ServiceError {
+    if message.contains("still has watchers") {
+        return ServiceError::Conflict(
+            "Volume is still mapped on a node, deletion continues once it is released".to_string(),
+        );
+    }
+    ServiceError::Internal(message)
+}
+
 pub(crate) const IMAGE_FEATURES: [&str; 2] = ["layering", "exclusive-lock"];
 
 pub(crate) fn place_in_namespace(req: &mut CreateVolumeRequest) -> Result<(), String> {
@@ -136,8 +145,7 @@ impl VolumeService {
             )));
         }
 
-        self.finish_delete(&model).await?;
-        Ok(())
+        self.finish_delete(&model).await.map_err(delete_error)
     }
 
     pub async fn finish_delete(&self, model: &volumes::Model) -> Result<(), String> {
@@ -343,5 +351,18 @@ impl VolumeService {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watchers_on_the_image_are_a_conflict() {
+        let busy = delete_error("rbd: error: image still has watchers".to_string());
+        assert!(matches!(busy, ServiceError::Conflict(_)));
+        let other = delete_error("pool missing".to_string());
+        assert!(matches!(other, ServiceError::Internal(_)));
     }
 }
