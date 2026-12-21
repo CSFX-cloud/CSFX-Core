@@ -58,14 +58,34 @@ impl Batch {
 
     pub fn push(&mut self, entry: JournalEntry, now: Instant) {
         let key = (entry.unit.clone(), entry.message.clone());
-        if let Some(&position) = self.positions.get(&key) {
-            self.entries[position].occurrences += entry.occurrences;
+        if self.merge(&key, &entry) {
             return;
         }
         if !self.bucket.try_take(now) {
             self.suppressed += 1;
             return;
         }
+        self.insert(key, entry);
+    }
+
+    pub fn restore(&mut self, entries: Vec<JournalEntry>) {
+        for entry in entries {
+            let key = (entry.unit.clone(), entry.message.clone());
+            if !self.merge(&key, &entry) {
+                self.insert(key, entry);
+            }
+        }
+    }
+
+    fn merge(&mut self, key: &(String, String), entry: &JournalEntry) -> bool {
+        let Some(&position) = self.positions.get(key) else {
+            return false;
+        };
+        self.entries[position].occurrences += entry.occurrences;
+        true
+    }
+
+    fn insert(&mut self, key: (String, String), entry: JournalEntry) {
         self.positions.insert(key, self.entries.len());
         self.entries.push(entry);
     }
@@ -146,6 +166,19 @@ mod tests {
         let entries = batch.take();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].occurrences, 50);
+    }
+
+    #[test]
+    fn restored_entries_merge_without_spending_budget() {
+        let now = Instant::now();
+        let mut batch = Batch::new(2, now);
+        batch.push(entry("app.service", "boom"), now);
+        let sent = batch.take();
+        batch.push(entry("app.service", "boom"), now);
+        batch.restore(sent);
+        let entries = batch.take();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].occurrences, 2);
     }
 
     #[test]

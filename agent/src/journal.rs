@@ -111,7 +111,11 @@ async fn ship(client: &ApiClient, batch: &mut Batch, failing: &mut bool) {
         return;
     }
     match client.push_logs(&entries).await {
-        Ok(()) => *failing = false,
+        Ok(None) => *failing = false,
+        Ok(Some(delay)) => {
+            batch.restore(entries);
+            sleep(delay).await;
+        }
         Err(e) => {
             batch.count_lost(&entries);
             if !*failing {
@@ -257,5 +261,30 @@ mod tests {
             assert!(failing);
         }
         assert_eq!(hits.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn throttled_batches_are_restored_for_the_next_attempt() {
+        use axum::{http::StatusCode, routing::post, Router};
+
+        crate::client::install_test_crypto_provider();
+        let app = Router::new().route(
+            "/api/agents/self/logs",
+            post(|| async { (StatusCode::TOO_MANY_REQUESTS, [("Retry-After", "0")]) }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = ApiClient::new(url, "pub".to_string(), None, None).unwrap();
+
+        let mut batch = Batch::new(60, Instant::now());
+        let mut failing = false;
+        batch.push(
+            parse_line(&json!({"MESSAGE": "m", "PRIORITY": "3"}).to_string()).unwrap(),
+            Instant::now(),
+        );
+        ship(&client, &mut batch, &mut failing).await;
+        assert_eq!(batch.len(), 1);
+        assert!(!failing);
     }
 }
