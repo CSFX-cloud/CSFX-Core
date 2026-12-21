@@ -2,14 +2,7 @@
 { lib, pkgs, ... }:
 let
   binDir = "/opt/csfx-dev/aarch64-unknown-linux-musl/debug";
-  rbdSimDir = "/var/lib/csfx-agent/rbd-sim";
   swtpmPort = 2321;
-
-  rbdSim = pkgs.writeShellApplication {
-    name = "rbd";
-    runtimeInputs = [ pkgs.bash pkgs.util-linux pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.jq ];
-    text = ''exec bash /csfx-dev/rbd-sim.sh "$@"'';
-  };
 
   devUnits = {
     csfx-migrate = "csfx-migrate";
@@ -31,12 +24,6 @@ in
   };
 
   users.mutableUsers = lib.mkForce true;
-
-  systemd.tmpfiles.rules = [ "d ${rbdSimDir} 0750 csfx-agent csfx-agent -" ];
-
-  services.udev.extraRules = ''
-    SUBSYSTEM=="block", KERNEL=="loop[0-9]*", OWNER="csfx-agent", GROUP="disk", MODE="0660"
-  '';
 
   services = {
     csfx-agent = {
@@ -89,8 +76,6 @@ in
       csfx-mgmt-up.serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --mgmt-up";
       csfx-master-join.serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --join-master";
       csfx-agent.environment.CSFX_SSH_CONTROL = lib.mkForce "0";
-      csfx-agent.environment.CSFX_RBD_SIM_DIR = rbdSimDir;
-      csfx-agent.path = [ rbdSim ];
       csfx-agent.after = [ "csfx-swtpm.service" ];
       csfx-agent.wants = [ "csfx-swtpm.service" ];
       csfx-swtpm = {
@@ -108,21 +93,12 @@ in
         ExecStartPost = lib.mkForce "${binDir}/csfx-agent --vmm-started firecracker %i";
         ExecStopPost = lib.mkForce "${binDir}/csfx-agent --vmm-cleanup firecracker %i";
       };
-      "csfx-rbd-map@" = {
-        path = [ rbdSim ];
-        environment.CSFX_RBD_SIM_DIR = rbdSimDir;
-        serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --rbd map %I";
-      };
-      "csfx-rbd-unmap@" = {
-        path = [ rbdSim ];
-        environment.CSFX_RBD_SIM_DIR = rbdSimDir;
-        serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --rbd unmap %I";
-      };
+      "csfx-rbd-map@".serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --rbd map %I";
+      "csfx-rbd-unmap@".serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --rbd unmap %I";
       "csfx-fsgrow@".serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --grow-filesystem %i";
       "csfx-vmm-qemu@".serviceConfig = {
         ExecStartPre = lib.mkForce "+${binDir}/csfx-agent --vmm-prepare qemu %i";
         ExecStart = lib.mkForce "${binDir}/csfx-agent --vmm-exec qemu %i";
-        DeviceAllow = [ "block-loop rw" ];
       };
       sshd.wantedBy = lib.mkForce [ "multi-user.target" ];
     }
