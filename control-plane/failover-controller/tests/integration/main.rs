@@ -1,3 +1,4 @@
+mod alerting_scale;
 mod common;
 mod db_layer;
 mod events_api;
