@@ -1,12 +1,17 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+#[allow(dead_code)]
+#[path = "../integration/common.rs"]
+mod common;
+
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use entity::entities::failover_events;
 use failover_controller::services::alerting;
 use failover_controller::services::eviction::EvictionService;
-use sea_orm::DatabaseConnection;
+use sea_orm::sea_query::Expr;
+use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
 
-use crate::common::{
+use common::{
     database, elected_leader, insert_agent, insert_metric, mock_url, retire_fleet, STALE_LOCK,
 };
 
@@ -21,11 +26,20 @@ async fn populate(db: &DatabaseConnection, count: usize) {
     }
 }
 
-async fn measured_round(db: &mut DatabaseConnection) -> (usize, Duration) {
-    let queries = Arc::new(AtomicUsize::new(0));
-    let counter = queries.clone();
-    db.set_metric_callback(move |_| {
-        counter.fetch_add(1, Ordering::SeqCst);
+async fn close_open_events(db: &DatabaseConnection) {
+    failover_events::Entity::update_many()
+        .col_expr(failover_events::Column::Status, Expr::value("resolved"))
+        .filter(failover_events::Column::Status.eq("open"))
+        .exec(db)
+        .await
+        .expect("open events must close");
+}
+
+async fn measured_round(db: &mut DatabaseConnection) -> (Vec<String>, Duration) {
+    let statements = Arc::new(Mutex::new(Vec::new()));
+    let recorder = statements.clone();
+    db.set_metric_callback(move |info| {
+        recorder.lock().unwrap().push(info.statement.to_string());
     });
     let eviction = EvictionService::new(db.clone());
     let leader = elected_leader().await;
@@ -33,7 +47,9 @@ async fn measured_round(db: &mut DatabaseConnection) -> (usize, Duration) {
     alerting::round(db, &eviction, &leader)
         .await
         .expect("round must succeed");
-    (queries.load(Ordering::SeqCst), started.elapsed())
+    let elapsed = started.elapsed();
+    let recorded = statements.lock().unwrap().clone();
+    (recorded, elapsed)
 }
 
 #[tokio::test]
@@ -43,6 +59,8 @@ async fn alert_round_query_count_is_independent_of_fleet_size() {
     mock_url();
     let mut db = database().await;
     retire_fleet(&db).await;
+    close_open_events(&db).await;
+    measured_round(&mut db).await;
 
     populate(&db, SMALL_FLEET).await;
     let (small_queries, _) = measured_round(&mut db).await;
@@ -50,6 +68,12 @@ async fn alert_round_query_count_is_independent_of_fleet_size() {
     let (large_queries, elapsed) = measured_round(&mut db).await;
     retire_fleet(&db).await;
 
-    assert_eq!(small_queries, large_queries);
+    assert_eq!(
+        small_queries.len(),
+        large_queries.len(),
+        "small={:#?} large={:#?}",
+        small_queries,
+        large_queries
+    );
     assert!(elapsed < ROUND_BUDGET, "round took {:?}", elapsed);
 }
