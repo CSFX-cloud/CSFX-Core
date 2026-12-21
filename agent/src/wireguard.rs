@@ -50,8 +50,8 @@ pub fn save_peer_cache(peers: &[Peer]) -> Result<()> {
     std::fs::write(PEER_CACHE_FILE, data).context("failed to write peer cache")
 }
 
-pub fn load_peer_cache() -> Result<Vec<Peer>> {
-    match std::fs::read_to_string(PEER_CACHE_FILE) {
+pub async fn load_peer_cache() -> Result<Vec<Peer>> {
+    match tokio::fs::read_to_string(PEER_CACHE_FILE).await {
         Ok(data) => serde_json::from_str(&data).context("failed to parse peer cache"),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(err) => Err(err).context("failed to read peer cache"),

@@ -8,7 +8,7 @@ const PROBE_PORT: u16 = 9;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub async fn isolated_from_peers() -> bool {
-    let peers = match wireguard::load_peer_cache() {
+    let peers = match wireguard::load_peer_cache().await {
         Ok(peers) => peers,
         Err(error) => {
             warn!(error = %error, "peer cache unreadable, assuming not isolated");
