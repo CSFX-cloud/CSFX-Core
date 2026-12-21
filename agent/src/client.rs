@@ -243,11 +243,12 @@ pub struct JournalEntry {
     pub unit: String,
     pub message: String,
     pub timestamp_micros: Option<i64>,
+    pub occurrences: u64,
 }
 
 #[derive(serde::Serialize)]
-struct JournalBatch {
-    entries: Vec<JournalEntry>,
+struct JournalBatch<'a> {
+    entries: &'a [JournalEntry],
 }
 
 pub struct ApiClient {
@@ -571,11 +572,19 @@ impl ApiClient {
             .map(drop)
     }
 
-    pub async fn push_logs(&self, entries: Vec<JournalEntry>) -> Result<()> {
+    pub async fn push_logs(&self, entries: &[JournalEntry]) -> Result<Option<std::time::Duration>> {
+        let action = "push logs";
         let builder = self
             .request(Method::POST, "/api/agents/self/logs")
             .json(&JournalBatch { entries });
-        self.send_checked(builder, "push logs").await.map(drop)
+        let response = builder
+            .send()
+            .await
+            .with_context(|| format!("Failed to {action}"))?;
+        if is_throttled(response.status()) {
+            return Ok(Some(throttle_delay(&response)));
+        }
+        check_status(response, action).await.map(|_| None)
     }
 
     pub async fn ack_workload_restart(&self, workload_id: &str) -> Result<()> {
@@ -625,7 +634,7 @@ async fn check_status(response: Response, action: &str) -> Result<Response> {
     anyhow::bail!("Failed to {action} status={status} {body}")
 }
 
-async fn wait_out_throttle(response: &Response) {
+fn throttle_delay(response: &Response) -> std::time::Duration {
     let retry_after = response
         .headers()
         .get("Retry-After")
@@ -636,9 +645,13 @@ async fn wait_out_throttle(response: &Response) {
     warn!(
         retry_after,
         delay_ms = delay.as_millis() as u64,
-        "Registration rate-limited, retrying"
+        "Request rate-limited"
     );
-    tokio::time::sleep(delay).await;
+    delay
+}
+
+async fn wait_out_throttle(response: &Response) {
+    tokio::time::sleep(throttle_delay(response)).await;
 }
 
 #[cfg(test)]

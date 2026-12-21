@@ -129,6 +129,7 @@ impl utoipa::Modify for SecurityAddon {
 pub struct AppState {
     pub db_conn: DbConn,
     pub agent_db: DbConn,
+    pub agent_log_db: DbConn,
     pub service_client: service_client::ServiceClient,
     pub default_org_id: uuid::Uuid,
     pub agent_stream_registry: routes::agent_stream::AgentStreamRegistry,

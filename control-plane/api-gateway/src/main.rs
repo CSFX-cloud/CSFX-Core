@@ -79,10 +79,12 @@ async fn main() {
 
     let db_conn = connect_or_exit("", db::USER_DEFAULT_MAX_CONNECTIONS).await;
     let agent_db = connect_or_exit("agent", db::AGENT_DEFAULT_MAX_CONNECTIONS).await;
+    let agent_log_db = connect_or_exit("agent_log", db::AGENT_LOG_DEFAULT_MAX_CONNECTIONS).await;
     let log_db = connect_or_exit("log", db::LOG_DEFAULT_MAX_CONNECTIONS).await;
     shared::spawn_log_writer(log_receiver, log_db.clone());
     shared::observability::spawn_pool_gauges("default", db_conn.clone());
     shared::observability::spawn_pool_gauges("agent", agent_db.clone());
+    shared::observability::spawn_pool_gauges("agent_log", agent_log_db.clone());
     shared::observability::spawn_pool_gauges("log", log_db);
     shared::observability::serve_metrics("127.0.0.1:9000").await;
 
@@ -104,6 +106,7 @@ async fn main() {
     let state = AppState {
         db_conn: db_conn.clone(),
         agent_db,
+        agent_log_db,
         service_client: service_client::ServiceClient::new(),
         default_org_id,
         agent_stream_registry: routes::agent_stream::AgentStreamRegistry::new(),

@@ -258,8 +258,9 @@ async fn push_endpoints_skip_empty_payloads() {
         unit: "u".to_string(),
         message: "m".to_string(),
         timestamp_micros: Some(1),
+        occurrences: 1,
     };
-    client.push_logs(vec![entry]).await.unwrap();
+    client.push_logs(&[entry]).await.unwrap();
 }
 
 #[tokio::test]
@@ -282,7 +283,7 @@ async fn every_endpoint_reports_server_errors() {
     assert!(client.fetch_assigned_workloads().await.is_err());
     assert!(client.fetch_assigned_volumes().await.is_err());
     assert!(client.ack_workload_restart("w").await.is_err());
-    assert!(client.push_logs(Vec::new()).await.is_err());
+    assert!(client.push_logs(&[]).await.is_err());
     let stat = WorkloadStatsUpdate {
         workload_id: "w".to_string(),
         cpu_usage_percent: None,

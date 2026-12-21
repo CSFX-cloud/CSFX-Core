@@ -453,6 +453,44 @@ async fn agent_logs_are_validated_normalized_and_stored() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
+async fn agent_logs_keep_the_reported_occurrences() {
+    let harness = harness().await;
+    let agent = worker(&harness).await;
+    let key = insert_api_key(&harness.db, agent.id).await;
+    let entries = json!({"entries": [
+        {"level": "WARN", "unit": "a", "message": "repeated", "occurrences": 5},
+        {"level": "WARN", "unit": "b", "message": "huge", "occurrences": u64::MAX},
+        {"level": "WARN", "unit": "c", "message": "plain"}
+    ]});
+    let (status, _) = keyed(
+        &harness,
+        Method::POST,
+        "/api/agents/self/logs",
+        &key,
+        Some(entries),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let stored = logs::Entity::find()
+        .filter(logs::Column::AgentId.eq(agent.id))
+        .all(&harness.db)
+        .await
+        .unwrap();
+    let occurrences = |message: &str| {
+        stored
+            .iter()
+            .find(|row| row.message == message)
+            .unwrap()
+            .occurrences
+    };
+    assert_eq!(occurrences("repeated"), 5);
+    assert_eq!(occurrences("huge"), 1_000_000);
+    assert_eq!(occurrences("plain"), 1);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
 async fn notify_assignment_requires_the_service_token() {
     unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     let harness = harness().await;

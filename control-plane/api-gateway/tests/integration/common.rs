@@ -205,6 +205,7 @@ pub async fn harness() -> Harness {
     let state = AppState {
         db_conn: db.clone(),
         agent_db: db.clone(),
+        agent_log_db: db.clone(),
         service_client: service_client::ServiceClient::new(),
         default_org_id: org_id,
         agent_stream_registry: routes::agent_stream::AgentStreamRegistry::new(),
