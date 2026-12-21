@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { createGateway } from "$lib/api/ingress";
 
     let {
@@ -47,11 +48,11 @@
         </div>
         <div class="cx-field">
             <label class="cx-label" for="gw-http">HTTP port</label>
-            <input class="cx-input" id="gw-http" type="number" min="1" max="65535" bind:value={httpPort} />
+            <NumberInput class="cx-input" id="gw-http" min={1} max={65535} bind:value={httpPort} />
         </div>
         <div class="cx-field">
             <label class="cx-label" for="gw-https">HTTPS port</label>
-            <input class="cx-input" id="gw-https" type="number" min="1" max="65535" bind:value={httpsPort} />
+            <NumberInput class="cx-input" id="gw-https" min={1} max={65535} bind:value={httpsPort} />
         </div>
     </div>
     {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}

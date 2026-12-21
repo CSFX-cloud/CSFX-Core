@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
     import SettingsSection from "$lib/components/settings/settings-section.svelte";
@@ -131,11 +132,7 @@
                 </div>
                 <div class="cx-field">
                     <label class="cx-label" for="ntfy-severity">Minimum severity</label>
-                    <select class="cx-input" id="ntfy-severity" bind:value={minSeverity}>
-                        {#each SEVERITIES as option (option.value)}
-                            <option value={option.value}>{option.label}</option>
-                        {/each}
-                    </select>
+                    <Select id="ntfy-severity" bind:value={minSeverity} options={SEVERITIES} />
                 </div>
                 <div class="db-actions">
                     <button class="cx-btn cx-btn--primary cx-btn--sm" type="submit" disabled={saving} aria-busy={saving}>{saving ? "Saving" : "Save"}</button>

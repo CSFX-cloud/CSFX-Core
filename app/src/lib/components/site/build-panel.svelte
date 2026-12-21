@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { untrack } from "svelte";
     import { BUILD_SIZES, updateSite, type BuildSize, type SiteDetail } from "$lib/api/sites";
 
@@ -86,14 +88,12 @@
                 </div>
                 <div class="cx-field">
                     <label class="cx-label" for="bp-port">Port</label>
-                    <input class="cx-input" id="bp-port" type="number" min="1" max="65535" bind:value={containerPort} />
+                    <NumberInput class="cx-input" id="bp-port" min={1} max={65535} bind:value={containerPort} />
                 </div>
             {/if}
             <div class="cx-field">
                 <label class="cx-label" for="bp-size">Build size</label>
-                <select class="cx-input" id="bp-size" bind:value={buildSize}>
-                    {#each BUILD_SIZES as size (size.id)}<option value={size.id}>{size.label}, {size.spec}</option>{/each}
-                </select>
+                <Select id="bp-size" bind:value={buildSize} options={BUILD_SIZES.map((size) => ({ value: size.id, label: `${size.label}, ${size.spec}` }))} />
             </div>
         </div>
         {#if site.mode === "static"}

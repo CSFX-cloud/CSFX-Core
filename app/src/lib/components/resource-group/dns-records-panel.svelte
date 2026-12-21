@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
     import { untrack } from "svelte";
     import { Plus, Trash2 } from "@lucide/svelte";
     import { auth } from "$lib/auth/store.svelte";
@@ -13,6 +14,11 @@
     let loadStarted = false;
 
     let name = $state("");
+    const RECORD_TYPES: { value: "A" | "CNAME"; label: string }[] = [
+        { value: "A", label: "A" },
+        { value: "CNAME", label: "CNAME" },
+    ];
+
     let recordType = $state<"A" | "CNAME">("A");
     let value = $state("");
 
@@ -93,10 +99,7 @@
             <div class="cx-form__row">
                 <div><label for="dns-value">Target</label><p>An address for A records, a hostname for CNAME records.</p></div>
                 <div class="cx-form__fields">
-                    <select class="cx-control" aria-label="Type" bind:value={recordType}>
-                        <option value="A">A</option>
-                        <option value="CNAME">CNAME</option>
-                    </select>
+                    <Select class="cx-control" aria-label="Type" bind:value={recordType} options={RECORD_TYPES} />
                     <input id="dns-value" class="cx-control" placeholder={recordType === "A" ? "10.0.0.9" : "target.example.com"} autocomplete="off" bind:value={value} />
                 </div>
             </div>

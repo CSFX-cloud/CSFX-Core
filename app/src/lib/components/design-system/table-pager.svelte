@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
     type Props = { offset: number; total: number; pageSize: number; sizes?: number[]; noun?: string; onpage: (offset: number) => void; onsize: (size: number) => void };
 
     const EDGE_PAGES = 1;
@@ -22,12 +23,10 @@
 <nav class="cx-pager" aria-label="Pagination">
     <span>{total === 0 ? 0 : offset + 1}-{last} of {total.toLocaleString()} {noun}</span>
     <div class="cx-pager__controls">
-        <label class="cx-pager__size">
-            Rows per page
-            <select value={pageSize} onchange={(event) => onsize(Number(event.currentTarget.value))}>
-                {#each sizes as size (size)}<option value={size}>{size}</option>{/each}
-            </select>
-        </label>
+        <div class="cx-pager__size">
+            <span>Rows per page</span>
+            <Select class="cx-control" aria-label="Rows per page" value={String(pageSize)} options={sizes.map((size) => ({ value: String(size), label: String(size) }))} onchange={(size) => onsize(Number(size))} />
+        </div>
         <button type="button" disabled={current === 1} onclick={() => onpage(Math.max(0, offset - pageSize))}>Previous</button>
         {#each pages as page, index (page ?? `gap-${index}`)}
             {#if page === null}

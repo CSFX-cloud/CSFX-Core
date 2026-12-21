@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
     import { untrack } from "svelte";
     import { page } from "$app/state";
     import { goto } from "$app/navigation";
@@ -51,6 +52,10 @@
         rg.sites.filter((site) => site.gateway_id === gatewayId).flatMap((site) => site.domains.map((domain) => ({ site, hostname: domain }))),
     );
     const ports = $derived(candidates.find((workload) => workload.id === workloadId)?.ports ?? []);
+    const serviceOptions = $derived([
+        ...candidates.map((workload) => ({ value: workload.id, label: workload.name })),
+        ...staticSites.map((site) => ({ value: site.id, label: `${site.name} (static site)` })),
+    ]);
     const canSubmit = $derived(hostname.trim() !== "" && workloadId !== "" && (selectedSite !== null || containerPort !== null) && !busy);
 
     const summary = $derived(
@@ -201,31 +206,13 @@
                         <div class="cx-form__row">
                             <div><label for="route-workload">Service</label><p>A container with published ports or a static site of this resource group.</p></div>
                             <div class="cx-form__fields">
-                                <select id="route-workload" class="cx-control" bind:value={workloadId}>
-                                    <option value="">Select</option>
-                                    <optgroup label="Containers">
-                                        {#each candidates as workload (workload.id)}
-                                            <option value={workload.id}>{workload.name}</option>
-                                        {/each}
-                                    </optgroup>
-                                    {#if staticSites.length > 0}
-                                        <optgroup label="Static sites">
-                                            {#each staticSites as site (site.id)}
-                                                <option value={site.id}>{site.name}</option>
-                                            {/each}
-                                        </optgroup>
-                                    {/if}
-                                </select>
+                                <Select id="route-workload" class="cx-control" bind:value={workloadId} options={serviceOptions} />
                             </div>
                         </div>
                         <div class="cx-form__row">
                             <div><label for="route-port">Port</label><p>Container port that receives the traffic.</p></div>
                             <div class="cx-form__fields">
-                                <select id="route-port" class="cx-control" bind:value={containerPort} disabled={selectedSite !== null || ports.length === 0}>
-                                    {#each ports as mapping (mapping.container_port)}
-                                        <option value={mapping.container_port}>{mapping.container_port}</option>
-                                    {/each}
-                                </select>
+                                <Select id="route-port" class="cx-control" value={containerPort === null ? "" : String(containerPort)} options={ports.map((mapping) => ({ value: String(mapping.container_port), label: String(mapping.container_port) }))} onchange={(port) => (containerPort = Number(port))} disabled={selectedSite !== null || ports.length === 0} />
                             </div>
                         </div>
                         <div class="cx-form__foot">

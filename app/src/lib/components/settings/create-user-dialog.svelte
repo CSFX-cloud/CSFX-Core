@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Select } from "$lib/components/ui/select";
     import { auth } from "$lib/auth/store.svelte";
     import { createUser, type OrganizationRole } from "$lib/api/users";
     import PasswordInput from "$lib/components/auth/password-input.svelte";
@@ -91,11 +92,7 @@
         </div>
         <div class="cx-field">
             <label class="cx-label" for="new-user-role">Role</label>
-            <select class="cx-input" id="new-user-role" bind:value={() => roleId, (value) => (chosenRole = value)}>
-                {#each roles as role (role.id)}
-                    <option value={role.id}>{role.name}</option>
-                {/each}
-            </select>
+            <Select id="new-user-role" bind:value={() => roleId, (value) => (chosenRole = value)} options={roles.map((role) => ({ value: role.id, label: role.name }))} />
         </div>
         <div class="st-note st-split">
             <span>Require password change on first sign-in</span>

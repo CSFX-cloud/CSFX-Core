@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { resizeVolume } from "$lib/api/resource-groups";
     import SideDrawer from "$lib/components/shell/side-drawer.svelte";
     import { BYTES_PER_GB, formatBytes } from "$lib/utils/format";
@@ -65,7 +66,7 @@
         </dl>
         <div class="cx-field">
             <label class="cx-label" for="rv-size">New size (GB)</label>
-            <input class="cx-control" id="rv-size" type="number" min={(volume?.size_gb ?? 0) + 1} bind:value={sizeGb} />
+            <NumberInput class="cx-control" id="rv-size" min={(volume?.size_gb ?? 0) + 1} bind:value={sizeGb} />
             <p class="cx-hint">Volumes can only grow. The container restarts to use the new space.</p>
         </div>
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}

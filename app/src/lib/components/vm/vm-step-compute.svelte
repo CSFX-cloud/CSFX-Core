@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { onMount } from "svelte";
     import { listNodes } from "$lib/api/nodes";
     import { architectureLabel, VM_ARCHITECTURES } from "$lib/utils/vm-options";
@@ -58,10 +59,10 @@
     </div>
     <div class="cx-field">
         <label class="cx-label" for="vm-vcpus">vCPUs</label>
-        <input id="vm-vcpus" type="number" min="1" step="1" class="cx-input" bind:value={draft.vcpus} />
+        <NumberInput id="vm-vcpus" min={1} step={1} class="cx-input" bind:value={draft.vcpus} />
     </div>
     <div class="cx-field">
         <label class="cx-label" for="vm-mem-gb">Memory (GB)</label>
-        <input id="vm-mem-gb" type="number" min="0.5" step="0.5" class="cx-input" bind:value={draft.memoryGb} />
+        <NumberInput id="vm-mem-gb" min={0.5} step={0.5} class="cx-input" bind:value={draft.memoryGb} />
     </div>
 </div>
