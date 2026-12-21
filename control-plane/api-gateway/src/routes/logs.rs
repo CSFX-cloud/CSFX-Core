@@ -357,20 +357,28 @@ pub async fn logs_facets(
 pub struct TrendPoint {
     pub start: chrono::DateTime<chrono::Utc>,
     pub count: i64,
+    pub levels: std::collections::HashMap<String, i64>,
 }
 
 fn trend_points(
     from: chrono::DateTime<chrono::Utc>,
     bucket_seconds: i64,
-    rows: Vec<(i64, i64)>,
+    rows: Vec<(i64, String, i64)>,
 ) -> Vec<TrendPoint> {
-    let counts: std::collections::HashMap<i64, i64> = rows.into_iter().collect();
-    (0..TREND_BUCKETS)
+    let mut points: Vec<TrendPoint> = (0..TREND_BUCKETS)
         .map(|index| TrendPoint {
             start: from + chrono::Duration::seconds(index * bucket_seconds),
-            count: counts.get(&index).copied().unwrap_or(0),
+            count: 0,
+            levels: std::collections::HashMap::new(),
         })
-        .collect()
+        .collect();
+    for (bucket, level, count) in rows {
+        if let Some(point) = usize::try_from(bucket).ok().and_then(|i| points.get_mut(i)) {
+            point.count += count;
+            *point.levels.entry(level).or_default() += count;
+        }
+    }
+    points
 }
 
 pub async fn logs_trend(
@@ -395,11 +403,13 @@ pub async fn logs_trend(
         bucket_seconds
     ));
 
-    let rows: Vec<(i64, i64)> = apply_filters(&filtered)
+    let rows: Vec<(i64, String, i64)> = apply_filters(&filtered)
         .select_only()
         .expr_as(bucket.clone(), "bucket")
+        .column(logs::Column::Level)
         .column_as(logs::Column::Id.count(), "count")
         .group_by(bucket)
+        .group_by(logs::Column::Level)
         .into_tuple()
         .all(&state.db_conn)
         .await
