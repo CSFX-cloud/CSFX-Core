@@ -1,7 +1,8 @@
 use entity::entities::{agent_metrics, agents, volumes, workloads};
 use sea_orm::{
+    sea_query::{Alias, Expr, SimpleExpr},
     ColumnTrait, DatabaseBackend, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    Statement,
+    QuerySelect, Select, Statement,
 };
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -47,38 +48,70 @@ struct Reservation {
 async fn get_reserved_by_agent(
     db: &DatabaseConnection,
 ) -> Result<HashMap<Uuid, Reservation>, sea_orm::DbErr> {
-    let active = workloads::Entity::find()
+    let mut reserved = get_reserved_resources(db).await?;
+    for (agent_id, workload_id, ports) in get_held_ports(db).await? {
+        reserved.entry(agent_id).or_default().node_ports.extend(
+            node_ports_of(&ports)
+                .into_iter()
+                .map(|port| (port, workload_id)),
+        );
+    }
+    Ok(reserved)
+}
+
+fn active_placements() -> Select<workloads::Entity> {
+    workloads::Entity::find()
         .filter(workloads::Column::AssignedAgentId.is_not_null())
         .filter(workloads::Column::Status.is_in(ACTIVE_STATUSES))
+}
+
+fn total(column: workloads::Column, sql_type: &str) -> SimpleExpr {
+    Expr::col(column).sum().cast_as(Alias::new(sql_type))
+}
+
+async fn get_reserved_resources(
+    db: &DatabaseConnection,
+) -> Result<HashMap<Uuid, Reservation>, sea_orm::DbErr> {
+    let groups: Vec<(Uuid, Option<String>, i32, i64, i64, i64)> = active_placements()
+        .select_only()
+        .column(workloads::Column::AssignedAgentId)
+        .column(workloads::Column::SpreadKey)
+        .column_as(total(workloads::Column::CpuMillicores, "integer"), "cpu")
+        .column_as(total(workloads::Column::MemoryBytes, "bigint"), "memory")
+        .column_as(total(workloads::Column::DiskBytes, "bigint"), "disk")
+        .column_as(workloads::Column::Id.count(), "replicas")
+        .group_by(workloads::Column::AssignedAgentId)
+        .group_by(workloads::Column::SpreadKey)
+        .into_tuple()
         .all(db)
         .await?;
 
     let mut reserved: HashMap<Uuid, Reservation> = HashMap::new();
-    for workload in active {
-        let Some(agent_id) = workload.assigned_agent_id else {
-            continue;
-        };
+    for (agent_id, spread_key, cpu, memory, disk, replicas) in groups {
         let entry = reserved.entry(agent_id).or_default();
-        entry.cpu_millicores += workload.cpu_millicores;
-        entry.memory_bytes += workload.memory_bytes;
-        entry.disk_bytes += workload.disk_bytes;
-        if workload.desired_state != "stopped" {
-            entry.node_ports.extend(
-                workload
-                    .ports
-                    .as_ref()
-                    .map(node_ports_of)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|port| (port, workload.id)),
-            );
-        }
-        if let Some(key) = workload.spread_key {
-            *entry.spread_counts.entry(key).or_default() += 1;
+        entry.cpu_millicores += cpu;
+        entry.memory_bytes += memory;
+        entry.disk_bytes += disk;
+        if let Some(key) = spread_key {
+            entry.spread_counts.insert(key, replicas as u32);
         }
     }
-
     Ok(reserved)
+}
+
+async fn get_held_ports(
+    db: &DatabaseConnection,
+) -> Result<Vec<(Uuid, Uuid, serde_json::Value)>, sea_orm::DbErr> {
+    active_placements()
+        .filter(workloads::Column::DesiredState.ne("stopped"))
+        .filter(workloads::Column::Ports.is_not_null())
+        .select_only()
+        .column(workloads::Column::AssignedAgentId)
+        .column(workloads::Column::Id)
+        .column(workloads::Column::Ports)
+        .into_tuple()
+        .all(db)
+        .await
 }
 
 fn allocatable(total: f64, ratio: f64) -> f64 {
