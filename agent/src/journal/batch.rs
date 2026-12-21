@@ -70,6 +70,10 @@ impl Batch {
         self.entries.push(entry);
     }
 
+    pub fn count_lost(&mut self, lost: &[JournalEntry]) {
+        self.suppressed += lost.iter().map(|entry| entry.occurrences).sum::<u64>();
+    }
+
     pub fn take(&mut self) -> Vec<JournalEntry> {
         self.positions.clear();
         let mut entries = std::mem::take(&mut self.entries);
@@ -142,6 +146,17 @@ mod tests {
         let entries = batch.take();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].occurrences, 50);
+    }
+
+    #[test]
+    fn lost_entries_are_reported_as_suppressed() {
+        let now = Instant::now();
+        let mut batch = Batch::new(60, now);
+        batch.push(entry("app.service", "boom"), now);
+        batch.push(entry("app.service", "boom"), now);
+        let lost = batch.take();
+        batch.count_lost(&lost);
+        assert_eq!(batch.take()[0].message, "suppressed=2");
     }
 
     #[test]

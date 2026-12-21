@@ -245,8 +245,8 @@ pub struct JournalEntry {
 }
 
 #[derive(serde::Serialize)]
-struct JournalBatch {
-    entries: Vec<JournalEntry>,
+struct JournalBatch<'a> {
+    entries: &'a [JournalEntry],
 }
 
 pub struct ApiClient {
@@ -570,7 +570,7 @@ impl ApiClient {
             .map(drop)
     }
 
-    pub async fn push_logs(&self, entries: Vec<JournalEntry>) -> Result<()> {
+    pub async fn push_logs(&self, entries: &[JournalEntry]) -> Result<()> {
         let builder = self
             .request(Method::POST, "/api/agents/self/logs")
             .json(&JournalBatch { entries });

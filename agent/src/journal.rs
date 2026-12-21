@@ -110,13 +110,15 @@ async fn ship(client: &ApiClient, batch: &mut Batch, failing: &mut bool) {
     if entries.is_empty() {
         return;
     }
-    match client.push_logs(entries).await {
+    match client.push_logs(&entries).await {
         Ok(()) => *failing = false,
-        Err(e) if !*failing => {
+        Err(e) => {
+            batch.count_lost(&entries);
+            if !*failing {
+                warn!(error = %e, "log shipping failed");
+            }
             *failing = true;
-            warn!(error = %e, "log shipping failed");
         }
-        Err(_) => {}
     }
 }
 
