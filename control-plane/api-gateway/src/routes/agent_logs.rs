@@ -17,14 +17,14 @@ use crate::{auth::agent::AgentApiKey, AppState};
 
 const MAX_ENTRIES: usize = 200;
 const MAX_MESSAGE_CHARS: usize = 4000;
-const MAX_OCCURRENCES: i32 = 1_000_000;
-const MAX_CONCURRENT_INSERTS: usize = 4;
+const MAX_OCCURRENCES: u64 = 1_000_000;
+const MAX_CONCURRENT_INSERTS: usize = crate::db::AGENT_LOG_DEFAULT_MAX_CONNECTIONS as usize;
 const RETRY_AFTER_SECONDS: &str = "5";
 const AGENT_SERVICE: &str = "agent";
 
 static INGEST_PERMITS: Semaphore = Semaphore::const_new(MAX_CONCURRENT_INSERTS);
 
-fn default_occurrences() -> i32 {
+fn default_occurrences() -> u64 {
     1
 }
 
@@ -35,7 +35,7 @@ pub struct AgentLogEntry {
     pub message: String,
     pub timestamp_micros: Option<i64>,
     #[serde(default = "default_occurrences")]
-    pub occurrences: i32,
+    pub occurrences: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,7 +75,7 @@ fn to_model(agent_id: Uuid, entry: AgentLogEntry) -> logs::ActiveModel {
         target_type: Set(None),
         target_id: Set(None),
         fields: Set(json!({ "unit": entry.unit })),
-        occurrences: Set(entry.occurrences.clamp(1, MAX_OCCURRENCES)),
+        occurrences: Set(i32::try_from(entry.occurrences.clamp(1, MAX_OCCURRENCES)).unwrap_or(1)),
         last_seen_at: Set(at.into()),
     }
 }
