@@ -4,13 +4,14 @@ use std::time::SystemTime;
 use tracing::{info, warn};
 
 use super::Reconciler;
+use crate::isolation::{self, IsolationVerdict};
 use crate::runtime::Runtime;
 use crate::state::{Kind, Phase, WorkloadEntry};
-use crate::{client, firecracker, isolation, qemu, spec, storage_cleanup};
+use crate::{client, firecracker, qemu, spec, storage_cleanup};
 
 impl Reconciler {
-    pub(super) async fn process_workloads(&self) -> Vec<String> {
-        let Some(workloads) = self.desired_workloads().await else {
+    pub(super) async fn process_workloads(&self, verdict: &IsolationVerdict) -> Vec<String> {
+        let Some(workloads) = self.desired_workloads(verdict).await else {
             self.adopt_running(&[]).await;
             return Vec::new();
         };
@@ -41,7 +42,10 @@ impl Reconciler {
         .await;
     }
 
-    pub(super) async fn desired_workloads(&self) -> Option<Vec<client::AssignedWorkload>> {
+    pub(super) async fn desired_workloads(
+        &self,
+        verdict: &IsolationVerdict,
+    ) -> Option<Vec<client::AssignedWorkload>> {
         let error = match self.client.fetch_assigned_workloads().await {
             Ok(workloads) => {
                 self.local_state.confirm_workloads(&workloads).await;
@@ -50,7 +54,7 @@ impl Reconciler {
             Err(e) => e,
         };
         warn!(error = %error, "Failed to fetch assigned workloads");
-        if isolation::isolated_from_peers().await {
+        if isolation::sampled_verdict(verdict).await.isolated {
             warn!(
                 "Control plane and all mesh peers unreachable, not acting on local workload state"
             );

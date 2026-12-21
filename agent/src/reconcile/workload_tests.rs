@@ -456,7 +456,7 @@ async fn fetched_workloads_are_written_to_local_state() {
     .await;
     let state = reconciler(client, local_state());
 
-    let workloads = state.desired_workloads().await.unwrap();
+    let workloads = state.desired_workloads(&Default::default()).await.unwrap();
 
     assert_eq!(workloads.len(), 1);
     assert_eq!(state.local_state.workloads().await.unwrap()[0].id, "w1");
@@ -470,7 +470,7 @@ async fn an_unreachable_control_plane_falls_back_to_local_state() {
         .confirm_workloads(&[workload("w1", "always", None)])
         .await;
 
-    let workloads = state.desired_workloads().await.unwrap();
+    let workloads = state.desired_workloads(&Default::default()).await.unwrap();
 
     assert_eq!(workloads.len(), 1);
     assert_eq!(workloads[0].id, "w1");
@@ -480,7 +480,7 @@ async fn an_unreachable_control_plane_falls_back_to_local_state() {
 async fn without_local_state_an_unreachable_control_plane_yields_nothing() {
     let state = reconciler(unreachable_client(), local_state());
 
-    assert!(state.desired_workloads().await.is_none());
+    assert!(state.desired_workloads(&Default::default()).await.is_none());
 }
 
 #[tokio::test]
@@ -492,7 +492,7 @@ async fn an_empty_confirmed_list_replaces_the_local_state() {
         .confirm_workloads(&[workload("w1", "always", None)])
         .await;
 
-    let workloads = state.desired_workloads().await.unwrap();
+    let workloads = state.desired_workloads(&Default::default()).await.unwrap();
 
     assert!(workloads.is_empty());
     assert!(state.local_state.workloads().await.unwrap().is_empty());
@@ -515,7 +515,7 @@ async fn a_full_reconcile_pass_against_an_empty_assignment_is_idle() {
     .await;
     let state = reconciler(client, local_state());
 
-    state.reconcile().await;
+    state.reconcile(&Default::default()).await;
 
     assert!(state.workloads.running().await.is_empty());
 }

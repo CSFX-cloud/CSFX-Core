@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 
+use crate::isolation::IsolationVerdict;
 use crate::reconcile::Reconciler;
 use crate::system::{LiveMetricsCollector, SystemMetrics};
 use crate::{backoff, client, config, fence, ssh_control, update_watch};
@@ -26,13 +27,14 @@ impl Heartbeat {
     }
 
     async fn tick(&mut self) {
-        self.reconciler.reconcile().await;
+        let verdict = IsolationVerdict::new();
+        self.reconciler.reconcile(&verdict).await;
         let statuses = self.reconciler.container_statuses().await;
         self.reconciler.push_workload_stats().await;
         let Some(metrics) = self.sample_metrics().await else {
             return;
         };
-        self.send(statuses, metrics).await;
+        self.send(statuses, metrics, &verdict).await;
     }
 
     async fn sample_metrics(&self) -> Option<SystemMetrics> {
@@ -49,7 +51,12 @@ impl Heartbeat {
             .ok()
     }
 
-    async fn send(&mut self, statuses: Vec<client::ContainerStatus>, metrics: SystemMetrics) {
+    async fn send(
+        &mut self,
+        statuses: Vec<client::ContainerStatus>,
+        metrics: SystemMetrics,
+        verdict: &IsolationVerdict,
+    ) {
         let reconciler = &self.reconciler;
         let result = reconciler
             .client
@@ -57,7 +64,7 @@ impl Heartbeat {
             .await;
         match result {
             Ok(response) => self.on_success(response).await,
-            Err(error) => self.on_failure(error).await,
+            Err(error) => self.on_failure(error, verdict).await,
         }
     }
 
@@ -92,11 +99,11 @@ impl Heartbeat {
         }
     }
 
-    async fn on_failure(&mut self, error: anyhow::Error) {
+    async fn on_failure(&mut self, error: anyhow::Error, verdict: &IsolationVerdict) {
         let agent_id = self.reconciler.agent_id;
         self.failures += 1;
         warn!(agent_id = %agent_id, failures = self.failures, error = %error, "Heartbeat failed");
-        if self.fence.should_fence(&error).await {
+        if self.fence.should_fence(&error, verdict).await {
             warn!(agent_id = %agent_id, "Isolated from control plane and all mesh peers, self-fencing all workloads");
             self.reconciler.fence_all().await;
         }

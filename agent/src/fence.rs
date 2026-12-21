@@ -1,4 +1,7 @@
+use std::future::Future;
 use std::time::{Duration, Instant};
+
+use crate::isolation::{self, IsolationVerdict, Verdict};
 
 const DEFAULT_FENCE_AFTER_SECS: u64 = 150;
 
@@ -31,22 +34,47 @@ impl FenceGuard {
     }
 
     pub fn record_isolation(&mut self, now: Instant) -> bool {
-        let Some(limit) = self.fence_after else {
-            return false;
-        };
-        if self.fenced || now.duration_since(self.last_contact) < limit {
+        if !self.is_due(now) {
             return false;
         }
         self.fenced = true;
         true
     }
 
-    pub async fn should_fence(&mut self, error: &anyhow::Error) -> bool {
-        if is_unreachable(error) && crate::isolation::isolated_from_peers().await {
-            return self.record_isolation(Instant::now());
+    fn is_due(&self, now: Instant) -> bool {
+        !self.fenced
+            && self
+                .fence_after
+                .is_some_and(|limit| now.duration_since(self.last_contact) >= limit)
+    }
+
+    pub async fn should_fence(
+        &mut self,
+        error: &anyhow::Error,
+        verdict: &IsolationVerdict,
+    ) -> bool {
+        if !is_unreachable(error) {
+            self.record_contact(Instant::now());
+            return false;
         }
-        self.record_contact(Instant::now());
-        false
+        let sampled = isolation::sampled_verdict(verdict).await;
+        self.judge(sampled, isolation::isolated_from_all_peers())
+            .await
+    }
+
+    async fn judge(&mut self, sampled: Verdict, confirmation: impl Future<Output = bool>) -> bool {
+        if !sampled.isolated {
+            self.record_contact(sampled.probed_at);
+            return false;
+        }
+        if !self.is_due(Instant::now()) {
+            return false;
+        }
+        if !confirmation.await {
+            self.record_contact(Instant::now());
+            return false;
+        }
+        self.record_isolation(Instant::now())
     }
 }
 
@@ -84,6 +112,45 @@ mod tests {
         let start = Instant::now();
         let mut guard = FenceGuard::new(0, start);
         assert!(!guard.record_isolation(start + Duration::from_secs(10_000)));
+    }
+
+    fn verdict(probed_at: Instant, isolated: bool) -> Verdict {
+        Verdict {
+            probed_at,
+            isolated,
+        }
+    }
+
+    fn overdue_guard() -> FenceGuard {
+        FenceGuard::new(60, Instant::now() - Duration::from_secs(120))
+    }
+
+    #[tokio::test]
+    async fn a_silent_sample_fences_only_after_all_peers_are_silent() {
+        let sampled = verdict(Instant::now(), true);
+        assert!(overdue_guard().judge(sampled, async { true }).await);
+        let mut guard = overdue_guard();
+        assert!(!guard.judge(sampled, async { false }).await);
+        assert!(!guard.is_due(Instant::now()));
+    }
+
+    #[tokio::test]
+    async fn all_peers_are_not_probed_before_the_limit() {
+        let mut guard = FenceGuard::new(60, Instant::now());
+        let sampled = verdict(Instant::now(), true);
+        assert!(
+            !guard
+                .judge(sampled, async { panic!("full probe before the limit") })
+                .await
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reachable_sample_restarts_the_clock_at_probe_time() {
+        let probed_at = Instant::now() - Duration::from_secs(90);
+        let mut guard = overdue_guard();
+        assert!(!guard.judge(verdict(probed_at, false), async { true }).await);
+        assert!(guard.is_due(Instant::now()));
     }
 
     #[tokio::test]

@@ -1,34 +1,76 @@
+use crate::backoff;
 use crate::wireguard::{self, Peer};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
+use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
 use tracing::warn;
 
 const PROBE_PORT: u16 = 9;
+const PROBE_SAMPLE_SIZE: usize = 8;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub async fn isolated_from_peers() -> bool {
-    let peers = match wireguard::load_peer_cache() {
-        Ok(peers) => peers,
+#[derive(Clone, Copy)]
+pub struct Verdict {
+    pub probed_at: Instant,
+    pub isolated: bool,
+}
+
+pub type IsolationVerdict = OnceCell<Verdict>;
+
+pub async fn sampled_verdict(verdict: &IsolationVerdict) -> Verdict {
+    *verdict.get_or_init(probe_sample).await
+}
+
+async fn probe_sample() -> Verdict {
+    let probed_at = Instant::now();
+    let isolated = silent_after_escalation(mesh_targets().await).await;
+    Verdict {
+        probed_at,
+        isolated,
+    }
+}
+
+async fn silent_after_escalation(targets: Vec<String>) -> bool {
+    all_silent(sample(targets.clone(), PROBE_SAMPLE_SIZE)).await && all_silent(targets).await
+}
+
+pub async fn isolated_from_all_peers() -> bool {
+    all_silent(mesh_targets().await).await
+}
+
+async fn mesh_targets() -> Vec<String> {
+    match wireguard::load_peer_cache().await {
+        Ok(peers) => probe_targets(&peers),
         Err(error) => {
             warn!(error = %error, "peer cache unreadable, assuming not isolated");
-            return false;
+            Vec::new()
         }
-    };
-    let targets = probe_targets(&peers);
-    if targets.is_empty() {
-        return false;
     }
-    !any_reachable(targets).await
+}
+
+async fn all_silent(targets: Vec<String>) -> bool {
+    !targets.is_empty() && !any_reachable(targets).await
 }
 
 fn probe_targets(peers: &[Peer]) -> Vec<String> {
     peers
         .iter()
         .filter(|peer| peer.endpoint.is_some())
-        .filter_map(|peer| peer.allowed_ips.split('/').next())
+        .filter_map(|peer| peer.allowed_ips.strip_suffix("/32"))
         .map(|address| format!("{address}:{PROBE_PORT}"))
         .collect()
+}
+
+fn sample(mut targets: Vec<String>, limit: usize) -> Vec<String> {
+    let count = limit.min(targets.len());
+    for index in 0..count {
+        let remaining = targets.len() - index;
+        let offset = (backoff::random_unit() * remaining as f64) as usize;
+        targets.swap(index, index + offset);
+    }
+    targets.truncate(count);
+    targets
 }
 
 async fn any_reachable(targets: Vec<String>) -> bool {
@@ -69,8 +111,34 @@ mod tests {
         let peers = vec![
             peer(Some("192.168.105.5:51820"), "10.100.0.3/32"),
             peer(None, "10.200.0.9/32"),
+            peer(Some("203.0.113.7:51820"), "192.168.83.0/24"),
         ];
         assert_eq!(probe_targets(&peers), vec!["10.100.0.3:9".to_string()]);
+    }
+
+    #[test]
+    fn a_probe_round_takes_at_most_the_sample_size_of_distinct_targets() {
+        let targets: Vec<String> = (0..100).map(|n| n.to_string()).collect();
+        let mut sampled = sample(targets.clone(), PROBE_SAMPLE_SIZE);
+        assert!(sampled.iter().all(|target| targets.contains(target)));
+        sampled.sort();
+        sampled.dedup();
+        assert_eq!(sampled.len(), PROBE_SAMPLE_SIZE);
+    }
+
+    #[test]
+    fn small_meshes_are_probed_completely() {
+        let mut sampled = sample(vec!["a".to_string(), "b".to_string()], PROBE_SAMPLE_SIZE);
+        sampled.sort();
+        assert_eq!(sampled, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn one_live_peer_outside_the_sample_is_still_found() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut targets: Vec<String> = (1..40).map(|n| format!("192.0.2.{n}:9")).collect();
+        targets.push(listener.local_addr().unwrap().to_string());
+        assert!(!silent_after_escalation(targets).await);
     }
 
     #[tokio::test]
