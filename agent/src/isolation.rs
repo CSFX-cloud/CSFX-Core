@@ -1,6 +1,6 @@
 use crate::backoff;
 use crate::wireguard::{self, Peer};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
@@ -10,25 +10,43 @@ const PROBE_PORT: u16 = 9;
 const PROBE_SAMPLE_SIZE: usize = 8;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub type IsolationVerdict = OnceCell<bool>;
-
-pub async fn isolated_from_peers(verdict: &IsolationVerdict) -> bool {
-    *verdict.get_or_init(probe_peers).await
+#[derive(Clone, Copy)]
+pub struct Verdict {
+    pub probed_at: Instant,
+    pub isolated: bool,
 }
 
-async fn probe_peers() -> bool {
-    let peers = match wireguard::load_peer_cache().await {
-        Ok(peers) => peers,
+pub type IsolationVerdict = OnceCell<Verdict>;
+
+pub async fn sampled_verdict(verdict: &IsolationVerdict) -> Verdict {
+    *verdict.get_or_init(probe_sample).await
+}
+
+async fn probe_sample() -> Verdict {
+    let probed_at = Instant::now();
+    let targets = sample(mesh_targets().await, PROBE_SAMPLE_SIZE);
+    Verdict {
+        probed_at,
+        isolated: all_silent(targets).await,
+    }
+}
+
+pub async fn isolated_from_all_peers() -> bool {
+    all_silent(mesh_targets().await).await
+}
+
+async fn mesh_targets() -> Vec<String> {
+    match wireguard::load_peer_cache().await {
+        Ok(peers) => probe_targets(&peers),
         Err(error) => {
             warn!(error = %error, "peer cache unreadable, assuming not isolated");
-            return false;
+            Vec::new()
         }
-    };
-    let targets = sample(probe_targets(&peers), PROBE_SAMPLE_SIZE);
-    if targets.is_empty() {
-        return false;
     }
-    !any_reachable(targets).await
+}
+
+async fn all_silent(targets: Vec<String>) -> bool {
+    !targets.is_empty() && !any_reachable(targets).await
 }
 
 fn probe_targets(peers: &[Peer]) -> Vec<String> {

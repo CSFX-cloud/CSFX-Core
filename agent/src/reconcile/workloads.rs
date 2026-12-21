@@ -54,7 +54,7 @@ impl Reconciler {
             Err(e) => e,
         };
         warn!(error = %error, "Failed to fetch assigned workloads");
-        if isolation::isolated_from_peers(verdict).await {
+        if isolation::sampled_verdict(verdict).await.isolated {
             warn!(
                 "Control plane and all mesh peers unreachable, not acting on local workload state"
             );
