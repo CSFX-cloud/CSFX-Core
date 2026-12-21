@@ -19,15 +19,6 @@ const PRESSURE_RULES: [(&str, Pressure); 2] = [
     ("high_cpu", Pressure::Cpu),
 ];
 
-async fn load_open_events(db: &DatabaseConnection) -> anyhow::Result<OpenEvents> {
-    let event_types = [
-        &hardware_alerts::EVENT_TYPES[..],
-        &status_alerts::EVENT_TYPES[..],
-    ]
-    .concat();
-    events::open_by_agent(db, &event_types).await
-}
-
 pub async fn run(db: DatabaseConnection, leader: LeaderLease) {
     let eviction = EvictionService::new(db.clone());
     let mut tick = interval(Duration::from_secs(ALERT_INTERVAL_SECS));
@@ -51,17 +42,18 @@ pub async fn round(
     let agents = agent_db::get_agents_for_alerting(db).await?;
     let floors =
         agent_metrics::sustained_floors(db, hardware_alerts::SUSTAINED_WINDOW_SECS).await?;
-    let open = load_open_events(db).await?;
+    let open = events::open_by_agent(db).await?;
 
     check_hardware(db, &agents, &open, &floors).await;
     if !leader.is_leader() {
         return Ok(());
     }
-    let open = load_open_events(db).await?;
+    let open = events::open_by_agent(db).await?;
     relieve_pressure(eviction, leader, &agents, &open).await;
     if !leader.is_leader() {
         return Ok(());
     }
+    let agents = agent_db::get_agents_for_alerting(db).await?;
     for agent in &agents {
         status_alerts::check_agent(db, agent, &open).await;
     }

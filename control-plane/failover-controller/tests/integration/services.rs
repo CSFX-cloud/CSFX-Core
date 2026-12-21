@@ -182,9 +182,7 @@ async fn open_types(db: &sea_orm::DatabaseConnection, agent_id: Uuid) -> Vec<&'s
 }
 
 async fn check_hardware(db: &sea_orm::DatabaseConnection, agent: &entity::entities::agents::Model) {
-    let open = events::open_by_agent(db, &hardware_alerts::EVENT_TYPES)
-        .await
-        .unwrap();
+    let open = events::open_by_agent(db).await.unwrap();
     let floors = agent_metrics::sustained_floors(db, hardware_alerts::SUSTAINED_WINDOW_SECS)
         .await
         .unwrap();
@@ -192,9 +190,7 @@ async fn check_hardware(db: &sea_orm::DatabaseConnection, agent: &entity::entiti
 }
 
 async fn check_status(db: &sea_orm::DatabaseConnection, agent: &entity::entities::agents::Model) {
-    let open = events::open_by_agent(db, &status_alerts::EVENT_TYPES)
-        .await
-        .unwrap();
+    let open = events::open_by_agent(db).await.unwrap();
     status_alerts::check_agent(db, agent, &open).await;
 }
 

@@ -68,8 +68,6 @@ async fn announce_recovery(db: &DatabaseConnection, agent: &agents::Model) {
     );
 }
 
-pub const EVENT_TYPES: [&str; 2] = ["degraded", "offline"];
-
 pub async fn check_agent(db: &DatabaseConnection, agent: &agents::Model, open: &OpenEvents) {
     for rule in RULES {
         let existing = open.get(&(agent.id, rule.event_type.to_string()));

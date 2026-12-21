@@ -87,10 +87,9 @@ pub async fn find_open(
 
 pub type OpenEvents = HashMap<(Uuid, String), failover_events::Model>;
 
-pub async fn open_by_agent(db: &DatabaseConnection, event_types: &[&str]) -> Result<OpenEvents> {
+pub async fn open_by_agent(db: &DatabaseConnection) -> Result<OpenEvents> {
     let rows = failover_events::Entity::find()
         .filter(failover_events::Column::AgentId.is_not_null())
-        .filter(failover_events::Column::EventType.is_in(event_types.iter().copied()))
         .filter(failover_events::Column::Status.eq("open"))
         .order_by_asc(failover_events::Column::CreatedAt)
         .all(db)

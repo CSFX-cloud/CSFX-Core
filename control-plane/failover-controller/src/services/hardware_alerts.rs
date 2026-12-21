@@ -46,8 +46,6 @@ fn floor_value(floor: &SustainedFloor, event_type: &str) -> Option<f32> {
     }
 }
 
-pub const EVENT_TYPES: [&str; 3] = ["high_cpu", "high_memory", "high_disk"];
-
 pub async fn check_agent(
     db: &DatabaseConnection,
     agent: &agents::Model,
