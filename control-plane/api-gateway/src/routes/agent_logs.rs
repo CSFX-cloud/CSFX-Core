@@ -1,16 +1,32 @@
-use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
+use axum::{
+    extract::State,
+    http::{header::RETRY_AFTER, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+    Json, Router,
+};
 use chrono::{DateTime, TimeZone, Utc};
 use entity::entities::logs;
 use sea_orm::{ActiveValue::Set, EntityTrait};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{auth::agent::AgentApiKey, AppState};
 
 const MAX_ENTRIES: usize = 200;
 const MAX_MESSAGE_CHARS: usize = 4000;
+const MAX_OCCURRENCES: i32 = 1_000_000;
+const MAX_CONCURRENT_INSERTS: usize = 4;
+const RETRY_AFTER_SECONDS: &str = "5";
 const AGENT_SERVICE: &str = "agent";
+
+static INGEST_PERMITS: Semaphore = Semaphore::const_new(MAX_CONCURRENT_INSERTS);
+
+fn default_occurrences() -> i32 {
+    1
+}
 
 #[derive(Debug, Deserialize)]
 pub struct AgentLogEntry {
@@ -18,6 +34,8 @@ pub struct AgentLogEntry {
     pub unit: String,
     pub message: String,
     pub timestamp_micros: Option<i64>,
+    #[serde(default = "default_occurrences")]
+    pub occurrences: i32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,7 +75,7 @@ fn to_model(agent_id: Uuid, entry: AgentLogEntry) -> logs::ActiveModel {
         target_type: Set(None),
         target_id: Set(None),
         fields: Set(json!({ "unit": entry.unit })),
-        occurrences: Set(1),
+        occurrences: Set(entry.occurrences.clamp(1, MAX_OCCURRENCES)),
         last_seen_at: Set(at.into()),
     }
 }
@@ -66,13 +84,20 @@ pub async fn receive_agent_logs(
     agent: AgentApiKey,
     State(state): State<AppState>,
     Json(batch): Json<AgentLogBatch>,
-) -> Result<StatusCode, StatusCode> {
+) -> Result<StatusCode, Response> {
     if batch.entries.is_empty() {
         return Ok(StatusCode::NO_CONTENT);
     }
     if batch.entries.len() > MAX_ENTRIES {
-        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+        return Err(StatusCode::PAYLOAD_TOO_LARGE.into_response());
     }
+    let Ok(_permit) = INGEST_PERMITS.try_acquire() else {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            [(RETRY_AFTER, RETRY_AFTER_SECONDS)],
+        )
+            .into_response());
+    };
 
     let models: Vec<logs::ActiveModel> = batch
         .entries
@@ -81,11 +106,11 @@ pub async fn receive_agent_logs(
         .collect();
 
     logs::Entity::insert_many(models)
-        .exec(&state.agent_db)
+        .exec(&state.agent_log_db)
         .await
         .map_err(|error| {
             tracing::error!(error = %error, agent_id = %agent.agent_id, "failed to store agent logs");
-            StatusCode::INTERNAL_SERVER_ERROR
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
         })?;
 
     Ok(StatusCode::NO_CONTENT)

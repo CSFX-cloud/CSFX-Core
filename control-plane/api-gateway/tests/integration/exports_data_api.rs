@@ -103,6 +103,7 @@ async fn state_with_upstreams(harness: &Harness, volume_url: &str, bucket_url: &
     AppState {
         db_conn: harness.db.clone(),
         agent_db: harness.db.clone(),
+        agent_log_db: harness.db.clone(),
         service_client,
         default_org_id: harness.org_id,
         agent_stream_registry: routes::agent_stream::AgentStreamRegistry::new(),
