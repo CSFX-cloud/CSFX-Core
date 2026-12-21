@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::Result;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use entity::entities::failover_events;
@@ -81,6 +83,22 @@ pub async fn find_open(
         .await?;
 
     Ok(row)
+}
+
+pub type OpenEvents = HashMap<(Uuid, String), failover_events::Model>;
+
+pub async fn open_by_agent(db: &DatabaseConnection) -> Result<OpenEvents> {
+    let rows = failover_events::Entity::find()
+        .filter(failover_events::Column::AgentId.is_not_null())
+        .filter(failover_events::Column::Status.eq("open"))
+        .order_by_asc(failover_events::Column::CreatedAt)
+        .all(db)
+        .await?;
+
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| Some(((row.agent_id?, row.event_type.clone()), row)))
+        .collect())
 }
 
 pub async fn resolve(db: &DatabaseConnection, event_id: Uuid) -> Result<()> {

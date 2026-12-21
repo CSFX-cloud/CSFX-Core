@@ -19,6 +19,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Database, DatabaseConnection, EntityTrait, QueryFilter, Set,
 };
 use serde_json::{json, Value};
+use shared::leader::LeaderLease;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -325,4 +326,20 @@ pub async fn retire_fleet(db: &DatabaseConnection) {
         .exec(db)
         .await
         .expect("fleet must be retirable");
+}
+
+pub async fn elected_leader() -> LeaderLease {
+    let endpoints = std::env::var("ETCD_ENDPOINTS").expect("ETCD_ENDPOINTS must be set");
+    let etcd = etcd_client::Client::connect(endpoints.split(',').collect::<Vec<_>>(), None)
+        .await
+        .expect("etcd must be reachable");
+    let key = format!("/csfx/test/failover-controller/{}", Uuid::new_v4());
+    let leader = LeaderLease::new(etcd, key, Uuid::new_v4().to_string()).spawn();
+    for _ in 0..100 {
+        if leader.is_leader() {
+            return leader;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("leadership was not acquired");
 }

@@ -1,3 +1,4 @@
+pub mod alerting;
 pub mod database_health;
 pub mod eviction;
 pub mod failover;

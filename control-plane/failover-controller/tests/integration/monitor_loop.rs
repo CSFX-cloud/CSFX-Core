@@ -4,29 +4,12 @@ use entity::entities::agents;
 use failover_controller::db::events;
 use failover_controller::services::monitor;
 use sea_orm::{DatabaseConnection, EntityTrait};
-use shared::leader::LeaderLease;
 use uuid::Uuid;
 
 use crate::common::{
-    database, insert_agent, insert_metric, insert_workload, mock_url, recorded_calls, retire_fleet,
-    WorkloadSpec, STALE_LOCK,
+    database, elected_leader, insert_agent, insert_metric, insert_workload, mock_url,
+    recorded_calls, retire_fleet, WorkloadSpec, STALE_LOCK,
 };
-
-async fn elected_leader() -> LeaderLease {
-    let endpoints = std::env::var("ETCD_ENDPOINTS").expect("ETCD_ENDPOINTS must be set");
-    let etcd = etcd_client::Client::connect(endpoints.split(',').collect::<Vec<_>>(), None)
-        .await
-        .expect("etcd must be reachable");
-    let key = format!("/csfx/test/failover-controller/{}", Uuid::new_v4());
-    let leader = LeaderLease::new(etcd, key, Uuid::new_v4().to_string()).spawn();
-    for _ in 0..100 {
-        if leader.is_leader() {
-            return leader;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("leadership was not acquired");
-}
 
 async fn status_of(db: &DatabaseConnection, id: Uuid) -> String {
     agents::Entity::find_by_id(id)

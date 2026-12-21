@@ -2,7 +2,7 @@ use chrono::Utc;
 use entity::entities::agents;
 use sea_orm::DatabaseConnection;
 
-use crate::db::events;
+use crate::db::events::{self, OpenEvents};
 
 struct StatusRule {
     status: &'static str,
@@ -68,21 +68,9 @@ async fn announce_recovery(db: &DatabaseConnection, agent: &agents::Model) {
     );
 }
 
-pub async fn check_agent(db: &DatabaseConnection, agent: &agents::Model) {
+pub async fn check_agent(db: &DatabaseConnection, agent: &agents::Model, open: &OpenEvents) {
     for rule in RULES {
-        let existing = match events::find_open(db, agent.id, rule.event_type).await {
-            Ok(v) => v,
-            Err(e) => {
-                crate::log_error!(
-                    "status_alerts",
-                    &format!(
-                        "Failed to query open event agent_id={} event={} err={}",
-                        agent.id, rule.event_type, e
-                    )
-                );
-                continue;
-            }
-        };
+        let existing = open.get(&(agent.id, rule.event_type.to_string()));
 
         match (agent.status == rule.status, existing) {
             (true, None) => {

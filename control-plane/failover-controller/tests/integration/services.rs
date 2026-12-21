@@ -1,4 +1,4 @@
-use failover_controller::db::events;
+use failover_controller::db::{agent_metrics, events};
 use failover_controller::services::eviction::{pick_victim, Pressure};
 use failover_controller::services::{hardware_alerts, status_alerts};
 use serde_json::json;
@@ -181,18 +181,31 @@ async fn open_types(db: &sea_orm::DatabaseConnection, agent_id: Uuid) -> Vec<&'s
     found
 }
 
+async fn check_hardware(db: &sea_orm::DatabaseConnection, agent: &entity::entities::agents::Model) {
+    let open = events::open_by_agent(db).await.unwrap();
+    let floors = agent_metrics::sustained_floors(db, hardware_alerts::SUSTAINED_WINDOW_SECS)
+        .await
+        .unwrap();
+    hardware_alerts::check_agent(db, agent, &open, floors.get(&agent.id)).await;
+}
+
+async fn check_status(db: &sea_orm::DatabaseConnection, agent: &entity::entities::agents::Model) {
+    let open = events::open_by_agent(db).await.unwrap();
+    status_alerts::check_agent(db, agent, &open).await;
+}
+
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn hardware_alerts_open_once_and_resolve_on_recovery() {
     let db = database().await;
     let agent = insert_agent(&db, "Online", Some(0), None).await;
-    hardware_alerts::check_agent(&db, &agent).await;
+    check_hardware(&db, &agent).await;
     assert!(open_types(&db, agent.id).await.is_empty());
 
     insert_metric(&db, agent.id, (95.0, 95.0, 50.0), 20).await;
     insert_metric(&db, agent.id, (96.0, 99.0, 50.0), 10).await;
-    hardware_alerts::check_agent(&db, &agent).await;
-    hardware_alerts::check_agent(&db, &agent).await;
+    check_hardware(&db, &agent).await;
+    check_hardware(&db, &agent).await;
     assert_eq!(
         open_types(&db, agent.id).await,
         vec!["high_cpu", "high_memory"]
@@ -204,7 +217,7 @@ async fn hardware_alerts_open_once_and_resolve_on_recovery() {
     assert_eq!(cpu.message.as_deref(), Some("CPU usage above 90% for 5m"));
 
     insert_metric(&db, agent.id, (10.0, 10.0, 10.0), 1).await;
-    hardware_alerts::check_agent(&db, &agent).await;
+    check_hardware(&db, &agent).await;
     assert!(open_types(&db, agent.id).await.is_empty());
 }
 
@@ -213,8 +226,8 @@ async fn hardware_alerts_open_once_and_resolve_on_recovery() {
 async fn status_alerts_follow_agent_status() {
     let db = database().await;
     let mut agent = insert_agent(&db, "Offline", Some(400), None).await;
-    status_alerts::check_agent(&db, &agent).await;
-    status_alerts::check_agent(&db, &agent).await;
+    check_status(&db, &agent).await;
+    check_status(&db, &agent).await;
     let open = events::find_open(&db, agent.id, "offline")
         .await
         .unwrap()
@@ -224,7 +237,7 @@ async fn status_alerts_follow_agent_status() {
 
     agent.status = "Degraded".to_string();
     agent.last_heartbeat = None;
-    status_alerts::check_agent(&db, &agent).await;
+    check_status(&db, &agent).await;
     assert!(events::find_open(&db, agent.id, "offline")
         .await
         .unwrap()
@@ -239,7 +252,7 @@ async fn status_alerts_follow_agent_status() {
     );
 
     agent.status = "Online".to_string();
-    status_alerts::check_agent(&db, &agent).await;
+    check_status(&db, &agent).await;
     assert!(events::find_open(&db, agent.id, "degraded")
         .await
         .unwrap()
