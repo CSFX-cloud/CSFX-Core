@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use shared::helper_socket;
 use uuid::Uuid;
 
+const TIB: f64 = (1u64 << 40) as f64;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OsdCounts {
     pub num_osds: u32,
@@ -87,6 +89,16 @@ pub async fn osd_safe_to_destroy(id: u32) -> Result<bool> {
     Ok(request(&format!("osd-safe {id}")).await?.trim() == "yes")
 }
 
+pub async fn osd_reweight(id: u32, bytes: u64) -> Result<()> {
+    request(&format!("osd-reweight {id} {}", crush_weight(bytes)))
+        .await
+        .map(drop)
+}
+
+fn crush_weight(bytes: u64) -> String {
+    format!("{:.5}", bytes as f64 / TIB)
+}
+
 pub async fn osd_purge(id: u32) -> Result<()> {
     request(&format!("osd-purge {id}")).await.map(drop)
 }
@@ -126,6 +138,12 @@ mod tests {
         assert_eq!(status.health.status, "HEALTH_WARN");
         assert_eq!(status.osdmap.num_up_osds, 2);
         assert_eq!(status.pgmap.bytes_total, 100);
+    }
+
+    #[test]
+    fn crush_weights_are_capacities_in_tib() {
+        assert_eq!(crush_weight(1 << 40), "1.00000");
+        assert_eq!(crush_weight(16 << 30), "0.01562");
     }
 
     #[test]

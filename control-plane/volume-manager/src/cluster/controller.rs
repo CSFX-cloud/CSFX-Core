@@ -122,6 +122,7 @@ async fn maintain_osd(db: &DatabaseConnection, node: &NodeView, cap: Option<u64>
         None => Ok(()),
         Some(OsdAdjustment::Grow(bytes)) => {
             store::set_osd_file_bytes(db, node.agent_id, bytes).await?;
+            helper::osd_reweight(osd_id, bytes).await?;
             log_info!(
                 "ceph_cluster",
                 &format!("Growing file osd osd_id={osd_id} bytes={bytes}")
