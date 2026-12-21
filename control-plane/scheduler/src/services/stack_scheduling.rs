@@ -2,6 +2,7 @@ use entity::entities::workloads;
 use std::collections::HashMap;
 use uuid::Uuid;
 
+use crate::db::placement_spec::PlacementSpec;
 use crate::models::compose::{ComposeServiceSpec, CreateStackRequest, CreateStackResponse};
 use crate::models::workload::{
     CreateWorkloadRequest, CreateWorkloadResponse, RuntimeClass, TopologySpread,
@@ -164,6 +165,7 @@ impl SchedulerService {
             created.push(self.create_with_guest_ip(&req).await?);
         }
 
+        let created: Vec<PlacementSpec> = created.into_iter().map(PlacementSpec::from).collect();
         let mut agents = self.schedulable_agents().await?;
         let placements = self.place_batch(&created, &mut agents, None).await?;
 

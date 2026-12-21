@@ -6,6 +6,7 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
+use super::placement_spec::PlacementSpec;
 use crate::models::workload::{Named, WorkloadStatus};
 
 const RETRY_BATCH_SIZE: u64 = 1000;
@@ -17,7 +18,7 @@ pub struct Unplaced {
     pub reason: Option<String>,
 }
 
-pub async fn get_due(db: &DatabaseConnection) -> Result<Vec<workloads::Model>, DbErr> {
+pub async fn get_due(db: &DatabaseConnection) -> Result<Vec<PlacementSpec>, DbErr> {
     workloads::Entity::find()
         .filter(workloads::Column::Status.eq(WorkloadStatus::Pending.name()))
         .filter(workloads::Column::AssignedAgentId.is_null())
@@ -33,6 +34,7 @@ pub async fn get_due(db: &DatabaseConnection) -> Result<Vec<workloads::Model>, D
         )
         .order_by_asc(workloads::Column::CreatedAt)
         .limit(RETRY_BATCH_SIZE)
+        .into_partial_model()
         .all(db)
         .await
 }

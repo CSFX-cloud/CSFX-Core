@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::db::agents::pinned_agent;
 use crate::db::pending::Unplaced;
+use crate::db::placement_spec::PlacementSpec;
 use crate::models::workload::{
     node_ports_of, AgentResources, CreateWorkloadRequest, CreateWorkloadResponse, Named,
     TopologySpread, VolumeMount, WorkloadStatus,
@@ -108,6 +109,7 @@ impl SchedulerService {
         req: CreateWorkloadRequest,
         replaced: Option<Uuid>,
     ) -> Result<CreateWorkloadResponse, String> {
+        let workload = PlacementSpec::from(workload);
         let agents = self.schedulable_agents().await?;
         let pinned = self
             .resolve_volume_affinity(&request_volume_ids(&req), Some(workload.id))
@@ -159,7 +161,7 @@ impl SchedulerService {
 
     pub(crate) async fn place_batch(
         &self,
-        workloads: &[workloads::Model],
+        workloads: &[PlacementSpec],
         agents: &mut [AgentResources],
         expected_agent: Option<Uuid>,
     ) -> Result<Vec<Option<Uuid>>, String> {
@@ -215,7 +217,7 @@ impl SchedulerService {
 
     async fn place_next(
         &self,
-        workload: &workloads::Model,
+        workload: &PlacementSpec,
         preferred: Option<&HashSet<Uuid>>,
         volumes: &HashMap<Uuid, volumes::Model>,
         agents: &mut [AgentResources],
@@ -306,7 +308,7 @@ impl SchedulerService {
 
     async fn assign_workload(
         &self,
-        workload: &workloads::Model,
+        workload: &PlacementSpec,
         agent_id: Uuid,
         expected_agent: Option<Uuid>,
     ) -> Result<bool, String> {
@@ -361,14 +363,7 @@ impl SchedulerService {
         let mut agents = self.schedulable_agents().await?;
         agents.retain(|a| a.agent_id != dead_agent_id);
 
-        let mut stranded = Vec::with_capacity(workload_ids.len());
-        for &workload_id in workload_ids {
-            let workload = crate::db::workloads::get_by_id(&self.db, workload_id)
-                .await
-                .map_err(|e| format!("Failed to fetch workload: {}", e))?
-                .ok_or_else(|| format!("Workload {} not found", workload_id))?;
-            stranded.push(workload);
-        }
+        let stranded = self.stranded_specs(workload_ids).await?;
 
         let placements = self
             .place_batch(&stranded, &mut agents, Some(dead_agent_id))
@@ -381,6 +376,25 @@ impl SchedulerService {
                 response_for(workload.id, placed, "Workload rescheduled to agent")
             })
             .collect())
+    }
+
+    async fn stranded_specs(&self, workload_ids: &[Uuid]) -> Result<Vec<PlacementSpec>, String> {
+        let found: HashMap<Uuid, PlacementSpec> =
+            crate::db::placement_spec::get_by_ids(&self.db, workload_ids)
+                .await
+                .map_err(|e| format!("Failed to fetch workloads: {}", e))?
+                .into_iter()
+                .map(|spec| (spec.id, spec))
+                .collect();
+        workload_ids
+            .iter()
+            .map(|id| {
+                found
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(|| format!("Workload {} not found", id))
+            })
+            .collect()
     }
 
     async fn release_to_pending(&self, workload_id: Uuid, agent_id: Uuid) -> Result<(), String> {
@@ -433,7 +447,7 @@ async fn rolled_back(transaction: DatabaseTransaction) -> Result<bool, String> {
 
 async fn claim_volumes(
     db: &impl ConnectionTrait,
-    workload: &workloads::Model,
+    workload: &PlacementSpec,
     agent_id: Uuid,
 ) -> Result<bool, String> {
     let volume_ids = volume_ids_of(workload);
@@ -454,7 +468,7 @@ async fn claim_volumes(
     Ok(claimed)
 }
 
-fn volume_ids_of(workload: &workloads::Model) -> Vec<Uuid> {
+fn volume_ids_of(workload: &PlacementSpec) -> Vec<Uuid> {
     workload
         .volume_mounts
         .as_ref()
@@ -489,7 +503,7 @@ pub(crate) fn request_volume_ids(req: &CreateWorkloadRequest) -> Vec<Uuid> {
 }
 
 fn demand_for<'a>(
-    workload: &'a workloads::Model,
+    workload: &'a PlacementSpec,
     preferred_agents: Option<&'a HashSet<Uuid>>,
     pinned_agent: Option<Uuid>,
 ) -> Demand<'a> {
@@ -546,7 +560,7 @@ pub(crate) fn response_for(
 }
 
 fn unplaceable_message(
-    workload: &workloads::Model,
+    workload: &PlacementSpec,
     demand: &Demand,
     agents: &[AgentResources],
 ) -> String {

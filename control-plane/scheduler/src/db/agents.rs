@@ -356,4 +356,14 @@ mod tests {
             Some(home)
         );
     }
+
+    #[test]
+    fn mounts_pinned_to_different_nodes_are_rejected() {
+        let first = volume(Some(Uuid::new_v4()), None, None);
+        let second = volume(Some(Uuid::new_v4()), None, None);
+        let ids = [first.id, second.id];
+        let volumes = HashMap::from([(first.id, first), (second.id, second)]);
+        assert!(pinned_agent(&ids, &volumes, None).is_err());
+        assert!(pinned_agent(&ids[..1], &volumes, None).unwrap().is_some());
+    }
 }
