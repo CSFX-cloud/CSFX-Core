@@ -9,7 +9,7 @@ pub fn ceiling(base: Duration, cap: Duration, attempt: u32) -> Duration {
     base.checked_mul(factor).unwrap_or(cap).min(cap)
 }
 
-fn random_unit() -> f64 {
+pub fn random_unit() -> f64 {
     let mut bytes = [0u8; 8];
     SystemRandom::new()
         .fill(&mut bytes)

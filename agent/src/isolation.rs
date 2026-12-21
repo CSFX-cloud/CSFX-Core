@@ -1,3 +1,4 @@
+use crate::backoff;
 use crate::wireguard::{self, Peer};
 use std::time::Duration;
 use tokio::net::TcpStream;
@@ -5,6 +6,7 @@ use tokio::task::JoinSet;
 use tracing::warn;
 
 const PROBE_PORT: u16 = 9;
+const PROBE_SAMPLE_SIZE: usize = 8;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub async fn isolated_from_peers() -> bool {
@@ -15,7 +17,7 @@ pub async fn isolated_from_peers() -> bool {
             return false;
         }
     };
-    let targets = probe_targets(&peers);
+    let targets = sample(probe_targets(&peers), PROBE_SAMPLE_SIZE);
     if targets.is_empty() {
         return false;
     }
@@ -29,6 +31,17 @@ fn probe_targets(peers: &[Peer]) -> Vec<String> {
         .filter_map(|peer| peer.allowed_ips.split('/').next())
         .map(|address| format!("{address}:{PROBE_PORT}"))
         .collect()
+}
+
+fn sample(mut targets: Vec<String>, limit: usize) -> Vec<String> {
+    let count = limit.min(targets.len());
+    for index in 0..count {
+        let remaining = targets.len() - index;
+        let offset = (backoff::random_unit() * remaining as f64) as usize;
+        targets.swap(index, index + offset);
+    }
+    targets.truncate(count);
+    targets
 }
 
 async fn any_reachable(targets: Vec<String>) -> bool {
@@ -71,6 +84,23 @@ mod tests {
             peer(None, "10.200.0.9/32"),
         ];
         assert_eq!(probe_targets(&peers), vec!["10.100.0.3:9".to_string()]);
+    }
+
+    #[test]
+    fn a_probe_round_takes_at_most_the_sample_size_of_distinct_targets() {
+        let targets: Vec<String> = (0..100).map(|n| n.to_string()).collect();
+        let mut sampled = sample(targets.clone(), PROBE_SAMPLE_SIZE);
+        assert!(sampled.iter().all(|target| targets.contains(target)));
+        sampled.sort();
+        sampled.dedup();
+        assert_eq!(sampled.len(), PROBE_SAMPLE_SIZE);
+    }
+
+    #[test]
+    fn small_meshes_are_probed_completely() {
+        let mut sampled = sample(vec!["a".to_string(), "b".to_string()], PROBE_SAMPLE_SIZE);
+        sampled.sort();
+        assert_eq!(sampled, vec!["a".to_string(), "b".to_string()]);
     }
 
     #[tokio::test]
