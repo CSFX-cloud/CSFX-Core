@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use nix::mount::{MsFlags, mount, umount};
 use nix::unistd::sync;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use crate::container::{CONTAINER_BUNDLE_PATH, CONTAINER_ROOTFS_DIR};
 use crate::mmds::MmdsVolume;
@@ -26,6 +26,15 @@ pub(crate) fn mount_volume(volume: &MmdsVolume) -> Result<()> {
         .is_ok()
         {
             info!(device = %volume.device, mount_path = ?host_mount_path, fstype = %fstype, "Volume mounted");
+            match remove_fresh_lost_and_found(&host_mount_path) {
+                Ok(true) => {
+                    info!(mount_path = ?host_mount_path, "Empty lost+found removed from fresh volume")
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    warn!(mount_path = ?host_mount_path, error = %e, "Failed to clear fresh volume")
+                }
+            }
             return Ok(());
         }
     }
@@ -34,6 +43,19 @@ pub(crate) fn mount_volume(volume: &MmdsVolume) -> Result<()> {
         "failed to mount device {} with any known filesystem type",
         volume.device
     )
+}
+
+fn remove_fresh_lost_and_found(mount_path: &std::path::Path) -> std::io::Result<bool> {
+    let mut entries = std::fs::read_dir(mount_path)?;
+    let only_lost_and_found = matches!(
+        (entries.next(), entries.next()),
+        (Some(Ok(entry)), None) if entry.file_name() == "lost+found"
+    );
+    if !only_lost_and_found {
+        return Ok(false);
+    }
+    std::fs::remove_dir(mount_path.join("lost+found"))?;
+    Ok(true)
 }
 
 pub(crate) fn volume_mount_points() -> Vec<String> {
@@ -60,4 +82,38 @@ pub(crate) fn flush_volumes() {
         }
     }
     sync();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fresh_dir(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("csfx-guest-volume-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("lost+found")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_lone_empty_lost_and_found_is_removed() {
+        let dir = fresh_dir("lone");
+        assert!(remove_fresh_lost_and_found(&dir).unwrap());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        assert!(!remove_fresh_lost_and_found(&dir).unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn volumes_with_data_or_recovered_files_are_left_alone() {
+        let dir = fresh_dir("data");
+        std::fs::write(dir.join("PG_VERSION"), "16").unwrap();
+        assert!(!remove_fresh_lost_and_found(&dir).unwrap());
+        std::fs::remove_file(dir.join("PG_VERSION")).unwrap();
+        std::fs::write(dir.join("lost+found").join("#12"), "x").unwrap();
+        assert!(remove_fresh_lost_and_found(&dir).is_err());
+        assert!(dir.join("lost+found").join("#12").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
