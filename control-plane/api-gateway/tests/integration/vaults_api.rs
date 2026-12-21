@@ -466,12 +466,12 @@ async fn secret_name_rule_is_enforced_by_the_gateway() {
     for invalid in ["[A-Z", &"a".repeat(201)] {
         assert_eq!(rule(json!(invalid)).await.0, StatusCode::BAD_REQUEST);
     }
-    let (status, saved) = rule(json!("[A-Z][A-Z0-9_]*")).await;
+    let (status, saved) = rule(json!("[^q]*")).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(saved["secret_name_pattern"], "[A-Z][A-Z0-9_]*");
+    assert_eq!(saved["secret_name_pattern"], "[^q]*");
     assert_eq!(harness.get(SETTINGS).await.1, saved);
 
-    let lower = json!({"name": "github_token", "value": "x"});
+    let lower = json!({"name": "quota_token", "value": "x"});
     assert_eq!(
         harness.post(&secrets, lower).await.0,
         StatusCode::BAD_REQUEST
@@ -483,7 +483,7 @@ async fn secret_name_rule_is_enforced_by_the_gateway() {
         rule(Value::Null).await.1["secret_name_pattern"],
         Value::Null
     );
-    let relaxed = json!({"name": "github_token", "value": "x"});
+    let relaxed = json!({"name": "quota_token", "value": "x"});
     assert_eq!(harness.post(&secrets, relaxed).await.0, StatusCode::CREATED);
 }
 

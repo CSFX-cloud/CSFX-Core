@@ -27,6 +27,13 @@ function jitter(base) {
     return Math.max(1, base + (Math.random() - 0.5) * 6);
 }
 
+function trendBucket(count) {
+    const error = Math.round(count * 0.1);
+    const warn = Math.round(count * 0.2);
+    const debug = Math.round(count * 0.1);
+    return { count, levels: { ERROR: error, WARN: warn, DEBUG: debug, INFO: count - error - warn - debug } };
+}
+
 function agent(node) {
     return {
         id: node.id,
@@ -362,7 +369,7 @@ const routes = {
     "GET /api/system/stats/usage": (_body, response, query) => send(response, 200, usageHistory(query.get("range"))),
     "GET /api/logs": (_body, response) => send(response, 200, { entries: LOGS, total: 19756, has_more: true }),
     "GET /api/logs/trend": (_body, response) =>
-        send(response, 200, Array.from({ length: 60 }, (_, index) => ({ start: new Date(Date.now() - (60 - index) * 60_000).toISOString(), count: 20 + Math.round(Math.abs(Math.sin(index / 4)) * 60) }))),
+        send(response, 200, Array.from({ length: 60 }, (_, index) => ({ start: new Date(Date.now() - (60 - index) * 60_000).toISOString(), ...trendBucket(20 + Math.round(Math.abs(Math.sin(index / 4)) * 60)) }))),
     "GET /api/logs/facets": (_body, response) => send(response, 200, LOG_FACETS),
     "GET /api/admin/settings/ssh": (_body, response) => send(response, 200, { enabled: false, expires_at: null, effective: false }),
     "GET /api/ssh/certificates": (_body, response) => send(response, 200, SSH_REQUESTS),

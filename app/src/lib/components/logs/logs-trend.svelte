@@ -15,7 +15,7 @@
     const position = $derived(points.length > 1 && hoverIndex !== null ? hoverIndex / (points.length - 1) : 0);
     const shift = $derived(position < EDGE_FRACTION ? "0%" : position > 1 - EDGE_FRACTION ? "-100%" : "-50%");
 
-    const ACTIVE_COLOR = "var(--chart-cpu)";
+    const ACTIVE_COLOR = "var(--ink-soft)";
     const EMPTY_COLOR = "var(--border-200)";
 
     function segments(point: LogsTrendPoint): { key: string; color: string; count: number }[] {

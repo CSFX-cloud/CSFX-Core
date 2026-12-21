@@ -174,6 +174,24 @@ async fn trend_buckets_cover_the_window() {
         .map(|point| point["count"].as_i64().unwrap())
         .sum();
     assert_eq!(total, 3);
+    for point in points {
+        let by_level: i64 = point["levels"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|count| count.as_i64().unwrap())
+            .sum();
+        assert_eq!(by_level, point["count"].as_i64().unwrap());
+    }
+    let level_total = |level: &str| -> i64 {
+        points
+            .iter()
+            .map(|point| point["levels"][level].as_i64().unwrap_or(0))
+            .sum()
+    };
+    assert_eq!(level_total("ERROR"), 1);
+    assert_eq!(level_total("WARN"), 1);
+    assert_eq!(level_total("INFO"), 1);
 
     let window = format!(
         "/api/logs/trend?service={service}&from={}&to={}",
