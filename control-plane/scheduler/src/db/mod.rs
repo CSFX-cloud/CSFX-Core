@@ -1,4 +1,6 @@
 pub mod agents;
+pub mod pending;
+pub mod placement_spec;
 pub mod reported_status;
 pub mod resource_groups;
 mod workload_env;

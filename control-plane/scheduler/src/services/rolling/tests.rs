@@ -73,6 +73,8 @@ fn sample_workload() -> workloads::Model {
         retire_after: None,
         rollout_error: None,
         status_reason: None,
+        placement_attempts: 0,
+        next_attempt_at: None,
         ports: None,
         volume_mounts: None,
         status: "running".to_string(),

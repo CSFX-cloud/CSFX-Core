@@ -1,9 +1,10 @@
 use entity::entities::{agent_metrics, agents, volumes, workloads};
 use sea_orm::{
+    sea_query::{Alias, Expr, SimpleExpr},
     ColumnTrait, DatabaseBackend, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    Statement,
+    QuerySelect, Select, Statement,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::models::workload::{node_ports_of, AgentResources};
@@ -47,38 +48,70 @@ struct Reservation {
 async fn get_reserved_by_agent(
     db: &DatabaseConnection,
 ) -> Result<HashMap<Uuid, Reservation>, sea_orm::DbErr> {
-    let active = workloads::Entity::find()
+    let mut reserved = get_reserved_resources(db).await?;
+    for (agent_id, workload_id, ports) in get_held_ports(db).await? {
+        reserved.entry(agent_id).or_default().node_ports.extend(
+            node_ports_of(&ports)
+                .into_iter()
+                .map(|port| (port, workload_id)),
+        );
+    }
+    Ok(reserved)
+}
+
+fn active_placements() -> Select<workloads::Entity> {
+    workloads::Entity::find()
         .filter(workloads::Column::AssignedAgentId.is_not_null())
         .filter(workloads::Column::Status.is_in(ACTIVE_STATUSES))
+}
+
+fn total(column: workloads::Column, sql_type: &str) -> SimpleExpr {
+    Expr::col(column).sum().cast_as(Alias::new(sql_type))
+}
+
+async fn get_reserved_resources(
+    db: &DatabaseConnection,
+) -> Result<HashMap<Uuid, Reservation>, sea_orm::DbErr> {
+    let groups: Vec<(Uuid, Option<String>, i32, i64, i64, i64)> = active_placements()
+        .select_only()
+        .column(workloads::Column::AssignedAgentId)
+        .column(workloads::Column::SpreadKey)
+        .column_as(total(workloads::Column::CpuMillicores, "integer"), "cpu")
+        .column_as(total(workloads::Column::MemoryBytes, "bigint"), "memory")
+        .column_as(total(workloads::Column::DiskBytes, "bigint"), "disk")
+        .column_as(workloads::Column::Id.count(), "replicas")
+        .group_by(workloads::Column::AssignedAgentId)
+        .group_by(workloads::Column::SpreadKey)
+        .into_tuple()
         .all(db)
         .await?;
 
     let mut reserved: HashMap<Uuid, Reservation> = HashMap::new();
-    for workload in active {
-        let Some(agent_id) = workload.assigned_agent_id else {
-            continue;
-        };
+    for (agent_id, spread_key, cpu, memory, disk, replicas) in groups {
         let entry = reserved.entry(agent_id).or_default();
-        entry.cpu_millicores += workload.cpu_millicores;
-        entry.memory_bytes += workload.memory_bytes;
-        entry.disk_bytes += workload.disk_bytes;
-        if workload.desired_state != "stopped" {
-            entry.node_ports.extend(
-                workload
-                    .ports
-                    .as_ref()
-                    .map(node_ports_of)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|port| (port, workload.id)),
-            );
-        }
-        if let Some(key) = workload.spread_key {
-            *entry.spread_counts.entry(key).or_default() += 1;
+        entry.cpu_millicores += cpu;
+        entry.memory_bytes += memory;
+        entry.disk_bytes += disk;
+        if let Some(key) = spread_key {
+            entry.spread_counts.insert(key, replicas as u32);
         }
     }
-
     Ok(reserved)
+}
+
+async fn get_held_ports(
+    db: &DatabaseConnection,
+) -> Result<Vec<(Uuid, Uuid, serde_json::Value)>, sea_orm::DbErr> {
+    active_placements()
+        .filter(workloads::Column::DesiredState.ne("stopped"))
+        .filter(workloads::Column::Ports.is_not_null())
+        .select_only()
+        .column(workloads::Column::AssignedAgentId)
+        .column(workloads::Column::Id)
+        .column(workloads::Column::Ports)
+        .into_tuple()
+        .all(db)
+        .await
 }
 
 fn allocatable(total: f64, ratio: f64) -> f64 {
@@ -176,30 +209,67 @@ pub async fn get_role(
     Ok(agent.map(|agent| agent.role))
 }
 
-pub async fn get_agents_hosting_resource_group(
+pub async fn get_agents_hosting_resource_groups(
     db: &DatabaseConnection,
-    resource_group_id: Uuid,
-) -> Result<std::collections::HashSet<Uuid>, sea_orm::DbErr> {
-    let rows = workloads::Entity::find()
-        .filter(workloads::Column::ResourceGroupId.eq(resource_group_id))
-        .filter(workloads::Column::AssignedAgentId.is_not_null())
-        .filter(workloads::Column::Status.is_in(ACTIVE_STATUSES))
+    resource_group_ids: &[Uuid],
+) -> Result<HashMap<Uuid, HashSet<Uuid>>, sea_orm::DbErr> {
+    let mut hosting: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    if resource_group_ids.is_empty() {
+        return Ok(hosting);
+    }
+    let pairs: Vec<(Uuid, Uuid)> = active_placements()
+        .filter(workloads::Column::ResourceGroupId.is_in(resource_group_ids.iter().copied()))
+        .select_only()
+        .column(workloads::Column::ResourceGroupId)
+        .column(workloads::Column::AssignedAgentId)
+        .distinct()
+        .into_tuple()
         .all(db)
         .await?;
+    for (resource_group_id, agent_id) in pairs {
+        hosting
+            .entry(resource_group_id)
+            .or_default()
+            .insert(agent_id);
+    }
+    Ok(hosting)
+}
 
-    Ok(rows
+pub async fn get_volumes(
+    db: &DatabaseConnection,
+    volume_ids: &[Uuid],
+) -> Result<HashMap<Uuid, volumes::Model>, sea_orm::DbErr> {
+    if volume_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(volumes::Entity::find()
+        .filter(volumes::Column::Id.is_in(volume_ids.iter().copied()))
+        .all(db)
+        .await?
         .into_iter()
-        .filter_map(|w| w.assigned_agent_id)
+        .map(|volume| (volume.id, volume))
         .collect())
 }
 
-pub async fn get_volume_agent(
-    db: &DatabaseConnection,
-    volume_id: Uuid,
+pub fn pinned_agent(
+    volume_ids: &[Uuid],
+    volumes: &HashMap<Uuid, volumes::Model>,
     workload_id: Option<Uuid>,
-) -> Result<Option<Uuid>, sea_orm::DbErr> {
-    let volume = volumes::Entity::find_by_id(volume_id).one(db).await?;
-    Ok(volume.and_then(|volume| volume_pin(&volume, workload_id)))
+) -> Result<Option<Uuid>, String> {
+    let mut pins = volume_ids
+        .iter()
+        .filter_map(|id| volumes.get(id))
+        .filter_map(|volume| volume_pin(volume, workload_id));
+    let Some(pinned) = pins.next() else {
+        return Ok(None);
+    };
+    match pins.find(|other| *other != pinned) {
+        Some(other) => Err(format!(
+            "Volume mounts require conflicting agents: {} vs {}",
+            pinned, other
+        )),
+        None => Ok(Some(pinned)),
+    }
 }
 
 fn volume_pin(volume: &volumes::Model, workload_id: Option<Uuid>) -> Option<Uuid> {
@@ -285,5 +355,15 @@ mod tests {
             volume_pin(&volume(None, None, Some(home)), None),
             Some(home)
         );
+    }
+
+    #[test]
+    fn mounts_pinned_to_different_nodes_are_rejected() {
+        let first = volume(Some(Uuid::new_v4()), None, None);
+        let second = volume(Some(Uuid::new_v4()), None, None);
+        let ids = [first.id, second.id];
+        let volumes = HashMap::from([(first.id, first), (second.id, second)]);
+        assert!(pinned_agent(&ids, &volumes, None).is_err());
+        assert!(pinned_agent(&ids[..1], &volumes, None).unwrap().is_some());
     }
 }

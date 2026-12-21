@@ -190,6 +190,11 @@ async fn move_workload(
             workloads::Column::StatusReason,
             Expr::value(Option::<String>::None),
         )
+        .col_expr(workloads::Column::PlacementAttempts, Expr::value(0))
+        .col_expr(
+            workloads::Column::NextAttemptAt,
+            Expr::value(Option::<chrono::NaiveDateTime>::None),
+        )
         .col_expr(
             workloads::Column::UpdatedAt,
             Expr::value(Utc::now().naive_utc()),
@@ -317,14 +322,6 @@ pub async fn delete_by_stack_id(
         .exec(db)
         .await?;
     Ok(())
-}
-
-pub async fn get_pending(db: &DatabaseConnection) -> Result<Vec<workloads::Model>, sea_orm::DbErr> {
-    workloads::Entity::find()
-        .filter(workloads::Column::Status.eq(WorkloadStatus::Pending.name()))
-        .filter(workloads::Column::AssignedAgentId.is_null())
-        .all(db)
-        .await
 }
 
 pub async fn replacement_for(
