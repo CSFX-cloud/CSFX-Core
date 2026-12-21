@@ -106,8 +106,8 @@ pub const SERVICE_ROLES: &[ServiceRole] = &[
     },
     ServiceRole {
         name: "csfx_volume_manager",
-        write: &["volume_snapshots", "volumes"],
-        read: &[],
+        write: &["ceph_cluster", "ceph_nodes", "volume_snapshots", "volumes"],
+        read: &["agents", "system_settings"],
         append: &[],
         execute: &[],
         reads_everything: false,
