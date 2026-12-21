@@ -46,6 +46,7 @@ impl Reconciler {
         let mounted = self.volumes.lock().await;
         if volumes
             .iter()
+            .filter(|volume| !volume.node_local)
             .all(|volume| mounted.contains_key(&volume.id))
         {
             return;
