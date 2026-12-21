@@ -7,6 +7,7 @@ use tracing::info;
 
 pub use units::{grow_filesystem, grow_filesystem_in_unit, map_device, run_in_unit, unmap_device};
 
+mod local;
 mod units;
 
 const MAP_LOCK_TIMEOUT_SECS: u64 = 30;
@@ -147,6 +148,9 @@ async fn unmap_image_device(device: &str) -> Result<()> {
 }
 
 pub async fn list_mapped() -> Result<Vec<MappedImage>> {
+    if let Some(dir) = local::volume_dir() {
+        return local::list_attached(&dir).await;
+    }
     let output = Command::new("rbd")
         .args(["showmapped", "--format", "json"])
         .output()
@@ -241,6 +245,12 @@ async fn device_bytes(device: &str) -> Result<u64> {
 pub async fn grow_image_to(pool: &str, image: &str, device: &str, size_gb: u64) -> Result<bool> {
     if device_bytes(device).await? >= size_gb * BYTES_PER_GB {
         return Ok(false);
+    }
+
+    if let Some(dir) = local::volume_dir() {
+        local::ensure_image_size(&dir, pool, image, size_gb).await?;
+        units::start_image_unit(units::MAP_UNIT_PREFIX, pool, image).await?;
+        return Ok(true);
     }
 
     info!(pool = %pool, image = %image, size_gb = size_gb, "Growing RBD image");

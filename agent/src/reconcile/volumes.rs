@@ -136,7 +136,13 @@ async fn attach_volume_device(
 
     let device = match adopted {
         Some(mapped) => mapped.device.clone(),
-        None => match rbd::map_device(&volume.pool, &volume.image_name).await {
+        None => match rbd::map_device(
+            &volume.pool,
+            &volume.image_name,
+            u64::try_from(volume.size_gb).unwrap_or_default(),
+        )
+        .await
+        {
             Ok(device) => device,
             Err(e) => {
                 warn!(volume_id = %volume.id, error = %e, "Failed to map RBD device");

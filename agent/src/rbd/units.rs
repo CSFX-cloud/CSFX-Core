@@ -1,16 +1,20 @@
 use anyhow::{bail, ensure, Context, Result};
 use std::path::Path;
 
-use super::{is_volume_device, list_mapped, map_image, unmap_image_device};
+use super::{is_volume_device, list_mapped, local, map_image, unmap_image_device};
 use crate::cmd;
 
-const MAP_UNIT_PREFIX: &str = "csfx-rbd-map@";
+pub(super) const MAP_UNIT_PREFIX: &str = "csfx-rbd-map@";
 const UNMAP_UNIT_PREFIX: &str = "csfx-rbd-unmap@";
 const GROW_UNIT_PREFIX: &str = "csfx-fsgrow@";
 const E2FSCK_MAX_CORRECTED_EXIT_CODE: i32 = 1;
 const UDEV_SETTLE_TIMEOUT: &str = "--timeout=30";
 
-pub async fn map_device(pool: &str, image: &str) -> Result<String> {
+pub async fn map_device(pool: &str, image: &str, size_gb: u64) -> Result<String> {
+    if let Some(dir) = local::volume_dir() {
+        parse_image_spec(&format!("{pool}/{image}"))?;
+        local::ensure_image_size(&dir, pool, image, size_gb).await?;
+    }
     start_image_unit(MAP_UNIT_PREFIX, pool, image).await?;
     mapped_device_of(pool, image)
         .await?
@@ -33,10 +37,14 @@ pub async fn run_in_unit(action: Option<String>, spec: Option<String>) -> Result
     let (pool, image) = parse_image_spec(&spec)?;
     match action.as_deref() {
         Some("map") => {
-            map_image(pool, image).await?;
+            match local::volume_dir() {
+                Some(dir) => local::attach(&dir, pool, image).await?,
+                None => drop(map_image(pool, image).await?),
+            }
             cmd::run_ok("udevadm", &["settle", UDEV_SETTLE_TIMEOUT], &[]).await
         }
         Some("unmap") => match mapped_device_of(pool, image).await? {
+            Some(device) if local::volume_dir().is_some() => local::detach(&device).await,
             Some(device) => unmap_image_device(&device).await,
             None => Ok(()),
         },
@@ -44,7 +52,7 @@ pub async fn run_in_unit(action: Option<String>, spec: Option<String>) -> Result
     }
 }
 
-async fn start_image_unit(prefix: &str, pool: &str, image: &str) -> Result<()> {
+pub(super) async fn start_image_unit(prefix: &str, pool: &str, image: &str) -> Result<()> {
     let spec = format!("{pool}/{image}");
     parse_image_spec(&spec)?;
     let unit = format!("{prefix}{}", escape_instance(&spec));
@@ -176,7 +184,7 @@ mod tests {
     async fn mapping_runs_the_map_unit_and_returns_the_mapped_device() {
         let tools = FakeTools::install(&[("systemctl", "exit 0"), ("rbd", SHOWMAPPED)]);
 
-        assert_eq!(map_device("csfx", "vol-1").await.unwrap(), "/dev/rbd3");
+        assert_eq!(map_device("csfx", "vol-1", 5).await.unwrap(), "/dev/rbd3");
 
         assert_eq!(
             tools.calls("systemctl"),
@@ -187,9 +195,12 @@ mod tests {
     #[tokio::test]
     async fn mapping_fails_when_the_image_did_not_show_up() {
         let _tools = FakeTools::install(&[("systemctl", "exit 0"), ("rbd", "echo '[]'")]);
-        let error = map_device("csfx", "vol-1").await.unwrap_err().to_string();
+        let error = map_device("csfx", "vol-1", 5)
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("is not mapped"));
-        assert!(map_device("csfx", "-o").await.is_err());
+        assert!(map_device("csfx", "-o", 5).await.is_err());
     }
 
     #[tokio::test]
