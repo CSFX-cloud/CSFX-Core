@@ -2,6 +2,7 @@
     import { onMount } from "svelte";
     import { Play, Terminal as TerminalIcon } from "@lucide/svelte";
     import { openWorkloadExecSocket, type Workload } from "$lib/api/resource-groups";
+    import EmptyState from "$lib/components/design-system/empty-state.svelte";
     import { startTerminalSession } from "$lib/components/terminal/terminal-session";
 
     let { workload, onstart }: { workload: Workload; onstart: () => void } = $props();
@@ -21,18 +22,12 @@
 </script>
 
 {#if !running}
-    <section class="cx-stage empty" aria-label="Shell unavailable">
-        <div class="cx-stage__canvas"></div>
-        <div class="empty__in">
-            <span class="glow" aria-hidden="true"><TerminalIcon class="cx-i" /></span>
-            <h2>Start the container to open a shell.</h2>
-            <p>The shell runs inside {workload.service_name ?? workload.name} and closes when it stops.</p>
-            <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" style="margin-top: 8px" onclick={onstart}>
-                <Play class="cx-i" aria-hidden="true" />
-                Start container
-            </button>
-        </div>
-    </section>
+    <EmptyState icon={TerminalIcon} title="Start the container to open a shell." description="The shell runs inside {workload.service_name ?? workload.name} and closes when it stops.">
+        <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={onstart}>
+            <Play class="cx-i" aria-hidden="true" />
+            Start container
+        </button>
+    </EmptyState>
 {:else}
     {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
     <div class="term term--fill" aria-label="Shell">

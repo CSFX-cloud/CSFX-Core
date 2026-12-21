@@ -181,6 +181,7 @@
 .cx-root .cx-pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid var(--border-100);border-radius:8px;background:var(--bg-100);font-size:12px;line-height:16px;color:var(--ink-muted)}
 .cx-root .cx-pager__controls{display:flex;align-items:center;gap:6px}
 .cx-root .cx-pager__size{display:inline-flex;align-items:center;gap:8px;margin-right:6px}
+.cx-root .cx-pager__size .cx-select__trigger{min-width:72px}
 .cx-root .cx-pager :is(button,select){height:26px;min-width:26px;padding:0 8px;border:1px solid var(--border-100);border-radius:6px;background:transparent;color:var(--ink-soft);font:inherit;cursor:pointer}
 .cx-root .cx-pager button:hover:not(:disabled){background:var(--bg-200);color:var(--ink)}
 .cx-root .cx-pager button[aria-current="page"]{border-color:var(--ink);color:var(--ink)}
