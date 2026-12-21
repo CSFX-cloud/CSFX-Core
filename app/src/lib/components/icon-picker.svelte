@@ -40,6 +40,18 @@
         "mdi:web",
         "mdi:folder-outline",
         "mdi:fire",
+        "mdi:console",
+        "mdi:docker",
+        "mdi:application-outline",
+        "mdi:lock-outline",
+        "mdi:chart-line",
+        "mdi:email-outline",
+        "mdi:shopping-outline",
+        "mdi:gamepad-variant-outline",
+        "mdi:hammer-wrench",
+        "mdi:test-tube",
+        "mdi:lightning-bolt-outline",
+        "mdi:star-outline",
     ];
 
     const SUGGESTED_COLORS = [
@@ -65,23 +77,20 @@
     <div style="display: grid; gap: 16px; min-width: 0">
         <div>
             <p class="md-label">Icon</p>
-            <div class="md-icons" role="group" aria-label="Icon">
+            <div class="md-icons" role="group" aria-label="Icon" data-disabled={imageUrl ? "" : undefined}>
                 {#each SUGGESTED_ICONS as suggestion (suggestion)}
                     <button
                         type="button"
                         class:on={icon === suggestion}
                         aria-label={suggestion}
                         aria-pressed={icon === suggestion}
+                        disabled={!!imageUrl}
                         title={suggestion}
                         onclick={() => (icon = suggestion)}
                     >
                         <Icon icon={suggestion} width={16} height={16} />
                     </button>
                 {/each}
-            </div>
-            <div class="cx-field" style="margin-top: 10px">
-                <label class="cx-label" for="icon-name">Icon name</label>
-                <input class="cx-input cx-mono" id="icon-name" placeholder="mdi:cube-outline" bind:value={icon} disabled={!!imageUrl} />
             </div>
         </div>
 
@@ -103,7 +112,7 @@
         <div>
             <p class="md-label">Color</p>
             <div class="md-colors" role="group" aria-label="Color">
-                <input type="color" aria-label="Custom color" bind:value={color} />
+                <label class="md-colors__custom" title="Custom color"><input type="color" aria-label="Custom color" bind:value={color} /></label>
                 {#each SUGGESTED_COLORS as suggestion (suggestion)}
                     <button
                         type="button"

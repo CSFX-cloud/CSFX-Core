@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { NumberInput } from "$lib/components/ui/number-input";
     import { onMount } from "svelte";
     import SettingsPage from "$lib/components/settings/settings-page.svelte";
     import SettingsSection from "$lib/components/settings/settings-section.svelte";
@@ -66,9 +67,9 @@
                 }}
             >
                 <label class="cx-label" for="retention-input">Retention (days)</label>
-                <div class="st-row">
-                    <input class="cx-input" id="retention-input" type="number" min={MIN_RETENTION_DAYS} max={MAX_RETENTION_DAYS} bind:value={inputValue} />
-                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="submit" style="height: 44px" disabled={saving || inputValue === String(retentionDays)} aria-busy={saving}>
+                <div class="st-row st-row--fit">
+                    <NumberInput class="cx-input" id="retention-input" min={MIN_RETENTION_DAYS} max={MAX_RETENTION_DAYS} bind:value={inputValue} />
+                    <button class="cx-btn cx-btn--secondary cx-btn--sm" type="submit" disabled={saving || inputValue === String(retentionDays)} aria-busy={saving}>
                         {saving ? "Saving" : "Save"}
                     </button>
                 </div>
