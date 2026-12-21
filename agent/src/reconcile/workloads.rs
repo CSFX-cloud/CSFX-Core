@@ -169,13 +169,10 @@ impl Reconciler {
         info!(workload_id = %workload.id, image = %workload.image, "Starting workload");
 
         if !self.volumes_ready(&workload).await {
-            info!(workload_id = %workload.id, "Waiting for volumes to be mounted, deferring workload");
+            let (phase, reason) = self.volume_wait(&workload).await;
+            info!(workload_id = %workload.id, phase = phase.as_str(), reason = %reason, "Volumes not mounted, deferring workload");
             self.workloads
-                .set_phase_reason(
-                    &workload.id,
-                    Phase::Scheduled,
-                    Some("Waiting for volumes to be mounted".to_string()),
-                )
+                .set_phase_reason(&workload.id, phase, Some(reason))
                 .await;
             return false;
         }

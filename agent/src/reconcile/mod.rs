@@ -18,7 +18,7 @@ use crate::start_tracker::StartTracker;
 use crate::state::{Kind, WorkloadTable};
 use crate::{rg_mesh, rg_network};
 
-pub use volumes::MountedVolumes;
+pub use volumes::{MountedVolumes, VolumeFailures};
 
 #[derive(Clone)]
 pub struct Runtimes {
@@ -42,6 +42,7 @@ pub struct Reconciler {
     pub runtimes: Runtimes,
     pub workloads: WorkloadTable,
     pub volumes: MountedVolumes,
+    pub volume_failures: VolumeFailures,
     pub starts: StartTracker,
     pub rg_dns: Arc<RgDnsRegistry>,
     pub local_state: Arc<LocalState>,
@@ -112,6 +113,7 @@ pub(crate) mod fixtures {
             runtimes: runtimes(),
             workloads: WorkloadTable::default(),
             volumes: MountedVolumes::default(),
+            volume_failures: VolumeFailures::default(),
             starts: StartTracker::default(),
             rg_dns: Arc::new(RgDnsRegistry::new()),
             local_state: Arc::new(local_state),

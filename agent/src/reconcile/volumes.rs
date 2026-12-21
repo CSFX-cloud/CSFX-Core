@@ -1,12 +1,23 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 use super::Reconciler;
+use crate::state::Phase;
 use crate::{client, rbd};
 
+const VOLUME_MAP_TIMEOUT: Duration = Duration::from_secs(300);
+const WAITING_FOR_VOLUMES: &str = "Waiting for volumes to be mounted";
+
 pub type MountedVolumes = Arc<Mutex<HashMap<String, String>>>;
+pub type VolumeFailures = Arc<Mutex<HashMap<String, VolumeFailure>>>;
+
+pub struct VolumeFailure {
+    reason: String,
+    since: Instant,
+}
 
 impl Reconciler {
     pub(super) async fn process_volumes(&self) -> Option<Vec<client::AssignedVolume>> {
@@ -15,7 +26,7 @@ impl Reconciler {
             Err(e) => {
                 warn!(error = %e, "Failed to fetch assigned volumes");
                 if let Some(cached) = self.local_state.volumes().await {
-                    map_missing_volumes(&cached, &self.volumes).await;
+                    self.map_missing_volumes(&cached).await;
                 }
                 return None;
             }
@@ -23,7 +34,7 @@ impl Reconciler {
 
         self.local_state.confirm_volumes(&volumes).await;
         self.refresh_node_key(&volumes).await;
-        map_missing_volumes(&volumes, &self.volumes).await;
+        self.map_missing_volumes(&volumes).await;
         grow_mapped_volumes(&volumes, &self.volumes).await;
         Some(volumes)
     }
@@ -51,6 +62,10 @@ impl Reconciler {
 
     pub(super) async fn release_unassigned_volumes(&self, assigned: &[client::AssignedVolume]) {
         let assigned_ids: HashSet<&str> = assigned.iter().map(|v| v.id.as_str()).collect();
+        self.volume_failures
+            .lock()
+            .await
+            .retain(|volume_id, _| assigned_ids.contains(volume_id.as_str()));
 
         let stale: Vec<(String, String)> = self
             .volumes
@@ -80,6 +95,76 @@ impl Reconciler {
             .iter()
             .all(|mount| mounted.contains_key(&mount.volume_id))
     }
+
+    pub(super) async fn volume_wait(&self, workload: &client::AssignedWorkload) -> (Phase, String) {
+        let failures = self.volume_failures.lock().await;
+        let failure = workload.volume_mounts.iter().flatten().find_map(|mount| {
+            failures
+                .get(&mount.volume_id)
+                .map(|failure| (&mount.volume_id, failure))
+        });
+        let Some((volume_id, failure)) = failure else {
+            return (Phase::Scheduled, WAITING_FOR_VOLUMES.to_string());
+        };
+        let phase = if failure.since.elapsed() >= VOLUME_MAP_TIMEOUT {
+            Phase::Failed
+        } else {
+            Phase::Scheduled
+        };
+        let reason = format!("Volume {volume_id} could not be mapped: {}", failure.reason);
+        (phase, reason)
+    }
+
+    async fn map_missing_volumes(&self, volumes: &[client::AssignedVolume]) {
+        let missing: Vec<&client::AssignedVolume> = {
+            let mounted = self.volumes.lock().await;
+            volumes
+                .iter()
+                .filter(|volume| !mounted.contains_key(&volume.id))
+                .collect()
+        };
+        if missing.is_empty() {
+            return;
+        }
+
+        let existing = match rbd::list_mapped().await {
+            Ok(mapped) => mapped,
+            Err(e) => {
+                warn!(error = %e, "Failed to list mapped volume devices");
+                for volume in missing {
+                    self.record_volume_failure(&volume.id, format!("{e:#}"))
+                        .await;
+                }
+                return;
+            }
+        };
+
+        for volume in missing {
+            match attach_volume_device(volume, &existing).await {
+                Ok(device) => {
+                    self.volume_failures.lock().await.remove(&volume.id);
+                    self.volumes.lock().await.insert(volume.id.clone(), device);
+                }
+                Err(e) => {
+                    warn!(volume_id = %volume.id, error = %e, "Failed to attach volume device");
+                    self.record_volume_failure(&volume.id, format!("{e:#}"))
+                        .await;
+                }
+            }
+        }
+    }
+
+    async fn record_volume_failure(&self, volume_id: &str, reason: String) {
+        self.volume_failures
+            .lock()
+            .await
+            .entry(volume_id.to_string())
+            .and_modify(|failure| failure.reason.clone_from(&reason))
+            .or_insert_with(|| VolumeFailure {
+                reason,
+                since: Instant::now(),
+            });
+    }
 }
 
 async fn grow_mapped_volumes(volumes: &[client::AssignedVolume], mounted: &MountedVolumes) {
@@ -100,74 +185,33 @@ async fn grow_mapped_volumes(volumes: &[client::AssignedVolume], mounted: &Mount
     }
 }
 
-async fn map_missing_volumes(volumes: &[client::AssignedVolume], mounted: &MountedVolumes) {
-    let missing: Vec<&client::AssignedVolume> = {
-        let mounted = mounted.lock().await;
-        volumes
-            .iter()
-            .filter(|volume| !mounted.contains_key(&volume.id))
-            .collect()
-    };
-    if missing.is_empty() {
-        return;
-    }
-
-    let existing = match rbd::list_mapped().await {
-        Ok(mapped) => mapped,
-        Err(e) => {
-            warn!(error = %e, "Failed to list mapped RBD devices");
-            return;
-        }
-    };
-
-    for volume in missing {
-        attach_volume_device(volume, &existing, mounted).await;
-    }
-}
-
 async fn attach_volume_device(
     volume: &client::AssignedVolume,
     existing: &[rbd::MappedImage],
-    mounted: &MountedVolumes,
-) {
+) -> anyhow::Result<String> {
     let adopted = existing
         .iter()
         .find(|mapped| mapped.pool == volume.pool && mapped.image == volume.image_name);
 
     let device = match adopted {
         Some(mapped) => mapped.device.clone(),
-        None => match rbd::map_device(
-            &volume.pool,
-            &volume.image_name,
-            u64::try_from(volume.size_gb).unwrap_or_default(),
-        )
-        .await
-        {
-            Ok(device) => device,
-            Err(e) => {
-                warn!(volume_id = %volume.id, error = %e, "Failed to map RBD device");
-                return;
-            }
-        },
+        None => {
+            let size_gb = u64::try_from(volume.size_gb).unwrap_or_default();
+            rbd::map_device(&volume.pool, &volume.image_name, size_gb).await?
+        }
     };
 
     let label = format!("csfx-{}", volume.id.chars().take(11).collect::<String>());
-    if let Err(e) = rbd::ensure_filesystem(&device, &label).await {
-        warn!(volume_id = %volume.id, device = %device, error = %e, "Failed to prepare volume filesystem");
-        return;
-    }
-
-    mounted
-        .lock()
-        .await
-        .insert(volume.id.clone(), device.clone());
+    rbd::ensure_filesystem(&device, &label).await?;
 
     info!(volume_id = %volume.id, device = %device, adopted = adopted.is_some(), "Volume mapped");
+    Ok(device)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::fixtures::{json_client, local_state, reconciler};
+    use super::super::fixtures::{json_client, local_state, reconciler, workload};
+    use super::*;
 
     #[tokio::test]
     async fn volumes_that_cannot_be_mapped_stay_unmounted() {
@@ -181,6 +225,7 @@ mod tests {
         let reconciler = reconciler(client, local_state());
         reconciler.process_volumes().await;
         assert!(reconciler.volumes.lock().await.is_empty());
+        assert!(reconciler.volume_failures.lock().await.contains_key("v1"));
 
         reconciler
             .volumes
@@ -189,5 +234,42 @@ mod tests {
             .insert("old".to_string(), "/dev/missing".to_string());
         reconciler.release_unassigned_volumes(&[]).await;
         assert!(reconciler.volumes.lock().await.contains_key("old"));
+    }
+
+    #[tokio::test]
+    async fn mapping_failures_become_the_workload_reason_and_fail_it_after_the_timeout() {
+        let reconciler = reconciler(json_client(&[]).await, local_state());
+        let mut waiting = workload("w1", "always", None);
+        waiting.volume_mounts = serde_json::from_value(serde_json::json!([
+            {"volume_id": "v1", "mount_path": "/data"}
+        ]))
+        .unwrap();
+
+        assert_eq!(
+            reconciler.volume_wait(&waiting).await,
+            (Phase::Scheduled, WAITING_FOR_VOLUMES.to_string())
+        );
+
+        reconciler
+            .record_volume_failure("v1", "rbd map failed: no such image".to_string())
+            .await;
+        let (phase, reason) = reconciler.volume_wait(&waiting).await;
+        assert_eq!(phase, Phase::Scheduled);
+        assert_eq!(
+            reason,
+            "Volume v1 could not be mapped: rbd map failed: no such image"
+        );
+
+        reconciler
+            .volume_failures
+            .lock()
+            .await
+            .get_mut("v1")
+            .unwrap()
+            .since -= VOLUME_MAP_TIMEOUT;
+        assert_eq!(reconciler.volume_wait(&waiting).await.0, Phase::Failed);
+
+        reconciler.release_unassigned_volumes(&[]).await;
+        assert!(reconciler.volume_failures.lock().await.is_empty());
     }
 }
