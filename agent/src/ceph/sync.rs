@@ -11,7 +11,7 @@ use crate::client::ApiClient;
 use crate::master_join::{systemctl, write_file};
 
 const APPLY_UNIT: &str = "csfx-ceph-apply.service";
-const REAPPLY_INTERVAL: Duration = Duration::from_secs(600);
+const REAPPLY_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Default)]
 pub struct CephSync(Arc<SyncState>);
