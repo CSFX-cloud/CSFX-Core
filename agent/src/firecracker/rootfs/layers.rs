@@ -40,7 +40,7 @@ pub(super) async fn extract_layer(
     .context("Layer extraction task panicked")?
 }
 
-pub(super) fn extract_layer_blocking(
+pub fn extract_layer_blocking(
     gzip: impl Read,
     dest: &Path,
     budget: u64,

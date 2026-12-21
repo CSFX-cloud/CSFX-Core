@@ -19,7 +19,7 @@ struct Owner {
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Ownership {
+pub struct Ownership {
     entries: BTreeMap<PathBuf, Owner>,
 }
 

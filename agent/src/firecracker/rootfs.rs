@@ -21,8 +21,8 @@ use ownership::Ownership;
 use runtime_spec::write_runtime_config;
 
 mod image;
-mod layers;
-mod ownership;
+pub mod layers;
+pub mod ownership;
 mod runtime_spec;
 
 const DOCKER_HUB_REGISTRY: &str = "docker.io";
