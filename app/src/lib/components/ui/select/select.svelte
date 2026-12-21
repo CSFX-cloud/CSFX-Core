@@ -8,6 +8,8 @@
 		value = $bindable("" as T),
 		options,
 		id,
+		"aria-label": ariaLabel,
+		class: className = "cx-input",
 		placeholder = "Select",
 		disabled = false,
 		onchange
@@ -15,6 +17,8 @@
 		value?: T;
 		options: Option[];
 		id?: string;
+		"aria-label"?: string;
+		class?: string;
 		placeholder?: string;
 		disabled?: boolean;
 		onchange?: (value: T) => void;
@@ -33,7 +37,7 @@
 		onchange?.(next as T);
 	}}
 >
-	<Select.Trigger {id} class="cx-input cx-select__trigger">
+	<Select.Trigger {id} aria-label={ariaLabel} class="{className} cx-select__trigger">
 		<span class="cx-select__value" data-placeholder={selected ? undefined : ""}>
 			{selected?.label ?? placeholder}
 		</span>
