@@ -1,4 +1,4 @@
-use scheduler::db::workloads;
+use scheduler::db::{pending, workloads};
 use scheduler::models::workload::{CreateWorkloadRequest, Named, WorkloadStatus};
 use sea_orm::{ActiveModelTrait, EntityTrait};
 use serde_json::json;
@@ -527,11 +527,6 @@ async fn failover_without_capacity_releases_workloads_to_pending() {
         .unwrap();
     assert_eq!(stored.assigned_agent_id, None);
     assert_eq!(stored.status, WorkloadStatus::Pending.name());
-    assert!(workloads::get_pending(&fixture.db)
-        .await
-        .unwrap()
-        .iter()
-        .any(|workload| workload.id == stranded.id));
 }
 
 #[tokio::test]
@@ -566,4 +561,55 @@ async fn replacement_placement_avoids_node_port_conflicts() {
         .unwrap()
         .unwrap();
     assert_ne!(stored.assigned_agent_id, Some(host));
+}
+
+#[tokio::test]
+#[ignore = "requires postgres"]
+async fn unplaceable_workloads_back_off() {
+    let fixture = placing_exclusive().await;
+
+    let response = fixture
+        .service
+        .schedule(oversized_request(&unique_name("backoff")))
+        .await
+        .unwrap();
+
+    let stored = workloads::get_by_id(&fixture.db, response.workload_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.placement_attempts, 1);
+    assert!(stored.next_attempt_at.is_some());
+    assert!(stored.status_reason.is_some());
+    assert!(pending::get_due(&fixture.db)
+        .await
+        .unwrap()
+        .iter()
+        .all(|workload| workload.id != stored.id));
+}
+
+#[tokio::test]
+#[ignore = "requires postgres"]
+async fn placing_a_deferred_workload_resets_its_backoff() {
+    let fixture = placing().await;
+    let host = insert_agent(&fixture.db).await;
+    let workload = workloads::create(&fixture.db, &small_request(&unique_name("reset")), None)
+        .await
+        .unwrap();
+    let unplaced = pending::Unplaced {
+        workload_id: workload.id,
+        reason: None,
+    };
+    pending::defer(&fixture.db, &[unplaced]).await.unwrap();
+
+    assert!(workloads::assign(&fixture.db, workload.id, host, None)
+        .await
+        .unwrap());
+
+    let stored = workloads::get_by_id(&fixture.db, workload.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.placement_attempts, 0);
+    assert!(stored.next_attempt_at.is_none());
 }

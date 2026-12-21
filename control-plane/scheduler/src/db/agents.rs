@@ -4,7 +4,7 @@ use sea_orm::{
     ColumnTrait, DatabaseBackend, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
     QuerySelect, Select, Statement,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::models::workload::{node_ports_of, AgentResources};
@@ -209,30 +209,67 @@ pub async fn get_role(
     Ok(agent.map(|agent| agent.role))
 }
 
-pub async fn get_agents_hosting_resource_group(
+pub async fn get_agents_hosting_resource_groups(
     db: &DatabaseConnection,
-    resource_group_id: Uuid,
-) -> Result<std::collections::HashSet<Uuid>, sea_orm::DbErr> {
-    let rows = workloads::Entity::find()
-        .filter(workloads::Column::ResourceGroupId.eq(resource_group_id))
-        .filter(workloads::Column::AssignedAgentId.is_not_null())
-        .filter(workloads::Column::Status.is_in(ACTIVE_STATUSES))
+    resource_group_ids: &[Uuid],
+) -> Result<HashMap<Uuid, HashSet<Uuid>>, sea_orm::DbErr> {
+    let mut hosting: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    if resource_group_ids.is_empty() {
+        return Ok(hosting);
+    }
+    let pairs: Vec<(Uuid, Uuid)> = active_placements()
+        .filter(workloads::Column::ResourceGroupId.is_in(resource_group_ids.iter().copied()))
+        .select_only()
+        .column(workloads::Column::ResourceGroupId)
+        .column(workloads::Column::AssignedAgentId)
+        .distinct()
+        .into_tuple()
         .all(db)
         .await?;
+    for (resource_group_id, agent_id) in pairs {
+        hosting
+            .entry(resource_group_id)
+            .or_default()
+            .insert(agent_id);
+    }
+    Ok(hosting)
+}
 
-    Ok(rows
+pub async fn get_volumes(
+    db: &DatabaseConnection,
+    volume_ids: &[Uuid],
+) -> Result<HashMap<Uuid, volumes::Model>, sea_orm::DbErr> {
+    if volume_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(volumes::Entity::find()
+        .filter(volumes::Column::Id.is_in(volume_ids.iter().copied()))
+        .all(db)
+        .await?
         .into_iter()
-        .filter_map(|w| w.assigned_agent_id)
+        .map(|volume| (volume.id, volume))
         .collect())
 }
 
-pub async fn get_volume_agent(
-    db: &DatabaseConnection,
-    volume_id: Uuid,
+pub fn pinned_agent(
+    volume_ids: &[Uuid],
+    volumes: &HashMap<Uuid, volumes::Model>,
     workload_id: Option<Uuid>,
-) -> Result<Option<Uuid>, sea_orm::DbErr> {
-    let volume = volumes::Entity::find_by_id(volume_id).one(db).await?;
-    Ok(volume.and_then(|volume| volume_pin(&volume, workload_id)))
+) -> Result<Option<Uuid>, String> {
+    let mut pins = volume_ids
+        .iter()
+        .filter_map(|id| volumes.get(id))
+        .filter_map(|volume| volume_pin(volume, workload_id));
+    let Some(pinned) = pins.next() else {
+        return Ok(None);
+    };
+    match pins.find(|other| *other != pinned) {
+        Some(other) => Err(format!(
+            "Volume mounts require conflicting agents: {} vs {}",
+            pinned, other
+        )),
+        None => Ok(Some(pinned)),
+    }
 }
 
 fn volume_pin(volume: &volumes::Model, workload_id: Option<Uuid>) -> Option<Uuid> {

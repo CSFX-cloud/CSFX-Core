@@ -17,6 +17,12 @@ pub const CONCURRENT_INDEXES: &[ConcurrentIndex] = &[
         definition: "ON workloads (replaces_workload_id) WHERE replaces_workload_id IS NOT NULL",
         unique: true,
     },
+    ConcurrentIndex {
+        name: "idx_workloads_pending_retry",
+        definition: "ON workloads (next_attempt_at NULLS FIRST, created_at) \
+                     WHERE status = 'pending' AND assigned_agent_id IS NULL",
+        unique: false,
+    },
 ];
 
 async fn is_invalid(db: &DatabaseConnection, name: &str) -> Result<bool, DbErr> {

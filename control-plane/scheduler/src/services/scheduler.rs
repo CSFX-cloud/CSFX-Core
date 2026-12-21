@@ -1,8 +1,10 @@
-use entity::entities::workloads;
+use entity::entities::{volumes, workloads};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction, TransactionTrait};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+use crate::db::agents::pinned_agent;
+use crate::db::pending::Unplaced;
 use crate::models::workload::{
     node_ports_of, AgentResources, CreateWorkloadRequest, CreateWorkloadResponse, Named,
     TopologySpread, VolumeMount, WorkloadStatus,
@@ -110,8 +112,9 @@ impl SchedulerService {
         let pinned = self
             .resolve_volume_affinity(&request_volume_ids(&req), Some(workload.id))
             .await?;
-        let preferred = self.hosting_agents(req.resource_group_id).await?;
-        let demand = demand_for(&workload, preferred.as_ref(), pinned);
+        let hosting = self.hosting_agents(req.resource_group_id).await?;
+        let preferred = req.resource_group_id.and_then(|id| hosting.get(&id));
+        let demand = demand_for(&workload, preferred, pinned);
 
         let Some(agent_id) = placement::pick(&demand, &agents, self.strategy) else {
             if replaced.is_some() {
@@ -121,8 +124,11 @@ impl SchedulerService {
                 "scheduler",
                 &unplaceable_message(&workload, &demand, &agents)
             );
-            self.record_pending_reason(&workload, &demand, &agents)
-                .await;
+            self.defer_unplaced(&[Unplaced {
+                workload_id: workload.id,
+                reason: Some(placement::unplaceable_reason(&demand, &agents)),
+            }])
+            .await;
             return Ok(pending_response(workload.id));
         };
 
@@ -157,56 +163,78 @@ impl SchedulerService {
         agents: &mut [AgentResources],
         expected_agent: Option<Uuid>,
     ) -> Result<Vec<Option<Uuid>>, String> {
+        let mut hosting = self
+            .hosting_agents(workloads.iter().filter_map(|w| w.resource_group_id))
+            .await?;
+        let volumes = self
+            .volumes_by_id(workloads.iter().flat_map(volume_ids_of))
+            .await?;
         let mut placements = Vec::with_capacity(workloads.len());
+        let mut unplaced = Vec::new();
         for workload in workloads {
-            let placed = self.place_next(workload, agents, expected_agent).await?;
-            if placed.is_none() {
-                if let Some(agent_id) = expected_agent {
-                    self.release_to_pending(workload.id, agent_id).await?;
-                    crate::log_warn!(
-                        "scheduler",
-                        &format!(
-                            "Workload released to pending workload_id={} from_agent_id={}",
-                            workload.id, agent_id
-                        )
-                    );
+            let preferred = workload.resource_group_id.and_then(|id| hosting.get(&id));
+            let placed = self.place_next(workload, preferred, &volumes, agents, expected_agent);
+            let outcome = match placed.await {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    self.defer_unplaced(&unplaced).await;
+                    return Err(error);
                 }
+            };
+            placements.push(outcome.as_ref().ok().copied());
+            match outcome {
+                Ok(agent_id) => {
+                    if let Some(group) = workload.resource_group_id {
+                        hosting.entry(group).or_default().insert(agent_id);
+                    }
+                }
+                Err(reason) => match expected_agent {
+                    Some(agent_id) => self.release_stranded(workload.id, agent_id).await?,
+                    None => unplaced.push(Unplaced {
+                        workload_id: workload.id,
+                        reason,
+                    }),
+                },
             }
-            placements.push(placed);
         }
+        self.defer_unplaced(&unplaced).await;
         Ok(placements)
+    }
+
+    async fn release_stranded(&self, workload_id: Uuid, agent_id: Uuid) -> Result<(), String> {
+        self.release_to_pending(workload_id, agent_id).await?;
+        crate::log_warn!(
+            "scheduler",
+            &format!(
+                "Workload released to pending workload_id={} from_agent_id={}",
+                workload_id, agent_id
+            )
+        );
+        Ok(())
     }
 
     async fn place_next(
         &self,
         workload: &workloads::Model,
+        preferred: Option<&HashSet<Uuid>>,
+        volumes: &HashMap<Uuid, volumes::Model>,
         agents: &mut [AgentResources],
         expected_agent: Option<Uuid>,
-    ) -> Result<Option<Uuid>, String> {
-        let pinned = match self
-            .resolve_volume_affinity(&volume_ids_of(workload), Some(workload.id))
-            .await
-        {
+    ) -> Result<Result<Uuid, Option<String>>, String> {
+        let pinned = match pinned_agent(&volume_ids_of(workload), volumes, Some(workload.id)) {
             Ok(pinned) => pinned,
-            Err(reason) => {
-                self.store_pending_reason(workload.id, &reason).await;
-                return Ok(None);
-            }
+            Err(reason) => return Ok(Err(Some(reason))),
         };
-        let preferred = self.hosting_agents(workload.resource_group_id).await?;
-        let demand = demand_for(workload, preferred.as_ref(), pinned);
+        let demand = demand_for(workload, preferred, pinned);
         let Some(agent_id) = placement::pick(&demand, agents, self.strategy) else {
             crate::log_debug!("scheduler", &unplaceable_message(workload, &demand, agents));
-            if expected_agent.is_none() {
-                self.record_pending_reason(workload, &demand, agents).await;
-            }
-            return Ok(None);
+            return Ok(Err(Some(placement::unplaceable_reason(&demand, agents))));
         };
         if !self
             .assign_workload(workload, agent_id, expected_agent)
             .await?
         {
-            return Ok(None);
+            return Ok(Err(None));
         }
         placement::commit(agents, agent_id, &demand);
         crate::log_info!(
@@ -216,17 +244,20 @@ impl SchedulerService {
                 workload.id, agent_id
             )
         );
-        Ok(Some(agent_id))
+        Ok(Ok(agent_id))
     }
 
-    async fn record_pending_reason(
-        &self,
-        workload: &workloads::Model,
-        demand: &Demand<'_>,
-        agents: &[AgentResources],
-    ) {
-        let reason = placement::unplaceable_reason(demand, agents);
-        self.store_pending_reason(workload.id, &reason).await;
+    async fn defer_unplaced(&self, unplaced: &[Unplaced]) {
+        if let Err(e) = crate::db::pending::defer(&self.db, unplaced).await {
+            crate::log_warn!(
+                "scheduler",
+                &format!(
+                    "Failed to defer pending workloads count={} err={}",
+                    unplaced.len(),
+                    e
+                )
+            );
+        }
     }
 
     async fn store_pending_reason(&self, workload_id: Uuid, reason: &str) {
@@ -245,14 +276,12 @@ impl SchedulerService {
 
     async fn hosting_agents(
         &self,
-        resource_group_id: Option<Uuid>,
-    ) -> Result<Option<HashSet<Uuid>>, String> {
-        let Some(resource_group_id) = resource_group_id else {
-            return Ok(None);
-        };
-        crate::db::agents::get_agents_hosting_resource_group(&self.db, resource_group_id)
+        resource_group_ids: impl IntoIterator<Item = Uuid>,
+    ) -> Result<HashMap<Uuid, HashSet<Uuid>>, String> {
+        let resource_group_ids: HashSet<Uuid> = resource_group_ids.into_iter().collect();
+        let resource_group_ids: Vec<Uuid> = resource_group_ids.into_iter().collect();
+        crate::db::agents::get_agents_hosting_resource_groups(&self.db, &resource_group_ids)
             .await
-            .map(Some)
             .map_err(|e| format!("Failed to resolve resource group affinity: {}", e))
     }
 
@@ -261,28 +290,18 @@ impl SchedulerService {
         volume_ids: &[Uuid],
         workload_id: Option<Uuid>,
     ) -> Result<Option<Uuid>, String> {
-        let mut pinned: Option<Uuid> = None;
+        let volumes = self.volumes_by_id(volume_ids.iter().copied()).await?;
+        pinned_agent(volume_ids, &volumes, workload_id)
+    }
 
-        for &volume_id in volume_ids {
-            let agent_id = crate::db::agents::get_volume_agent(&self.db, volume_id, workload_id)
-                .await
-                .map_err(|e| format!("Failed to check volume affinity: {}", e))?;
-
-            if let Some(aid) = agent_id {
-                match pinned {
-                    None => pinned = Some(aid),
-                    Some(existing) if existing != aid => {
-                        return Err(format!(
-                            "Volume mounts require conflicting agents: {} vs {}",
-                            existing, aid
-                        ));
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        Ok(pinned)
+    async fn volumes_by_id(
+        &self,
+        volume_ids: impl IntoIterator<Item = Uuid>,
+    ) -> Result<HashMap<Uuid, volumes::Model>, String> {
+        let volume_ids: Vec<Uuid> = volume_ids.into_iter().collect();
+        crate::db::agents::get_volumes(&self.db, &volume_ids)
+            .await
+            .map_err(|e| format!("Failed to check volume affinity: {}", e))
     }
 
     async fn assign_workload(
@@ -372,7 +391,7 @@ impl SchedulerService {
     }
 
     pub async fn retry_pending(&self) -> Result<usize, String> {
-        let pending = crate::db::workloads::get_pending(&self.db)
+        let pending = crate::db::pending::get_due(&self.db)
             .await
             .map_err(|e| format!("Failed to fetch pending workloads: {}", e))?;
 
