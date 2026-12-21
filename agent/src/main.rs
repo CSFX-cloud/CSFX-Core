@@ -18,6 +18,7 @@ mod isolation;
 mod join;
 mod journal;
 mod local_state;
+mod loop_image;
 mod master_join;
 mod mgmt_up;
 mod nftables;
