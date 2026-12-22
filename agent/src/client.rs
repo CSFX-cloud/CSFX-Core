@@ -214,6 +214,7 @@ pub struct JoinPlan {
     pub etcd_initial_cluster: String,
     #[serde(default)]
     pub vip: Option<ClusterVip>,
+    pub join_secret_id: String,
 }
 
 #[derive(Debug, Deserialize)]

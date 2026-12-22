@@ -9,7 +9,7 @@ use tokio::time::sleep;
 use tracing::{info, warn};
 
 use crate::client::{ApiClient, ClusterVip, JoinPlan};
-use crate::cluster_secrets::{self, ClusterSecrets};
+use crate::cluster_secrets::{self, ClusterSecrets, NodeCertificate};
 use crate::{config, pki};
 
 const PENDING_MARKER: &str = "/etc/csfx/master-join-pending";
@@ -17,6 +17,7 @@ const PROMOTE_MARKER: &str = "/etc/csfx/master-join-promote";
 const SETUP_DONE_FILE: &str = "/var/lib/csfx-data/csfx/.setup-complete";
 const CA_CERT_PATH: &str = "/etc/csfx/ca.crt";
 const OPENBAO_PEERS_PATH: &str = "/etc/csfx/openbao-peers";
+const OPENBAO_TLS_DIR: &str = "/var/lib/csfx-data/openbao/tls";
 const ETCD_PEER_MATERIAL_PATHS: [&str; 5] = [
     "/etc/csfx/etcd-peer-ca.crt",
     "/etc/csfx/etcd-peer-ca.key",
@@ -87,10 +88,11 @@ async fn wait_for_registration() -> Result<()> {
 async fn join(gateway_url: &str) -> Result<()> {
     let client = authenticated_client(gateway_url).await?;
     let plan = client.request_join_plan().await?;
-    let secrets = cluster_secrets::fetch(&plan).await?;
+    let material = cluster_secrets::fetch(&plan).await?;
     reset_local_control_plane()?;
     apply_trust(&plan)?;
-    apply_secrets(&plan, &secrets).await?;
+    apply_secrets(&plan, &material.secrets).await?;
+    write_node_certificate(OPENBAO_TLS_DIR, &material.node_certificate)?;
     write_file(PROMOTE_MARKER, "", 0o600)?;
     std::fs::remove_file(PENDING_MARKER).context("Failed to remove join marker")
 }
@@ -212,6 +214,20 @@ fn write_openbao_credentials(secrets: &ClusterSecrets) -> Result<()> {
     Ok(())
 }
 
+fn write_node_certificate(tls_dir: &str, certificate: &NodeCertificate) -> Result<()> {
+    write_file(
+        &format!("{tls_dir}/server.key"),
+        &certificate.key_pem,
+        0o600,
+    )?;
+    write_file(
+        &format!("{tls_dir}/server.crt"),
+        &certificate.chain_pem,
+        0o644,
+    )?;
+    remove_if_present(&format!("{tls_dir}/server.crt.sans"))
+}
+
 fn apply_vip(vip: Option<&ClusterVip>) -> Result<()> {
     match vip {
         Some(vip) => write_file(CLUSTER_ENV_PATH, &render_cluster_env(vip), 0o644),
@@ -269,14 +285,18 @@ pub(crate) fn write_file(path: &str, contents: &str, mode: u32) -> Result<()> {
 }
 
 fn remove_etcd_peer_material() -> Result<()> {
-    for path in ETCD_PEER_MATERIAL_PATHS {
-        match std::fs::remove_file(path) {
-            Ok(()) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err).with_context(|| format!("Failed to remove {path}")),
+    ETCD_PEER_MATERIAL_PATHS
+        .into_iter()
+        .try_for_each(remove_if_present)
+}
+
+fn remove_if_present(path: &str) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            Err(err).with_context(|| format!("Failed to remove {path}"))
         }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn render_cp_env(secrets: &ClusterSecrets) -> String {
@@ -361,6 +381,7 @@ mod tests {
             etcd_initial_cluster: "node-a=http://10.100.0.1:2380,node-b=http://10.100.0.2:2380"
                 .into(),
             vip: None,
+            join_secret_id: "secret".into(),
         }
     }
 
@@ -452,6 +473,29 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         std::fs::remove_dir_all(&dir).unwrap();
         clear_directory(dir.to_str().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn node_certificate_replaces_the_previous_one_and_forces_a_reissue() {
+        let dir = temp_dir();
+        let dir_str = dir.to_str().unwrap();
+        write_file(&format!("{dir_str}/server.crt.sans"), "stale", 0o600).unwrap();
+        let certificate = NodeCertificate {
+            chain_pem: "chain".into(),
+            key_pem: "key".into(),
+        };
+        write_node_certificate(dir_str, &certificate).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("server.crt")).unwrap(),
+            "chain"
+        );
+        let mode = std::fs::metadata(dir.join("server.key"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(!dir.join("server.crt.sans").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

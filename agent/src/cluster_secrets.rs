@@ -1,4 +1,5 @@
 use anyhow::{anyhow, bail, Context, Result};
+use rcgen::{CertificateParams, DnType, KeyPair};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -12,8 +13,10 @@ use crate::pki::{client_identity, AgentPki};
 const OPENBAO_PORT: u16 = 8200;
 const SERVER_NAME: &str = "openbao.csfx.invalid";
 const REVOKE_PATH: &str = "v1/auth/token/revoke-self";
-const LOGIN_PATH: &str = "v1/auth/cert/login";
-const LOGIN_ROLE: &str = "csfx-master-join";
+const LOGIN_PATH: &str = "v1/auth/approle/login";
+const JOIN_ROLE_ID: &str = "csfx-master-join";
+const SIGN_PATH: &str = "v1/csfx-pki-services/sign/openbao-server";
+const NODE_CERTIFICATE_TTL: &str = "8760h";
 const BUNDLE_PATH: &str = "v1/csfx-cluster/data/bundle";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const FETCH_ATTEMPTS: u32 = 4;
@@ -41,6 +44,16 @@ pub struct ClusterSecrets {
     pub ceph_mon_secret: Option<String>,
     #[serde(default)]
     pub ceph_admin_secret: Option<String>,
+}
+
+pub struct NodeCertificate {
+    pub chain_pem: String,
+    pub key_pem: String,
+}
+
+pub struct JoinMaterial {
+    pub secrets: ClusterSecrets,
+    pub node_certificate: NodeCertificate,
 }
 
 fn peer_addresses(initial_cluster: &str, own_name: &str) -> Vec<IpAddr> {
@@ -76,10 +89,10 @@ fn endpoint(path: &str) -> String {
     format!("https://{SERVER_NAME}:{OPENBAO_PORT}/{path}")
 }
 
-async fn login(client: &Client) -> Result<String> {
+async fn login(client: &Client, secret_id: &str) -> Result<String> {
     let login: Value = client
         .post(endpoint(LOGIN_PATH))
-        .json(&json!({ "name": LOGIN_ROLE }))
+        .json(&json!({ "role_id": JOIN_ROLE_ID, "secret_id": secret_id }))
         .send()
         .await?
         .error_for_status()?
@@ -115,25 +128,71 @@ async fn revoke(client: &Client, token: &str) {
     }
 }
 
-async fn read_bundle(client: &Client) -> Result<ClusterSecrets> {
-    let token = login(client).await?;
-    let secrets = bundle(client, &token).await;
-    revoke(client, &token).await;
-    secrets
+fn signing_request() -> Result<(String, String)> {
+    let key = KeyPair::generate().context("Failed to generate the node key")?;
+    let mut params = CertificateParams::default();
+    params
+        .distinguished_name
+        .push(DnType::CommonName, SERVER_NAME);
+    let request = params
+        .serialize_request(&key)
+        .and_then(|request| request.pem())
+        .context("Failed to build the node certificate request")?;
+    Ok((request, key.serialize_pem()))
 }
 
-pub async fn fetch(plan: &JoinPlan) -> Result<ClusterSecrets> {
-    let addresses = peer_addresses(&plan.etcd_initial_cluster, &plan.etcd_name);
-    if addresses.is_empty() {
-        bail!("join plan names no OpenBao node");
-    }
+fn certificate_chain(response: &Value) -> Result<String> {
+    let field = |name: &str| {
+        response["data"][name]
+            .as_str()
+            .ok_or_else(|| anyhow!("OpenBao signature carried no {name}"))
+    };
+    Ok(format!(
+        "{}\n{}\n",
+        field("certificate")?,
+        field("issuing_ca")?
+    ))
+}
+
+async fn node_certificate(client: &Client, token: &str) -> Result<NodeCertificate> {
+    let (request, key_pem) = signing_request()?;
+    let response: Value = client
+        .post(endpoint(SIGN_PATH))
+        .header("X-Vault-Token", token)
+        .json(&json!({
+            "csr": request,
+            "common_name": SERVER_NAME,
+            "alt_names": format!("{SERVER_NAME},localhost"),
+            "ip_sans": "127.0.0.1",
+            "ttl": NODE_CERTIFICATE_TTL,
+        }))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(NodeCertificate {
+        chain_pem: certificate_chain(&response)?,
+        key_pem,
+    })
+}
+
+async fn join_material(client: &Client, token: &str) -> Result<JoinMaterial> {
+    Ok(JoinMaterial {
+        secrets: bundle(client, token).await?,
+        node_certificate: node_certificate(client, token).await?,
+    })
+}
+
+async fn authenticate(addresses: &[IpAddr], secret_id: &str) -> Result<(Client, String)> {
     let ca_pem = AgentPki::load_ca_pem()?;
     for attempt in 1..=FETCH_ATTEMPTS {
-        for address in &addresses {
-            match read_bundle(&client(&ca_pem, *address)?).await {
-                Ok(secrets) => return Ok(secrets),
+        for address in addresses {
+            let client = client(&ca_pem, *address)?;
+            match login(&client, secret_id).await {
+                Ok(token) => return Ok((client, token)),
                 Err(error) => {
-                    warn!(node = %address, attempt, error = %error, "OpenBao refused the cluster bundle")
+                    warn!(node = %address, attempt, error = %error, "OpenBao refused the join secret")
                 }
             }
         }
@@ -141,7 +200,18 @@ pub async fn fetch(plan: &JoinPlan) -> Result<ClusterSecrets> {
             tokio::time::sleep(FETCH_RETRY_DELAY).await;
         }
     }
-    bail!("no OpenBao node released the cluster bundle")
+    bail!("no OpenBao node accepted the join secret")
+}
+
+pub async fn fetch(plan: &JoinPlan) -> Result<JoinMaterial> {
+    let addresses = peer_addresses(&plan.etcd_initial_cluster, &plan.etcd_name);
+    if addresses.is_empty() {
+        bail!("join plan names no OpenBao node");
+    }
+    let (client, token) = authenticate(&addresses, &plan.join_secret_id).await?;
+    let material = join_material(&client, &token).await;
+    revoke(&client, &token).await;
+    material
 }
 
 #[cfg(test)]
@@ -155,6 +225,7 @@ mod tests {
                 "node-a=https://10.100.0.1:2380,node-b=https://10.100.0.2:2380,node-c=http://10.100.0.3:2380"
                     .into(),
             vip: None,
+            join_secret_id: "secret".into(),
         }
     }
 
@@ -164,6 +235,21 @@ mod tests {
             openbao_nodes(&plan()),
             vec!["https://10.100.0.1:8200", "https://10.100.0.3:8200"]
         );
+    }
+
+    #[test]
+    fn node_certificate_request_keeps_the_key_local() {
+        let (request, key) = signing_request().unwrap();
+        assert!(request.contains("CERTIFICATE REQUEST"));
+        assert!(!request.contains("PRIVATE KEY"));
+        assert!(key.contains("PRIVATE KEY"));
+    }
+
+    #[test]
+    fn signed_certificates_carry_their_issuer() {
+        let response = json!({"data": {"certificate": "leaf", "issuing_ca": "issuer"}});
+        assert_eq!(certificate_chain(&response).unwrap(), "leaf\nissuer\n");
+        assert!(certificate_chain(&json!({"data": {"certificate": "leaf"}})).is_err());
     }
 
     #[test]
