@@ -6,6 +6,46 @@ use crate::{
     handlers::{internal, stacks, workloads},
     services::scheduler::SchedulerService,
 };
+use axum::http::Method;
+use shared::internal_auth::{
+    RouteCallers, API_GATEWAY, FAILOVER_CONTROLLER, REGISTRY, SITE_BUILDER,
+};
+
+pub const CALLERS: &[RouteCallers] = &[
+    (Method::POST, "/workloads", &[API_GATEWAY, SITE_BUILDER]),
+    (Method::GET, "/workloads", &[API_GATEWAY, SITE_BUILDER]),
+    (
+        Method::DELETE,
+        "/workloads/{id}",
+        &[API_GATEWAY, SITE_BUILDER],
+    ),
+    (Method::PATCH, "/workloads/{id}", &[API_GATEWAY]),
+    (Method::POST, "/workloads/{id}/stop", &[API_GATEWAY]),
+    (Method::POST, "/workloads/{id}/restart", &[API_GATEWAY]),
+    (Method::GET, "/workloads/{id}/events", &[API_GATEWAY]),
+    (Method::POST, "/workload-stacks", &[API_GATEWAY]),
+    (Method::GET, "/workload-stacks/{id}", &[API_GATEWAY]),
+    (Method::DELETE, "/workload-stacks/{id}", &[API_GATEWAY]),
+    (Method::PATCH, "/workload-stacks/{id}", &[API_GATEWAY]),
+    (Method::POST, "/workload-stacks/{id}/stop", &[API_GATEWAY]),
+    (
+        Method::POST,
+        "/workload-stacks/{id}/restart",
+        &[API_GATEWAY],
+    ),
+    (Method::POST, "/internal/workloads/status", &[REGISTRY]),
+    (Method::POST, "/internal/workloads/stats", &[API_GATEWAY]),
+    (
+        Method::POST,
+        "/internal/workloads/{id}/restart-ack",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::POST,
+        "/internal/agents/{id}/reschedule",
+        &[API_GATEWAY, FAILOVER_CONTROLLER],
+    ),
+];
 
 #[derive(Clone)]
 pub struct AppState {

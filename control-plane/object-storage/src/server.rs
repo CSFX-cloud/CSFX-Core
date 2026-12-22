@@ -7,6 +7,51 @@ use crate::{
     garage::{GarageClient, S3Client},
     handlers::{buckets, cluster, keys, objects},
 };
+use axum::http::Method;
+use shared::internal_auth::{RouteCallers, API_GATEWAY, SCHEDULER};
+
+pub const CALLERS: &[RouteCallers] = &[
+    (Method::GET, "/buckets/{id}", &[API_GATEWAY, SCHEDULER]),
+    (
+        Method::POST,
+        "/buckets/{id}/keys",
+        &[API_GATEWAY, SCHEDULER],
+    ),
+    (Method::GET, "/buckets", &[API_GATEWAY]),
+    (Method::POST, "/buckets", &[API_GATEWAY]),
+    (Method::PATCH, "/buckets/{id}", &[API_GATEWAY]),
+    (Method::DELETE, "/buckets/{id}", &[API_GATEWAY]),
+    (Method::GET, "/buckets/{id}/keys", &[API_GATEWAY]),
+    (
+        Method::POST,
+        "/buckets/{id}/keys/{key_id}/rotate",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::DELETE,
+        "/buckets/{id}/keys/{key_id}",
+        &[API_GATEWAY],
+    ),
+    (Method::GET, "/buckets/{id}/objects", &[API_GATEWAY]),
+    (Method::GET, "/buckets/{id}/export", &[API_GATEWAY]),
+    (Method::POST, "/buckets/{id}/import", &[API_GATEWAY]),
+    (
+        Method::POST,
+        "/buckets/{id}/objects/presign-upload",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::GET,
+        "/buckets/{bucket_id}/objects/presign-download/{*key}",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::DELETE,
+        "/buckets/{bucket_id}/objects/{*key}",
+        &[API_GATEWAY],
+    ),
+    (Method::GET, "/cluster", &[API_GATEWAY]),
+];
 
 #[derive(Clone)]
 pub struct AppState {

@@ -37,9 +37,7 @@ async fn main() -> anyhow::Result<()> {
 
     let ipam = services::ipam::IpamService::new(etcd);
     let state = server::AppState::new(db.clone(), ipam);
-    let app = server::create_router(state).layer(axum::middleware::from_fn(
-        shared::internal_auth::require_service_token,
-    ));
+    let app = shared::internal_auth::restrict(server::create_router(state), server::CALLERS);
 
     shared::observability::spawn_pool_gauges("default", db);
     shared::observability::serve_metrics("127.0.0.1:9005").await;

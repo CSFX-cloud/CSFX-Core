@@ -3,7 +3,7 @@ use sea_orm::EntityTrait;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::common::{self, call, send};
+use crate::common::{self, call, send, send_unsigned};
 
 async fn authenticated_agent() -> (axum::Router, Uuid, String) {
     let db = common::migrated_database().await;
@@ -171,11 +171,11 @@ async fn agent_endpoint_exposes_public_key_after_issue() {
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn proxy_ticket_requires_the_service_token() {
-    unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     let app = common::router().await;
     let body = json!({"agent_id": Uuid::new_v4(), "workload_id": "workload-1"});
     let peer = "8.8.8.8:9000".parse().unwrap();
-    let valid = shared::internal_auth::development_token().unwrap();
+    let valid = common::service_token(shared::internal_auth::API_GATEWAY);
+    let builder = common::service_token(shared::internal_auth::SITE_BUILDER);
 
     for (headers, expected) in [
         (vec![], StatusCode::FORBIDDEN),
@@ -184,11 +184,15 @@ async fn proxy_ticket_requires_the_service_token() {
             StatusCode::FORBIDDEN,
         ),
         (
+            vec![("x-csfx-internal-token", builder.as_str())],
+            StatusCode::FORBIDDEN,
+        ),
+        (
             vec![("x-csfx-internal-token", valid.as_str())],
             StatusCode::OK,
         ),
     ] {
-        let (status, _) = send(
+        let (status, _) = send_unsigned(
             &app,
             Method::POST,
             "/internal/agent-proxy-ticket",

@@ -1,12 +1,8 @@
+mod access;
 mod assertion;
 mod shared_secret;
 
-use axum::{
-    extract::Request,
-    http::{HeaderMap, HeaderValue, StatusCode},
-    middleware::Next,
-    response::{IntoResponse, Response},
-};
+use axum::http::{HeaderMap, HeaderValue};
 use reqwest::RequestBuilder;
 use rustls::pki_types::{pem::PemObject, CertificateDer};
 use std::sync::LazyLock;
@@ -14,11 +10,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::service_identity::{self, service_name};
 
+pub use access::{
+    restrict, Caller, RouteCallers, API_GATEWAY, FAILOVER_CONTROLLER, REGISTRY, SCHEDULER,
+    SITE_BUILDER,
+};
 pub use shared_secret::TOKEN_ENV as INTERNAL_TOKEN_ENV;
 
 pub const INTERNAL_TOKEN_HEADER: &str = "x-csfx-internal-token";
 pub const SERVICE_CHAIN_HEADER: &str = "x-csfx-service-chain";
-const HEALTH_PATH: &str = "/health";
 const MAX_SKEW_SECONDS: u64 = 60;
 pub const GATEWAY_INTERNAL_ADDR_ENV: &str = "GATEWAY_INTERNAL_ADDR";
 pub const GATEWAY_INTERNAL_URL_ENV: &str = "API_GATEWAY_INTERNAL_URL";
@@ -69,7 +68,7 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }
 
-pub fn authorized_caller(headers: &HeaderMap) -> Option<String> {
+fn authorized_caller(headers: &HeaderMap) -> Option<String> {
     let token = header(headers, INTERNAL_TOKEN_HEADER)?;
     let now = unix_now();
     if token.starts_with(assertion::VERSION) {
@@ -84,13 +83,8 @@ pub fn authorized_caller(headers: &HeaderMap) -> Option<String> {
     shared_secret::verify(token, &shared_secret::configured()?, now, MAX_SKEW_SECONDS)
 }
 
-pub fn is_authorized(headers: &HeaderMap) -> bool {
-    authorized_caller(headers).is_some()
-}
-
-pub fn development_token() -> Option<String> {
-    shared_secret::configured()
-        .map(|secret| shared_secret::sign(&secret, service_name(), unix_now()))
+pub fn development_token(caller: &str) -> Option<String> {
+    shared_secret::configured().map(|secret| shared_secret::sign(&secret, caller, unix_now()))
 }
 
 fn sensitive(value: &str) -> Option<HeaderValue> {
@@ -118,7 +112,10 @@ pub fn token_headers(receiver: &str) -> HeaderMap {
         return headers;
     }
     let mut headers = HeaderMap::new();
-    if let Some(value) = development_token().as_deref().and_then(sensitive) {
+    if let Some(value) = development_token(service_name())
+        .as_deref()
+        .and_then(sensitive)
+    {
         headers.insert(INTERNAL_TOKEN_HEADER, value);
     }
     headers
@@ -131,58 +128,5 @@ pub trait SignedRequest {
 impl SignedRequest for RequestBuilder {
     fn signed(self, receiver: &str) -> Self {
         self.headers(token_headers(receiver))
-    }
-}
-
-pub async fn require_service_token(request: Request, next: Next) -> Response {
-    let path = request.uri().path().to_string();
-    if path == HEALTH_PATH || is_authorized(request.headers()) {
-        return next.run(request).await;
-    }
-    tracing::warn!(path = %path, "rejected service request without valid service token");
-    StatusCode::FORBIDDEN.into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn middleware_guards_everything_except_health() {
-        use axum::{body::Body, middleware::from_fn, routing::get, Router};
-        use tower::ServiceExt;
-
-        unsafe { std::env::set_var(INTERNAL_TOKEN_ENV, "middleware-token") };
-        let app = Router::new()
-            .route("/health", get(|| async { "ok" }))
-            .route("/data", get(|| async { "data" }))
-            .layer(from_fn(require_service_token));
-        let valid = development_token().unwrap();
-        let call = |path: &str, token: Option<&str>| {
-            let mut request = axum::http::Request::builder().uri(path);
-            if let Some(token) = token {
-                request = request.header(INTERNAL_TOKEN_HEADER, token);
-            }
-            app.clone().oneshot(request.body(Body::empty()).unwrap())
-        };
-        assert_eq!(
-            call("/health", None).await.unwrap().status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            call("/data", None).await.unwrap().status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            call("/data", Some("middleware-token"))
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            call("/data", Some(&valid)).await.unwrap().status(),
-            StatusCode::OK
-        );
     }
 }

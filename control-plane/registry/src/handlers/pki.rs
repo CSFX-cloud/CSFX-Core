@@ -156,16 +156,8 @@ pub struct ProxyTicketResponse {
 
 pub async fn issue_proxy_ticket(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Json(request): Json<ProxyTicketRequest>,
 ) -> Result<Json<ProxyTicketResponse>, ApiError> {
-    if !shared::internal_auth::is_authorized(&headers) {
-        return Err(api_error(
-            StatusCode::FORBIDDEN,
-            "internal endpoint not accessible from this network",
-        ));
-    }
-
     let ticket = state
         .pki_service
         .sign_proxy_ticket(request.agent_id, &request.workload_id)

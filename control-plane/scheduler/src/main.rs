@@ -87,9 +87,8 @@ async fn main() -> anyhow::Result<()> {
 
     let state = server::AppState { db, scheduler };
 
-    let app = server::create_router(state.clone()).layer(axum::middleware::from_fn(
-        shared::internal_auth::require_service_token,
-    ));
+    let app =
+        shared::internal_auth::restrict(server::create_router(state.clone()), server::CALLERS);
 
     let leader = LeaderLease::connect(LEADER_KEY).await?;
     spawn_replacement_reconcile(state.scheduler.clone(), leader.clone());

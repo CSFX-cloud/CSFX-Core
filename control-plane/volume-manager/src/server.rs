@@ -6,6 +6,45 @@ use crate::{
     handlers::{cluster, internal, volumes},
     services::volume::VolumeService,
 };
+use axum::http::Method;
+use shared::internal_auth::{RouteCallers, API_GATEWAY, FAILOVER_CONTROLLER, SCHEDULER};
+
+pub const CALLERS: &[RouteCallers] = &[
+    (Method::POST, "/volumes", &[API_GATEWAY, SCHEDULER]),
+    (Method::GET, "/volumes", &[API_GATEWAY]),
+    (Method::POST, "/volumes/import", &[API_GATEWAY]),
+    (Method::GET, "/volumes/{id}/export", &[API_GATEWAY]),
+    (Method::GET, "/volumes/{id}", &[API_GATEWAY]),
+    (Method::DELETE, "/volumes/{id}", &[API_GATEWAY]),
+    (Method::POST, "/volumes/{id}/attach", &[API_GATEWAY]),
+    (Method::POST, "/volumes/{id}/resize", &[API_GATEWAY]),
+    (Method::POST, "/volumes/{id}/detach", &[API_GATEWAY]),
+    (Method::POST, "/volumes/{id}/snapshots", &[API_GATEWAY]),
+    (Method::GET, "/volumes/{id}/snapshots", &[API_GATEWAY]),
+    (
+        Method::DELETE,
+        "/volumes/{id}/snapshots/{snapshot_id}",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::POST,
+        "/internal/agents/{id}/detach-all",
+        &[API_GATEWAY, FAILOVER_CONTROLLER],
+    ),
+    (
+        Method::POST,
+        "/internal/agents/{id}/ceph-key",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::DELETE,
+        "/internal/agents/{id}/ceph-key",
+        &[API_GATEWAY],
+    ),
+    (Method::PUT, "/internal/agents/{id}/storage", &[API_GATEWAY]),
+    (Method::GET, "/internal/agents/{id}/ceph", &[API_GATEWAY]),
+    (Method::GET, "/internal/ceph/status", &[API_GATEWAY]),
+];
 
 #[derive(Clone)]
 pub struct AppState {

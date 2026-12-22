@@ -494,11 +494,14 @@ async fn agent_logs_keep_the_reported_occurrences() {
 async fn notify_assignment_requires_the_service_token() {
     unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     let harness = harness().await;
-    let valid = shared::internal_auth::development_token().unwrap();
+    let valid = shared::internal_auth::development_token(shared::internal_auth::SCHEDULER).unwrap();
+    let builder =
+        shared::internal_auth::development_token(shared::internal_auth::SITE_BUILDER).unwrap();
     let uri = format!("/internal/agents/{}/notify-assignment", Uuid::new_v4());
     for (token, expected) in [
         (None, StatusCode::FORBIDDEN),
         (Some("wrong"), StatusCode::FORBIDDEN),
+        (Some(builder.as_str()), StatusCode::FORBIDDEN),
         (Some(valid.as_str()), StatusCode::NO_CONTENT),
     ] {
         let (status, _) = harness.send_internal(Method::POST, &uri, token).await;
@@ -508,7 +511,7 @@ async fn notify_assignment_requires_the_service_token() {
     let (status, _) = harness
         .send_internal(Method::POST, &public, Some(&valid))
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = harness.send(Method::POST, &public, None, None).await;
     assert!(
         matches!(
@@ -541,7 +544,8 @@ async fn connected_agent_streams_receive_assignment_signals() {
     let notify = format!("/internal/agents/{}/notify-assignment", agent.id);
     unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     for _ in 0..50 {
-        let valid = shared::internal_auth::development_token().unwrap();
+        let valid =
+            shared::internal_auth::development_token(shared::internal_auth::SCHEDULER).unwrap();
         harness
             .send_internal(Method::POST, &notify, Some(&valid))
             .await;
