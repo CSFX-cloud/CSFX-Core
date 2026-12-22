@@ -1,3 +1,4 @@
+mod access;
 mod assertion;
 mod shared_secret;
 
@@ -14,6 +15,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::service_identity::{self, service_name};
 
+pub use access::{
+    restrict, Caller, RouteCallers, API_GATEWAY, FAILOVER_CONTROLLER, REGISTRY, SCHEDULER,
+    SITE_BUILDER,
+};
 pub use shared_secret::TOKEN_ENV as INTERNAL_TOKEN_ENV;
 
 pub const INTERNAL_TOKEN_HEADER: &str = "x-csfx-internal-token";
@@ -88,9 +93,8 @@ pub fn is_authorized(headers: &HeaderMap) -> bool {
     authorized_caller(headers).is_some()
 }
 
-pub fn development_token() -> Option<String> {
-    shared_secret::configured()
-        .map(|secret| shared_secret::sign(&secret, service_name(), unix_now()))
+pub fn development_token(caller: &str) -> Option<String> {
+    shared_secret::configured().map(|secret| shared_secret::sign(&secret, caller, unix_now()))
 }
 
 fn sensitive(value: &str) -> Option<HeaderValue> {
@@ -118,7 +122,7 @@ pub fn token_headers(receiver: &str) -> HeaderMap {
         return headers;
     }
     let mut headers = HeaderMap::new();
-    if let Some(value) = development_token().as_deref().and_then(sensitive) {
+    if let Some(value) = development_token(service_name()).as_deref().and_then(sensitive) {
         headers.insert(INTERNAL_TOKEN_HEADER, value);
     }
     headers
@@ -157,7 +161,7 @@ mod tests {
             .route("/health", get(|| async { "ok" }))
             .route("/data", get(|| async { "data" }))
             .layer(from_fn(require_service_token));
-        let valid = development_token().unwrap();
+        let valid = development_token(API_GATEWAY).unwrap();
         let call = |path: &str, token: Option<&str>| {
             let mut request = axum::http::Request::builder().uri(path);
             if let Some(token) = token {
