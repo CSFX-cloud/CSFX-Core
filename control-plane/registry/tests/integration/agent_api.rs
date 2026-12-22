@@ -515,3 +515,27 @@ async fn failed_registration_releases_the_management_ip() {
         .iter()
         .any(|entry| entry.value_str().ok() == Some(existing.to_string().as_str())));
 }
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn master_join_secrets_are_refused_to_other_callers() {
+    unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
+    let app = common::router().await;
+    let other_service = shared::internal_auth::development_token().unwrap();
+
+    for headers in [
+        vec![],
+        vec![("x-csfx-internal-token", other_service.as_str())],
+    ] {
+        let (status, _) = send(
+            &app,
+            Method::POST,
+            "/internal/master-join-secret",
+            None,
+            &headers,
+            "127.0.0.1:9000".parse().unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+}

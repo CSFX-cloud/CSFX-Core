@@ -87,7 +87,7 @@ fn is_loopback_host(host: &str) -> bool {
     name.eq_ignore_ascii_case("localhost") || name.starts_with("127.") || name == "[::1]"
 }
 
-async fn forward_to_registry(
+pub(super) async fn forward_to_registry(
     state: &AppState,
     method: reqwest::Method,
     path: &str,

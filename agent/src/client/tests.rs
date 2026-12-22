@@ -25,6 +25,7 @@ async fn failing_client() -> ApiClient {
 fn join_plan() -> serde_json::Value {
     json!({
         "etcd_member_id": 3, "etcd_name": "etcd1", "etcd_initial_cluster": "etcd1=http://x",
+        "join_secret_id": "secret",
         "vip": {"address": "10.0.0.9", "prefix_length": 24, "router_id": 7}
     })
 }
