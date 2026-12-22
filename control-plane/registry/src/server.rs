@@ -15,6 +15,56 @@ use crate::{
         mgmt_ipam::MgmtIpamService, pki::PkiService, registry::AgentRegistry, tokens::TokenManager,
     },
 };
+use axum::http::Method;
+use shared::internal_auth::{restrict, RouteCallers, API_GATEWAY};
+
+pub const CALLERS: &[RouteCallers] = &[
+    (Method::POST, "/admin/agents/pre-register", &[API_GATEWAY]),
+    (Method::GET, "/admin/agents/pending", &[API_GATEWAY]),
+    (
+        Method::DELETE,
+        "/admin/agents/pending/{agent_id}",
+        &[API_GATEWAY],
+    ),
+    (Method::GET, "/admin/tokens", &[API_GATEWAY]),
+    (Method::POST, "/admin/bootstrap-tokens", &[API_GATEWAY]),
+    (Method::GET, "/admin/bootstrap-tokens", &[API_GATEWAY]),
+    (
+        Method::POST,
+        "/admin/bootstrap-tokens/{id}/revoke",
+        &[API_GATEWAY],
+    ),
+    (Method::GET, "/admin/agents", &[API_GATEWAY]),
+    (Method::GET, "/admin/agents/{agent_id}", &[API_GATEWAY]),
+    (Method::DELETE, "/admin/agents/{agent_id}", &[API_GATEWAY]),
+    (Method::GET, "/admin/statistics", &[API_GATEWAY]),
+    (
+        Method::POST,
+        "/admin/agents/{agent_id}/revoke",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::GET,
+        "/admin/agents/{agent_id}/endpoint",
+        &[API_GATEWAY],
+    ),
+    (Method::GET, "/pki/crl", &[API_GATEWAY]),
+    (Method::POST, "/internal/agent-proxy-ticket", &[API_GATEWAY]),
+    (Method::PUT, "/internal/vault-principals", &[API_GATEWAY]),
+    (Method::DELETE, "/internal/vault-principals", &[API_GATEWAY]),
+    (Method::POST, "/agents/register", &[API_GATEWAY]),
+    (Method::POST, "/agents/{agent_id}/heartbeat", &[API_GATEWAY]),
+    (
+        Method::POST,
+        "/agents/{agent_id}/certificate",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::POST,
+        "/agents/{agent_id}/rotate-certificate",
+        &[API_GATEWAY],
+    ),
+];
 
 #[derive(Clone)]
 pub struct AppState {
@@ -101,5 +151,5 @@ pub fn create_router(state: AppState) -> Router {
             post(pki::rotate_certificate),
         )
         .with_state(state);
-    shared::observability::instrument(router)
+    restrict(shared::observability::instrument(router), CALLERS)
 }

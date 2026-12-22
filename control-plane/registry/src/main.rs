@@ -97,9 +97,7 @@ async fn main() -> anyhow::Result<()> {
         })
     };
 
-    let app = server::create_router(state).layer(axum::middleware::from_fn(
-        shared::internal_auth::require_service_token,
-    ));
+    let app = server::create_router(state);
 
     shared::observability::spawn_pool_gauges("default", db_conn.clone());
     shared::observability::serve_metrics("127.0.0.1:9001").await;

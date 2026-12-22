@@ -120,7 +120,26 @@ pub async fn insert_agent_with(
     id
 }
 
+pub fn service_token(caller: &str) -> String {
+    unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
+    shared::internal_auth::development_token(caller).unwrap()
+}
+
 pub async fn send(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+    headers: &[(&str, &str)],
+    peer: SocketAddr,
+) -> (StatusCode, Value) {
+    let token = service_token(shared::internal_auth::API_GATEWAY);
+    let mut signed = vec![("x-csfx-internal-token", token.as_str())];
+    signed.extend_from_slice(headers);
+    send_unsigned(app, method, uri, body, &signed, peer).await
+}
+
+pub async fn send_unsigned(
     app: &Router,
     method: Method,
     uri: &str,

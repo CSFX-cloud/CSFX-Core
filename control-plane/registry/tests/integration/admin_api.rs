@@ -2,7 +2,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::common::{self, call};
+use crate::common::{self, call, send_unsigned};
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
@@ -83,6 +83,30 @@ async fn bootstrap_token_lifecycle() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
+async fn only_the_api_gateway_issues_bootstrap_tokens() {
+    let app = common::router().await;
+    let peer = "127.0.0.1:9000".parse().unwrap();
+
+    for (caller, expected) in [
+        (shared::internal_auth::SITE_BUILDER, StatusCode::FORBIDDEN),
+        (shared::internal_auth::API_GATEWAY, StatusCode::OK),
+    ] {
+        let token = common::service_token(caller);
+        let (status, _) = send_unsigned(
+            &app,
+            Method::POST,
+            "/admin/bootstrap-tokens",
+            Some(json!({"role": "master"})),
+            &[("x-csfx-internal-token", token.as_str())],
+            peer,
+        )
+        .await;
+        assert_eq!(status, expected, "{caller}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
 async fn bootstrap_token_defaults_to_worker_and_rejects_unknown_role() {
     let app = common::router().await;
 
@@ -153,5 +177,5 @@ async fn metrics_are_not_served_on_the_public_router() {
 
     let (status, _) = call(&app, Method::GET, "/metrics", None).await;
 
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }
