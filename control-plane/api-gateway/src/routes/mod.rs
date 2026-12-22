@@ -6,6 +6,7 @@ use axum::http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderName, Method};
 use axum::http::{HeaderValue, Request, Response};
 use axum::Router;
+use shared::internal_auth::{restrict, RouteCallers, SCHEDULER};
 use std::sync::Arc;
 use std::time::Duration;
 use tower_governor::{
@@ -93,13 +94,24 @@ fn cors_origins() -> Vec<HeaderValue> {
         .collect()
 }
 
+const INTERNAL_CALLERS: &[RouteCallers] = &[
+    (
+        Method::POST,
+        "/internal/agents/{agent_id}/notify-assignment",
+        &[SCHEDULER],
+    ),
+    (
+        Method::POST,
+        "/internal/resource-groups/{group_id}/resolve-image",
+        &[SCHEDULER],
+    ),
+];
+
 pub fn create_internal_router() -> Router<AppState> {
-    Router::new()
+    let router = Router::new()
         .merge(agent_stream::agent_stream_internal_routes())
-        .merge(image_resolution::image_resolution_internal_routes())
-        .layer(axum::middleware::from_fn(
-            shared::internal_auth::require_service_token,
-        ))
+        .merge(image_resolution::image_resolution_internal_routes());
+    restrict(router, INTERNAL_CALLERS)
 }
 
 /// Creates the main application router and logs all registered routes.
