@@ -7,8 +7,8 @@ use webpki::{EndEntityCert, KeyUsage};
 use crate::pki::AgentPki;
 
 pub const TICKET_HEADER: &str = "X-Csfx-Proxy-Ticket";
-const SIGNER_NAME: &str = "signer.tickets.csfx.invalid";
-const TICKETS_CA_NAME: &str = "CSFX Tickets CA";
+pub const SIGNER_NAME: &str = "signer.tickets.csfx.invalid";
+pub const TICKETS_CA_NAME: &str = "CSFX Tickets CA";
 
 pub struct TicketTrust {
     root: CertificateDer<'static>,

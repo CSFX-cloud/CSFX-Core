@@ -1,0 +1,58 @@
+[package]
+name = "csfx-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+csfx-agent = { path = "../agent" }
+scheduler = { path = "../control-plane/scheduler" }
+shared = { path = "../control-plane/shared/shared" }
+base64 = "0.22"
+flate2 = "1"
+http = "1"
+rcgen = { version = "0.14", features = ["pem"] }
+tar = "0.4"
+tempfile = "3"
+
+[[bin]]
+name = "layer_extraction"
+path = "fuzz_targets/layer_extraction.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compose_yaml"
+path = "fuzz_targets/compose_yaml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "join_ticket"
+path = "fuzz_targets/join_ticket.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proxy_ticket"
+path = "fuzz_targets/proxy_ticket.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "site_build_input"
+path = "fuzz_targets/site_build_input.rs"
+test = false
+doc = false
+bench = false

@@ -53,6 +53,7 @@ fn is_valid_record(service_name: &str, ip_address: &str) -> bool {
     is_valid_service_name(service_name) && ip_address.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
+#[derive(Default)]
 pub struct RgDnsRegistry {
     records: Mutex<HashMap<String, HashMap<String, String>>>,
 }

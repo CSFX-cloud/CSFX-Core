@@ -120,6 +120,9 @@ jobs:
         with:
           tool: cargo-audit
 
+      - name: Audit fuzz dependencies
+        run: cargo audit --file fuzz/Cargo.lock
+
       - name: Audit
         id: audit
         run: cargo audit --json > audit-report.json || echo "failed=true" >> "$GITHUB_OUTPUT"

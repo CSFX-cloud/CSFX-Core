@@ -21,6 +21,12 @@ pub struct LiveMetricsCollector {
     simulator: Option<LoadSimulator>,
 }
 
+impl Default for LiveMetricsCollector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl LiveMetricsCollector {
     pub fn new() -> Self {
         let sys = fresh_system();
