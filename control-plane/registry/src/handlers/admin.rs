@@ -2,8 +2,10 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::Json,
+    Extension,
 };
 use serde::{Deserialize, Serialize};
+use shared::internal_auth::Caller;
 use uuid::Uuid;
 
 use crate::{
@@ -28,6 +30,7 @@ pub struct RevokeBootstrapTokenResponse {
 
 pub async fn pre_register_agent(
     State(state): State<AppState>,
+    Extension(Caller(caller)): Extension<Caller>,
     Json(request): Json<PreRegisterRequest>,
 ) -> Result<Json<PreRegisterResponse>, ApiError> {
     let ttl_hours = request.ttl_hours.unwrap_or(24);
@@ -43,7 +46,7 @@ pub async fn pre_register_agent(
                 "Pre-registration for {}@{}",
                 request.name, request.hostname
             )),
-            "admin".to_string(),
+            caller,
             ttl_hours,
         )
         .await;
@@ -141,6 +144,7 @@ pub async fn get_statistics(
 
 pub async fn create_bootstrap_token(
     State(state): State<AppState>,
+    Extension(Caller(caller)): Extension<Caller>,
     Json(request): Json<CreateBootstrapTokenRequest>,
 ) -> Result<Json<crate::services::bootstrap_tokens::BootstrapToken>, ApiError> {
     let ttl_hours = request.ttl_hours.unwrap_or(24 * 30);
@@ -155,13 +159,7 @@ pub async fn create_bootstrap_token(
 
     state
         .bootstrap_token_manager
-        .create(
-            request.description,
-            "admin".to_string(),
-            ttl_hours,
-            max_uses,
-            role,
-        )
+        .create(request.description, caller, ttl_hours, max_uses, role)
         .await
         .map(Json)
         .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))

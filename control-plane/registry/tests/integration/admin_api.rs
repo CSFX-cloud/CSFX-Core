@@ -83,7 +83,7 @@ async fn bootstrap_token_lifecycle() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn only_the_api_gateway_issues_bootstrap_tokens() {
+async fn only_the_api_gateway_issues_bootstrap_tokens_and_is_recorded() {
     let app = common::router().await;
     let peer = "127.0.0.1:9000".parse().unwrap();
 
@@ -92,7 +92,7 @@ async fn only_the_api_gateway_issues_bootstrap_tokens() {
         (shared::internal_auth::API_GATEWAY, StatusCode::OK),
     ] {
         let token = common::service_token(caller);
-        let (status, _) = send_unsigned(
+        let (status, created) = send_unsigned(
             &app,
             Method::POST,
             "/admin/bootstrap-tokens",
@@ -102,6 +102,9 @@ async fn only_the_api_gateway_issues_bootstrap_tokens() {
         )
         .await;
         assert_eq!(status, expected, "{caller}");
+        if status == StatusCode::OK {
+            assert_eq!(created["created_by"], caller);
+        }
     }
 }
 
