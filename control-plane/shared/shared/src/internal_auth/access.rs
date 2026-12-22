@@ -29,6 +29,11 @@ where
 }
 
 fn allows(routes: &[RouteCallers], method: &Method, path: &str, caller: &str) -> bool {
+    let method = if method == Method::HEAD {
+        &Method::GET
+    } else {
+        method
+    };
     routes.iter().any(|(allowed_method, route, callers)| {
         allowed_method == method && *route == path && callers.contains(&caller)
     })
