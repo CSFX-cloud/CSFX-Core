@@ -2,6 +2,24 @@ use axum::{http::StatusCode, response::IntoResponse, routing::get, Router};
 use sea_orm::DatabaseConnection;
 
 use crate::{handlers::networks, services::ipam::IpamService};
+use axum::http::Method;
+use shared::internal_auth::{RouteCallers, API_GATEWAY};
+
+pub const CALLERS: &[RouteCallers] = &[
+    (Method::GET, "/networks", &[API_GATEWAY]),
+    (Method::POST, "/networks", &[API_GATEWAY]),
+    (Method::GET, "/networks/{id}", &[API_GATEWAY]),
+    (Method::DELETE, "/networks/{id}", &[API_GATEWAY]),
+    (Method::GET, "/networks/{id}/policies", &[API_GATEWAY]),
+    (Method::POST, "/networks/{id}/policies", &[API_GATEWAY]),
+    (Method::GET, "/networks/{id}/members", &[API_GATEWAY]),
+    (Method::POST, "/networks/{id}/members", &[API_GATEWAY]),
+    (
+        Method::DELETE,
+        "/networks/{id}/members/{workload_id}",
+        &[API_GATEWAY],
+    ),
+];
 
 #[derive(Clone)]
 pub struct AppState {

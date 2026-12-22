@@ -7,6 +7,24 @@ use axum::{
 use sea_orm::DatabaseConnection;
 
 use crate::handlers::events;
+use axum::http::Method;
+use shared::internal_auth::{RouteCallers, API_GATEWAY};
+
+pub const CALLERS: &[RouteCallers] = &[
+    (Method::GET, "/events", &[API_GATEWAY]),
+    (Method::POST, "/events/resolve", &[API_GATEWAY]),
+    (Method::POST, "/events/{event_id}/resolve", &[API_GATEWAY]),
+    (
+        Method::POST,
+        "/agents/{agent_id}/maintenance",
+        &[API_GATEWAY],
+    ),
+    (
+        Method::DELETE,
+        "/agents/{agent_id}/maintenance",
+        &[API_GATEWAY],
+    ),
+];
 
 #[derive(Clone)]
 pub struct AppState {
