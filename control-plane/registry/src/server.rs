@@ -9,7 +9,7 @@ use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 
 use crate::{
-    handlers::{admin, agent, pki, vault_principals},
+    handlers::{admin, agent, master_join, pki, vault_principals},
     services::{
         api_keys::ApiKeyManager, bootstrap_tokens::BootstrapTokenManager,
         mgmt_ipam::MgmtIpamService, pki::PkiService, registry::AgentRegistry, tokens::TokenManager,
@@ -84,6 +84,10 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/internal/agent-proxy-ticket",
             post(pki::issue_proxy_ticket),
+        )
+        .route(
+            "/internal/master-join-secret",
+            post(master_join::issue_secret),
         )
         .route(
             "/internal/vault-principals",

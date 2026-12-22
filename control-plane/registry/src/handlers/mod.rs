@@ -4,6 +4,7 @@ use crate::models::agent::ErrorResponse;
 
 pub mod admin;
 pub mod agent;
+pub mod master_join;
 pub mod pki;
 pub mod vault_principals;
 
