@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use super::{
-    cluster::{error, internal, ApiError},
+    cluster::{error, forward_to_registry, internal, ApiError},
     cluster_vip::effective_vip,
 };
 use crate::{
@@ -27,6 +27,7 @@ use crate::{
 
 pub use shared::bootstrap_tokens::ROLE_MASTER;
 const JOIN_WINDOW_MINUTES: i64 = 30;
+const JOIN_SECRET_PATH: &str = "/internal/master-join-secret";
 
 #[derive(Serialize)]
 pub struct JoinPlan {
@@ -34,6 +35,7 @@ pub struct JoinPlan {
     etcd_name: String,
     etcd_initial_cluster: String,
     vip: Option<ClusterVip>,
+    join_secret_id: String,
 }
 
 pub fn member_name(agent_id: Uuid) -> String {
@@ -107,6 +109,16 @@ fn find_member<'a>(members: &'a [EtcdMember], url: &str) -> Option<&'a EtcdMembe
         .find(|member| member.peer_urls.iter().any(|candidate| candidate == url))
 }
 
+async fn join_secret(state: &AppState) -> Result<String, ApiError> {
+    let response =
+        forward_to_registry(state, reqwest::Method::POST, JOIN_SECRET_PATH, None).await?;
+    response
+        .as_ref()
+        .and_then(|body| body["secret_id"].as_str())
+        .map(str::to_string)
+        .ok_or_else(|| internal("registry answered without a join secret"))
+}
+
 pub async fn join_master(
     agent: AgentApiKey,
     State(state): State<AppState>,
@@ -152,6 +164,7 @@ pub async fn join_master(
         ));
     }
 
+    let join_secret_id = join_secret(&state).await?;
     let name = member_name(node.id);
     let plan = etcd_members::add_learner(&mut etcd, &name, &url)
         .await
@@ -167,6 +180,7 @@ pub async fn join_master(
         etcd_name: name,
         etcd_initial_cluster: plan.initial_cluster,
         vip: effective_vip(&state).await?,
+        join_secret_id,
     }))
 }
 
