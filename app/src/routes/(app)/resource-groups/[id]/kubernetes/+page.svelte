@@ -1,0 +1,124 @@
+<script lang="ts">
+    import { untrack } from "svelte";
+    import { deleteCluster, listClusters, updateClusterPools, type Cluster, type NodePool } from "$lib/api/kubernetes";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
+    import GroupHeader from "$lib/components/resource-group/group-header.svelte";
+    import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
+    import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
+    import { isTransientStatus } from "$lib/utils/tone";
+
+    const POLL_INTERVAL_MS = 5000;
+
+    const rg = useResourceGroupState();
+
+    let clusters = $state<Cluster[]>([]);
+    let loading = $state(true);
+    let error = $state<string | null>(null);
+    let deleteDialog = $state<DeleteDialog | null>(null);
+
+    async function load() {
+        try {
+            clusters = await listClusters(rg.rgId);
+            error = null;
+        } catch (e) {
+            error = e instanceof Error ? e.message : "Failed to load clusters";
+        } finally {
+            loading = false;
+        }
+    }
+
+    async function scale(cluster: Cluster, pool: NodePool, count: number) {
+        const pools = cluster.pools.map((item) => (item.name === pool.name ? { ...item, count } : item));
+        try {
+            await updateClusterPools(rg.rgId, cluster.id, pools);
+            await load();
+        } catch (e) {
+            error = e instanceof Error ? e.message : "Failed to scale the pool";
+        }
+    }
+
+    function confirmDelete(cluster: Cluster) {
+        deleteDialog?.open({
+            title: "Delete Kubernetes cluster",
+            name: cluster.name,
+            requireStop: false,
+            load: async () => ({
+                entries: cluster.nodes.map((node) => ({ type: "Node", name: node.name, status: node.status })),
+                dependencies: ["Node disks, the service address and the join token are deleted too"],
+                running: [],
+                vmCount: 0,
+                volumeCount: cluster.nodes.length,
+            }),
+            run: async () => {
+                await deleteCluster(rg.rgId, cluster.id);
+                await load();
+            },
+        });
+    }
+
+    $effect(() => {
+        untrack(load);
+    });
+
+    $effect(() => {
+        if (!clusters.some((cluster) => isTransientStatus(cluster.status))) return;
+        const timer = setInterval(load, POLL_INTERVAL_MS);
+        return () => clearInterval(timer);
+    });
+
+    $effect(() => {
+        breadcrumb.set(rg.group ? `${rg.group.name} / Kubernetes` : null);
+        return () => breadcrumb.set(null);
+    });
+</script>
+
+<GroupHeader />
+
+<div class="db-content">
+    {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
+    {#if loading}
+        <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
+    {:else if clusters.length === 0}
+        <p class="cx-hint">No clusters yet. <a href="/resource-groups/{rg.rgId}/add/kubernetes">Create one.</a></p>
+    {/if}
+    {#each clusters as cluster (cluster.id)}
+        <section class="cx-panel" aria-label={cluster.name}>
+            <h2>{cluster.name} <StatusIndicator status={cluster.status} title={cluster.status_reason ?? undefined} /></h2>
+            <p class="cx-soft">{cluster.mode} · {cluster.version} · {cluster.endpoint ?? "no endpoint yet"}</p>
+            {#each cluster.pools as pool (pool.name)}
+                <div class="cx-field">
+                    <label class="cx-label" for="{cluster.id}-{pool.name}">Nodes in pool {pool.name}</label>
+                    <input
+                        class="cx-input"
+                        id="{cluster.id}-{pool.name}"
+                        type="number"
+                        min="0"
+                        max="32"
+                        value={pool.count}
+                        disabled={cluster.status === "deleting"}
+                        onchange={(event) => scale(cluster, pool, event.currentTarget.valueAsNumber)}
+                    />
+                </div>
+            {/each}
+            <div class="db-scroll">
+                <table class="cx-table cx-data-table">
+                    <thead><tr><th>Node</th><th>Status</th></tr></thead>
+                    <tbody>
+                        {#each cluster.nodes as node (node.name)}
+                            <tr>
+                                <td class="cx-mono">{node.name}</td>
+                                <td><StatusIndicator status={node.status} /></td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
+            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={cluster.status === "deleting"} onclick={() => confirmDelete(cluster)}>
+                Delete cluster
+            </button>
+        </section>
+    {/each}
+</div>
+
+<DeleteDialog bind:this={deleteDialog} />

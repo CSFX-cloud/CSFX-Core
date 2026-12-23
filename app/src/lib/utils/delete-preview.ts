@@ -1,4 +1,5 @@
 import { listGateways, type Gateway } from "$lib/api/ingress";
+import { listClusters, type Cluster } from "$lib/api/kubernetes";
 import { listRegistries, type Registry } from "$lib/api/registries";
 import {
     deleteResourceGroup,
@@ -26,6 +27,7 @@ export interface GroupInventory extends ResourceInventory {
     sites: SiteSummary[];
     registries: Registry[];
     gateways: Gateway[];
+    clusters?: Cluster[];
 }
 
 export interface DeleteEntry {
@@ -51,7 +53,7 @@ export function displayName(workload: Workload): string {
 }
 
 export async function loadGroupInventory(groupId: string): Promise<GroupInventory> {
-    const [workloads, volumes, buckets, vaults, sites, registries, gateways] = await Promise.all([
+    const [workloads, volumes, buckets, vaults, sites, registries, gateways, clusters] = await Promise.all([
         listResourceGroupWorkloads(groupId),
         listResourceGroupVolumes(groupId),
         listResourceGroupBuckets(groupId),
@@ -59,8 +61,9 @@ export async function loadGroupInventory(groupId: string): Promise<GroupInventor
         listSites(groupId).catch((): SiteSummary[] => []),
         listRegistries(groupId).catch((): Registry[] => []),
         listGateways(groupId),
+        listClusters(groupId).catch((): Cluster[] => []),
     ]);
-    return { workloads, volumes, buckets, vaults, sites, registries, gateways };
+    return { workloads, volumes, buckets, vaults, sites, registries, gateways, clusters };
 }
 
 function workloadEntry(workload: Workload): DeleteEntry {
@@ -75,6 +78,7 @@ function inventoryEntries(inventory: GroupInventory): DeleteEntry[] {
         ...inventory.vaults.map((vault): DeleteEntry => ({ type: "Vault", name: vault.name, status: vault.sealed ? "sealed" : "active" })),
         ...inventory.sites.map((site): DeleteEntry => ({ type: "Web app", name: site.name, status: site.latest?.status ?? "no deployment" })),
         ...inventory.registries.map((registry): DeleteEntry => ({ type: "Registry", name: registry.name, status: "active" })),
+        ...(inventory.clusters ?? []).map((cluster): DeleteEntry => ({ type: "Kubernetes cluster", name: cluster.name, status: cluster.status })),
         ...inventory.gateways.map((gateway): DeleteEntry => ({ type: "Gateway", name: gateway.name, status: gateway.status ?? "unknown" })),
     ];
 }
@@ -103,7 +107,7 @@ export function groupDeletePreview(inventory: GroupInventory, cidr: string): Del
             ...gatewayDependencies(inventory.gateways, inventory.workloads),
             `Private network ${cidr} is shared by ${entries.length} ${entries.length === 1 ? "resource" : "resources"}`,
         ],
-        running: inventory.workloads.filter(isActive),
+        running: inventory.workloads.filter((workload) => isActive(workload) && !workload.managed_service_id),
         vmCount: inventory.workloads.filter((workload) => workload.runtime_class === "vm").length,
         volumeCount: inventory.volumes.length,
     };

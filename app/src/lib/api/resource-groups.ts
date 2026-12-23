@@ -120,6 +120,7 @@ export interface UpdateBucketRequest {
 
 export interface Workload {
     id: string;
+    managed_service_id?: string | null;
     name: string;
     image: string;
     cpu_millicores: number;
