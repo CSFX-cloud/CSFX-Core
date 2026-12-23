@@ -215,6 +215,9 @@
                                 <Select id="route-port" class="cx-control" value={containerPort === null ? "" : String(containerPort)} options={ports.map((mapping) => ({ value: String(mapping.container_port), label: String(mapping.container_port) }))} onchange={(port) => (containerPort = Number(port))} disabled={selectedSite !== null || ports.length === 0} />
                             </div>
                         </div>
+                        {#if !tls}
+                            <p class="cx-soft" role="alert">Without TLS this route is served as unencrypted HTTP, including logins and cookies of the service.</p>
+                        {/if}
                         <div class="cx-form__foot">
                             <label style="display: flex; align-items: center; gap: 8px; font-size: 13px">
                                 <input type="checkbox" bind:checked={tls} disabled={selectedSite !== null} />
@@ -243,7 +246,7 @@
                                         <td><code>{route.hostname}</code></td>
                                         <td>{workloadName(route.workload_id)}</td>
                                         <td class="cx-num">{route.container_port}</td>
-                                        <td class="cx-soft">{route.tls ? "yes" : "no"}</td>
+                                        <td class="cx-soft">{route.tls ? "yes" : "no, unencrypted"}</td>
                                         <td class="cx-soft">{route.auth_required ? "required" : "public"}</td>
                                         <td>
                                             <div class="db-actions" style="justify-content: flex-end">
