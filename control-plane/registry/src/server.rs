@@ -50,6 +50,7 @@ pub const CALLERS: &[RouteCallers] = &[
     ),
     (Method::GET, "/pki/crl", &[API_GATEWAY]),
     (Method::POST, "/internal/agent-proxy-ticket", &[API_GATEWAY]),
+    (Method::POST, "/internal/master-join-secret", &[API_GATEWAY]),
     (Method::PUT, "/internal/vault-principals", &[API_GATEWAY]),
     (Method::DELETE, "/internal/vault-principals", &[API_GATEWAY]),
     (Method::POST, "/agents/register", &[API_GATEWAY]),

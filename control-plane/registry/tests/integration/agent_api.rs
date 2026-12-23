@@ -525,13 +525,14 @@ async fn failed_registration_releases_the_management_ip() {
 async fn master_join_secrets_are_refused_to_other_callers() {
     unsafe { std::env::set_var("CSFX_INTERNAL_TOKEN", "test-service-token") };
     let app = common::router().await;
-    let other_service = shared::internal_auth::development_token().unwrap();
+    let other_service =
+        shared::internal_auth::development_token(shared::internal_auth::SCHEDULER).unwrap();
 
     for headers in [
         vec![],
         vec![("x-csfx-internal-token", other_service.as_str())],
     ] {
-        let (status, _) = send(
+        let (status, _) = send_unsigned(
             &app,
             Method::POST,
             "/internal/master-join-secret",
