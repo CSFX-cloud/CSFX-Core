@@ -1,3 +1,4 @@
+use crate::https_redirect;
 use axum::Extension;
 use axum_server::{
     accept::{Accept, DefaultAcceptor},
@@ -5,7 +6,7 @@ use axum_server::{
 };
 use rustls::pki_types::CertificateDer;
 use std::{future::Future, io, pin::Pin, sync::Arc};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
 use tower::Layer;
 
 #[derive(Clone, Debug, Default)]
@@ -24,24 +25,31 @@ impl ClientCertificateAcceptor {
     }
 }
 
-type Accepted<I, S> = (
-    <RustlsAcceptor<DefaultAcceptor> as Accept<I, S>>::Stream,
+type TlsStream<S> = <RustlsAcceptor<DefaultAcceptor> as Accept<TcpStream, S>>::Stream;
+
+type Accepted<S> = (
+    TlsStream<S>,
     axum::middleware::AddExtension<S, ClientCertificate>,
 );
 
-impl<I, S> Accept<I, S> for ClientCertificateAcceptor
+impl<S> Accept<TcpStream, S> for ClientCertificateAcceptor
 where
-    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     S: Send + 'static,
 {
-    type Stream = <RustlsAcceptor<DefaultAcceptor> as Accept<I, S>>::Stream;
+    type Stream = TlsStream<S>;
     type Service = axum::middleware::AddExtension<S, ClientCertificate>;
-    type Future = Pin<Box<dyn Future<Output = io::Result<Accepted<I, S>>> + Send>>;
+    type Future = Pin<Box<dyn Future<Output = io::Result<Accepted<S>>> + Send>>;
 
-    fn accept(&self, stream: I, service: S) -> Self::Future {
-        let accepting = self.inner.accept(stream, service);
+    fn accept(&self, stream: TcpStream, service: S) -> Self::Future {
+        let inner = self.inner.clone();
         Box::pin(async move {
-            let (stream, service) = accepting.await?;
+            if !https_redirect::is_tls(&stream).await? {
+                https_redirect::serve(stream)
+                    .await
+                    .map_err(io::Error::other)?;
+                return Err(io::Error::other("plain http redirected to https"));
+            }
+            let (stream, service) = inner.accept(stream, service).await?;
             let leaf = stream
                 .get_ref()
                 .1

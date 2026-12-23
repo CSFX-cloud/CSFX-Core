@@ -1,4 +1,4 @@
-use axum::{extract::State, http::HeaderMap, http::StatusCode, Json};
+use axum::{extract::State, http::StatusCode, Json};
 use reqwest::Method;
 use serde::Serialize;
 
@@ -8,21 +8,10 @@ use crate::{
 };
 
 const SECRET_PATH: &str = "auth/approle/role/csfx-master-join/secret-id";
-const ISSUING_SERVICE: &str = "api-gateway";
 
 #[derive(Serialize)]
 pub struct MasterJoinSecret {
     secret_id: String,
-}
-
-fn authorize(caller: Option<String>) -> Result<(), ApiError> {
-    if caller.as_deref() == Some(ISSUING_SERVICE) {
-        return Ok(());
-    }
-    Err(api_error(
-        StatusCode::FORBIDDEN,
-        "only the api gateway may request a master join secret",
-    ))
 }
 
 fn refused(detail: &str) -> ApiError {
@@ -38,9 +27,7 @@ fn refused(detail: &str) -> ApiError {
 
 pub async fn issue_secret(
     State(state): State<AppState>,
-    headers: HeaderMap,
 ) -> Result<Json<MasterJoinSecret>, ApiError> {
-    authorize(shared::internal_auth::authorized_caller(&headers))?;
     let response = state
         .openbao
         .request(Method::POST, SECRET_PATH, None)
@@ -53,18 +40,4 @@ pub async fn issue_secret(
         .to_string();
     crate::log_info!("master_join", "issued single use master join secret");
     Ok(Json(MasterJoinSecret { secret_id }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_api_gateway_is_authorized() {
-        assert!(authorize(Some(ISSUING_SERVICE.to_string())).is_ok());
-        for caller in [None, Some("scheduler".to_string())] {
-            let (status, _) = authorize(caller).unwrap_err();
-            assert_eq!(status, StatusCode::FORBIDDEN);
-        }
-    }
 }

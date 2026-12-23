@@ -16,6 +16,7 @@ pub mod etcd_members;
 pub mod export;
 pub mod gateway_reconciler;
 pub mod hostname_policy;
+pub mod https_redirect;
 pub mod idempotency;
 pub mod ingress_sync;
 pub mod init;

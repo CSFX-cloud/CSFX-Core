@@ -20,6 +20,7 @@ use crate::{
     AppState,
 };
 
+const PLAINTEXT_WARNING: &str = "tls is disabled, traffic to this route is unencrypted";
 const MAX_HOSTNAME_LENGTH: usize = 253;
 
 #[derive(Debug, Deserialize)]
@@ -49,6 +50,7 @@ pub struct IngressResponse {
     pub tls: bool,
     pub auth_required: bool,
     pub created_at: String,
+    pub warning: Option<&'static str>,
 }
 
 impl From<ingress_routes::Model> for IngressResponse {
@@ -63,6 +65,7 @@ impl From<ingress_routes::Model> for IngressResponse {
             tls: route.tls,
             auth_required: route.auth_required,
             created_at: route.created_at.and_utc().to_rfc3339(),
+            warning: (!route.tls).then_some(PLAINTEXT_WARNING),
         }
     }
 }
@@ -157,6 +160,9 @@ pub async fn create_ingress(
     .await
     .map_err(internal)?;
 
+    if !route.tls {
+        tracing::warn!(route_id = %route.id, hostname = %route.hostname, "ingress route without tls");
+    }
     tracing::info!(
         user_id = %claims.user_id,
         route_id = %route.id,
