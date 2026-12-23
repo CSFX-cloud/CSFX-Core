@@ -1,5 +1,5 @@
 use super::AppState;
-use crate::auth::rate_limit::JwtOrIpKeyExtractor;
+use crate::auth::rate_limit::{ClientIpKeyExtractor, JwtOrIpKeyExtractor};
 use crate::utils::router_ext::RouterExt;
 use axum::body::Body;
 use axum::http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
@@ -9,9 +9,7 @@ use axum::Router;
 use shared::internal_auth::{restrict, RouteCallers, SCHEDULER};
 use std::sync::Arc;
 use std::time::Duration;
-use tower_governor::{
-    governor::GovernorConfigBuilder, key_extractor::PeerIpKeyExtractor, GovernorLayer,
-};
+use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
@@ -149,7 +147,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
 
     let object_governor_config = Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(PeerIpKeyExtractor)
+            .key_extractor(ClientIpKeyExtractor)
             .period(replenish_period(object_rate_limit_per_second))
             .burst_size(object_burst_size)
             .finish()
@@ -168,7 +166,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
 
     let login_governor_config = Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(PeerIpKeyExtractor)
+            .key_extractor(ClientIpKeyExtractor)
             .period(replenish_period(login_rate_limit_per_second))
             .burst_size(login_burst_size)
             .finish()
