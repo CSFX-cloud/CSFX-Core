@@ -1,5 +1,6 @@
-use axum::http::Request;
+use axum::http::{HeaderMap, Request};
 use sha2::{Digest, Sha256};
+use std::net::IpAddr;
 use tower_governor::key_extractor::{KeyExtractor, PeerIpKeyExtractor};
 use tower_governor::GovernorError;
 use uuid::Uuid;
@@ -10,18 +11,38 @@ use super::jwt::verify_jwt;
 pub enum RateLimitKey {
     User(Uuid),
     AgentApiKey([u8; 32]),
-    Ip(std::net::IpAddr),
+    Ip(IpAddr),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClientIpKeyExtractor;
+
+impl KeyExtractor for ClientIpKeyExtractor {
+    type Key = IpAddr;
+
+    fn extract<T>(&self, req: &Request<T>) -> Result<Self::Key, GovernorError> {
+        let peer = PeerIpKeyExtractor.extract(req)?;
+        if !peer.is_loopback() {
+            return Ok(peer);
+        }
+        Ok(forwarded_ip(req.headers()).unwrap_or(peer))
+    }
+}
+
+fn forwarded_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    let value = headers.get_all("x-forwarded-for").iter().next_back()?;
+    value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok()
 }
 
 #[derive(Clone)]
 pub struct JwtOrIpKeyExtractor {
-    fallback: PeerIpKeyExtractor,
+    fallback: ClientIpKeyExtractor,
 }
 
 impl JwtOrIpKeyExtractor {
     pub fn new() -> Self {
         Self {
-            fallback: PeerIpKeyExtractor,
+            fallback: ClientIpKeyExtractor,
         }
     }
 }
@@ -62,4 +83,32 @@ fn extract_agent_api_key_hash<T>(req: &Request<T>) -> Option<[u8; 32]> {
     let mut hasher = Sha256::new();
     hasher.update(raw_key.as_bytes());
     Some(hasher.finalize().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::extract::ConnectInfo;
+    use std::net::SocketAddr;
+
+    fn client_ip(peer: &str) -> IpAddr {
+        let request = Request::builder()
+            .header("x-forwarded-for", "198.51.100.1, 203.0.113.9")
+            .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()))
+            .body(())
+            .unwrap();
+        ClientIpKeyExtractor.extract(&request).unwrap()
+    }
+
+    #[test]
+    fn forwarded_address_is_trusted_only_from_loopback() {
+        assert_eq!(
+            client_ip("127.0.0.1:1"),
+            "203.0.113.9".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(
+            client_ip("192.0.2.4:1"),
+            "192.0.2.4".parse::<IpAddr>().unwrap()
+        );
+    }
 }
