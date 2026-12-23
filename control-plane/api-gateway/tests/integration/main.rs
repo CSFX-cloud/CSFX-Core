@@ -13,6 +13,7 @@ mod exports_sink_api;
 mod fake_s3;
 mod idp_api;
 mod ingress_api;
+mod kubernetes_api;
 mod logs_api;
 mod organization_api;
 mod proxy_api;

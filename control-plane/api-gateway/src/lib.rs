@@ -20,6 +20,8 @@ pub mod idempotency;
 pub mod ingress_backends;
 pub mod ingress_sync;
 pub mod init;
+pub mod kubernetes;
+pub mod managed_services;
 pub mod oidc;
 pub use shared::openbao;
 pub mod client_certificate;

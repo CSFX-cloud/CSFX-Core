@@ -8,8 +8,8 @@ use axum::{
 };
 use chrono::Utc;
 use entity::{
-    entities::{buckets, networks, resource_groups, volumes, workloads},
-    Buckets, Networks, ResourceGroups, Volumes, Workloads,
+    entities::{buckets, managed_services, networks, resource_groups, volumes, workloads},
+    Buckets, ManagedServices, Networks, ResourceGroups, Volumes, Workloads,
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, PaginatorTrait,
@@ -411,7 +411,17 @@ async fn contained_resources(
         .await?
         .into_iter()
         .map(|row| ("bucket", row.id, row.name));
-    Ok(workloads.chain(volumes).chain(buckets).collect())
+    let managed = ManagedServices::find()
+        .filter(managed_services::Column::ResourceGroupId.eq(group_id))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|row| ("managed_service", row.id, row.name));
+    Ok(workloads
+        .chain(volumes)
+        .chain(buckets)
+        .chain(managed)
+        .collect())
 }
 
 fn audit_cascade(actor: Uuid, group_id: Uuid, resources: &[ContainedResource]) {
