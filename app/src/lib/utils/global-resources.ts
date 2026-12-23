@@ -1,5 +1,5 @@
 import { listDnsRecords, listGateways, type Gateway } from "$lib/api/ingress";
-import { listBuckets, listVolumes, listWorkloads, type ResourceGroup, type Workload } from "$lib/api/resource-groups";
+import { listBuckets, listVolumes, listWorkloads, userOwned, type ResourceGroup, type Workload } from "$lib/api/resource-groups";
 import { listSites } from "$lib/api/sites";
 import { workloadDetails, workloadHref } from "$lib/utils/resource-items";
 import { formatBytes } from "$lib/utils/format";
@@ -82,8 +82,8 @@ export const loadDnsRecords: OverviewLoader = async (groups) =>
 
 export const loadAllResources: OverviewLoader = async (groups) => {
     const [workloads, volumes, buckets, sites, gateways, dnsRecords] = await Promise.all([
-        listWorkloads(),
-        listVolumes(),
+        listWorkloads().then(userOwned),
+        listVolumes().then(userOwned),
         listBuckets(),
         loadSites(groups),
         perGroup(groups, listGateways),

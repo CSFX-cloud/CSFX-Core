@@ -80,8 +80,24 @@ export interface KubePod {
     containers: number;
 }
 
+export interface KubeService {
+    namespace: string;
+    name: string;
+    kind: string;
+    cluster_ip: string;
+    ports: string;
+}
+
+export interface ClusterContents {
+    nodes: KubeNode[];
+    pods: KubePod[];
+    services: KubeService[];
+}
+
+export const getCluster = (groupId: string, clusterId: string) => api<Cluster>('GET', `${base(groupId)}/${clusterId}`);
+
 export const getClusterContents = (groupId: string, clusterId: string) =>
-    api<{ nodes: KubeNode[]; pods: KubePod[] }>('GET', `${base(groupId)}/${clusterId}/contents`);
+    api<ClusterContents>('GET', `${base(groupId)}/${clusterId}/contents`);
 
 export const openNodeShell = async (groupId: string, clusterId: string, nodeId: string) =>
     new WebSocket(

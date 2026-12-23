@@ -17,7 +17,10 @@ const LIST_SCRIPT: &str = concat!(
     "R:.status.conditions[?(@.type==\"Ready\")].status,V:.status.nodeInfo.kubeletVersion' ",
     "&& echo __CSFX_PODS__ && $k get pods -A --no-headers -o custom-columns=",
     "'S:.metadata.namespace,N:.metadata.name,P:.status.phase,H:.spec.nodeName,",
-    "R:.status.containerStatuses[*].ready'; echo __CSFX_E\"\"ND__; exit\n",
+    "R:.status.containerStatuses[*].ready' && echo __CSFX_SERVICES__ && ",
+    "$k get services -A --no-headers -o custom-columns=",
+    "'S:.metadata.namespace,N:.metadata.name,T:.spec.type,I:.spec.clusterIP,",
+    "P:.spec.ports[*].port'; echo __CSFX_E\"\"ND__; exit\n",
 );
 const BEGIN_MARKER: &str = "__CSFX_BEGIN__";
 const END_MARKER: &str = "__CSFX_END__";

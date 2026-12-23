@@ -54,7 +54,7 @@
         error = null;
         const size = { cpu_millicores: cpu * 1000, memory_bytes: memory * GIB, disk_gb: disk };
         try {
-            await createCluster(rg.rgId, {
+            const created = await createCluster(rg.rgId, {
                 name: name.trim(),
                 mode,
                 version,
@@ -62,7 +62,8 @@
                 control_plane_size: size,
                 pools: workers > 0 ? [{ name: "workers", count: workers, ...size }] : [],
             });
-            await goto(`/resource-groups/${rg.rgId}/kubernetes`);
+            await rg.load();
+            await goto(`/resource-groups/${rg.rgId}/kubernetes/${created.id}`);
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to create the cluster";
         } finally {

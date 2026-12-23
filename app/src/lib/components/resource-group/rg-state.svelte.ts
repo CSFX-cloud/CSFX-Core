@@ -1,5 +1,6 @@
 import { getContext, setContext } from "svelte";
 import type { Gateway } from "$lib/api/ingress";
+import type { Cluster } from "$lib/api/kubernetes";
 import { getResourceGroup, type Bucket, type ResourceGroup, type Volume, type Workload } from "$lib/api/resource-groups";
 import type { Registry } from "$lib/api/registries";
 import type { SiteSummary } from "$lib/api/sites";
@@ -22,6 +23,7 @@ export class ResourceGroupState {
     vaults = $state<Vault[]>([]);
     sites = $state<SiteSummary[]>([]);
     registries = $state<Registry[]>([]);
+    clusters = $state<Cluster[]>([]);
     creators = $state(new Map<string, string>());
     users = $state<OrganizationUser[]>([]);
     loading = $state(true);
@@ -39,6 +41,7 @@ export class ResourceGroupState {
 
     hasTransientStatus = $derived(
         this.workloads.some((w) => isTransientStatus(w.status)) ||
+            this.clusters.some((c) => isTransientStatus(c.status)) ||
             this.volumes.some((v) => isTransientStatus(v.status)) ||
             this.sites.some((site) => site.latest?.status === "queued" || site.latest?.status === "building"),
     );
@@ -74,6 +77,7 @@ export class ResourceGroupState {
                 vaults: this.vaults,
                 sites: this.sites,
                 registries: this.registries,
+                clusters: this.clusters,
             } = inventory);
             return true;
         } catch (e) {

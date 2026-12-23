@@ -92,6 +92,7 @@ pub struct CreateSnapshotRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VolumeResponse {
     pub id: Uuid,
+    pub managed_service_id: Option<Uuid>,
     pub name: String,
     pub size_gb: i32,
     pub pool: String,

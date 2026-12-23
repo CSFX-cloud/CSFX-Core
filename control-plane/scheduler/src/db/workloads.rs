@@ -614,6 +614,7 @@ fn into_response(m: workloads::Model) -> WorkloadResponse {
 
     WorkloadResponse {
         id: m.id,
+        managed_service_id: m.managed_service_id,
         name: m.name,
         image: m.image,
         cpu_millicores: m.cpu_millicores,

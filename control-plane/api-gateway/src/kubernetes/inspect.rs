@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 const PODS_MARKER: &str = "__CSFX_PODS__";
+const SERVICES_MARKER: &str = "__CSFX_SERVICES__";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct KubeNode {
@@ -19,10 +20,20 @@ pub struct KubePod {
     pub containers: usize,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct KubeService {
+    pub namespace: String,
+    pub name: String,
+    pub kind: String,
+    pub cluster_ip: String,
+    pub ports: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ClusterContents {
     pub nodes: Vec<KubeNode>,
     pub pods: Vec<KubePod>,
+    pub services: Vec<KubeService>,
 }
 
 fn node(line: &str) -> Option<KubeNode> {
@@ -51,11 +62,24 @@ fn pod(line: &str) -> Option<KubePod> {
     })
 }
 
+fn service(line: &str) -> Option<KubeService> {
+    let mut fields = line.split_whitespace().map(str::to_string);
+    Some(KubeService {
+        namespace: fields.next()?,
+        name: fields.next()?,
+        kind: fields.next()?,
+        cluster_ip: fields.next()?,
+        ports: fields.next()?,
+    })
+}
+
 pub fn parse(listing: &str) -> Option<ClusterContents> {
-    let (nodes, pods) = listing.split_once(PODS_MARKER)?;
+    let (nodes, rest) = listing.split_once(PODS_MARKER)?;
+    let (pods, services) = rest.split_once(SERVICES_MARKER)?;
     Some(ClusterContents {
         nodes: nodes.lines().filter_map(node).collect(),
         pods: pods.lines().filter_map(pod).collect(),
+        services: services.lines().filter_map(service).collect(),
     })
 }
 
@@ -65,7 +89,7 @@ mod tests {
 
     #[test]
     fn listing_is_split_into_nodes_and_pods() {
-        let listing = "\r\nk-server-0 True v1.37.4\n__CSFX_PODS__\nkube-system dns Running k-server-0 true,false\nkube-system job Pending <none> <none>\n";
+        let listing = "\r\nk-server-0 True v1.37.4\n__CSFX_PODS__\nkube-system dns Running k-server-0 true,false\nkube-system job Pending <none> <none>\n__CSFX_SERVICES__\ndefault web ClusterIP 10.43.0.9 80,443\n";
 
         let contents = parse(listing).unwrap();
 
@@ -75,6 +99,7 @@ mod tests {
             (1, 2)
         );
         assert_eq!(contents.pods[1].containers, 0);
+        assert_eq!(contents.services[0].ports, "80,443");
     }
 
     #[test]

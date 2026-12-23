@@ -7,6 +7,7 @@ import {
     listResourceGroupVolumes,
     listResourceGroupWorkloads,
     stopWorkload,
+    userOwned,
     type ResourceGroup,
     type Volume,
     type Workload,
@@ -27,7 +28,7 @@ export interface GroupInventory extends ResourceInventory {
     sites: SiteSummary[];
     registries: Registry[];
     gateways: Gateway[];
-    clusters?: Cluster[];
+    clusters: Cluster[];
 }
 
 export interface DeleteEntry {
@@ -63,7 +64,7 @@ export async function loadGroupInventory(groupId: string): Promise<GroupInventor
         listGateways(groupId),
         listClusters(groupId).catch((): Cluster[] => []),
     ]);
-    return { workloads, volumes, buckets, vaults, sites, registries, gateways, clusters };
+    return { workloads: userOwned(workloads), volumes: userOwned(volumes), buckets, vaults, sites, registries, gateways, clusters };
 }
 
 function workloadEntry(workload: Workload): DeleteEntry {
@@ -78,7 +79,7 @@ function inventoryEntries(inventory: GroupInventory): DeleteEntry[] {
         ...inventory.vaults.map((vault): DeleteEntry => ({ type: "Vault", name: vault.name, status: vault.sealed ? "sealed" : "active" })),
         ...inventory.sites.map((site): DeleteEntry => ({ type: "Web app", name: site.name, status: site.latest?.status ?? "no deployment" })),
         ...inventory.registries.map((registry): DeleteEntry => ({ type: "Registry", name: registry.name, status: "active" })),
-        ...(inventory.clusters ?? []).map((cluster): DeleteEntry => ({ type: "Kubernetes cluster", name: cluster.name, status: cluster.status })),
+        ...inventory.clusters.map((cluster): DeleteEntry => ({ type: "Kubernetes cluster", name: cluster.name, status: cluster.status })),
         ...inventory.gateways.map((gateway): DeleteEntry => ({ type: "Gateway", name: gateway.name, status: gateway.status ?? "unknown" })),
     ];
 }

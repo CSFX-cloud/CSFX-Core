@@ -241,6 +241,7 @@ pub async fn list_snapshots(
 pub fn into_response(m: volumes::Model) -> VolumeResponse {
     VolumeResponse {
         id: m.id,
+        managed_service_id: m.managed_service_id,
         name: m.name,
         size_gb: m.size_gb,
         pool: m.pool,

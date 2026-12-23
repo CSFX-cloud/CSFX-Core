@@ -1,0 +1,193 @@
+<script lang="ts">
+    import { untrack } from "svelte";
+    import { Download, Trash2 } from "@lucide/svelte";
+    import { goto } from "$app/navigation";
+    import { page } from "$app/state";
+    import { createKubeconfig, deleteCluster, getCluster, getClusterContents, updateClusterPools, type Cluster, type ClusterContents, type NodePool } from "$lib/api/kubernetes";
+    import { auth } from "$lib/auth/store.svelte";
+    import PageHeader from "$lib/components/design-system/page-header.svelte";
+    import PageTabs from "$lib/components/design-system/page-tabs.svelte";
+    import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
+    import Contents from "$lib/components/resource-group/kubernetes-contents.svelte";
+    import NodeShell from "$lib/components/resource-group/kubernetes-node-shell.svelte";
+    import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
+    import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
+    import { saveBlob } from "$lib/utils/download";
+
+    type Tab = "overview" | "nodes" | "pods" | "services";
+
+    const POLL_INTERVAL_MS = 10000;
+
+    const rg = useResourceGroupState();
+    const clusterId = page.params.clusterId ?? "";
+
+    let cluster = $state<Cluster | null>(null);
+    let contents = $state<ClusterContents | null>(null);
+    let contentsError = $state<string | null>(null);
+    let error = $state<string | null>(null);
+    let tab = $state<Tab>("overview");
+    let shellNodeId = $state<string | null>(null);
+    let deleteDialog = $state<DeleteDialog | null>(null);
+    let loading = false;
+
+    const managed = $derived(cluster?.mode === "managed");
+    const tabs = $derived<{ id: Tab; label: string; count?: number }[]>([
+        { id: "overview", label: "Overview" },
+        { id: "nodes", label: "Nodes", count: cluster?.nodes.length },
+        ...(managed
+            ? [
+                  { id: "pods" as Tab, label: "Pods", count: contents?.pods.length },
+                  { id: "services" as Tab, label: "Services", count: contents?.services.length },
+              ]
+            : []),
+    ]);
+
+    async function loadContents() {
+        try {
+            contents = await getClusterContents(rg.rgId, clusterId);
+            contentsError = null;
+        } catch (e) {
+            contentsError = e instanceof Error ? e.message : "Failed to read the cluster";
+        }
+    }
+
+    async function load() {
+        if (loading) return;
+        loading = true;
+        try {
+            cluster = await getCluster(rg.rgId, clusterId);
+            error = null;
+            if (cluster.mode === "managed" && cluster.status === "running") await loadContents();
+        } catch (e) {
+            error = e instanceof Error ? e.message : "Failed to load the cluster";
+        } finally {
+            loading = false;
+        }
+    }
+
+    async function scale(pool: NodePool, count: number) {
+        if (!cluster) return;
+        const pools = cluster.pools.map((item) => (item.name === pool.name ? { ...item, count } : item));
+        try {
+            await updateClusterPools(rg.rgId, clusterId, pools);
+            await load();
+        } catch (e) {
+            error = e instanceof Error ? e.message : "Failed to scale the pool";
+        }
+    }
+
+    async function downloadKubeconfig(name: string) {
+        try {
+            const { kubeconfig } = await createKubeconfig(rg.rgId, clusterId);
+            saveBlob(new Blob([kubeconfig], { type: "application/json" }), `${name}.kubeconfig`);
+        } catch (e) {
+            error = e instanceof Error ? e.message : "Failed to create the kubeconfig";
+        }
+    }
+
+    function confirmDelete(target: Cluster) {
+        deleteDialog?.open({
+            title: "Delete Kubernetes cluster",
+            name: target.name,
+            requireStop: false,
+            load: async () => ({
+                entries: target.nodes.map((node) => ({ type: "Node", name: node.name, status: node.status })),
+                dependencies: ["Node disks, the service address and the join token are deleted too"],
+                running: [],
+                vmCount: 0,
+                volumeCount: target.nodes.length,
+            }),
+            run: async () => {
+                await deleteCluster(rg.rgId, clusterId);
+                await rg.load();
+                await goto(`/resource-groups/${rg.rgId}`);
+            },
+        });
+    }
+
+    $effect(() => {
+        if (!auth.user) return;
+        untrack(load);
+        const timer = setInterval(load, POLL_INTERVAL_MS);
+        return () => clearInterval(timer);
+    });
+
+    $effect(() => {
+        breadcrumb.set(cluster?.name ?? clusterId.slice(0, 8));
+        return () => breadcrumb.set(null);
+    });
+</script>
+
+<div class="db-content">
+    {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
+    {#if !cluster}
+        <div class="db-skeleton sv-skeleton" aria-hidden="true"></div>
+    {:else}
+        {@const current = cluster}
+        <PageHeader kind="Kubernetes cluster" title={current.name} description="RKE2 {current.version}, {current.mode}">
+            {#snippet actions()}
+                <StatusIndicator status={current.status} title={current.status_reason ?? undefined} />
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={current.status !== "running"} onclick={() => downloadKubeconfig(current.name)}>
+                    <Download class="cx-i" aria-hidden="true" />
+                    Kubeconfig
+                </button>
+                <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={current.status === "deleting"} onclick={() => confirmDelete(current)}>
+                    <Trash2 class="cx-i" aria-hidden="true" />
+                    Delete
+                </button>
+            {/snippet}
+            <PageTabs {tabs} active={tab} label="Cluster sections" onselect={(id) => (tab = id)} />
+        </PageHeader>
+
+        {#if tab === "overview"}
+            <p>API endpoint <span class="cx-mono">{current.endpoint ?? "not assigned yet"}</span></p>
+            <p class="cx-hint">The endpoint is reachable from the resource group network and its VPN only.</p>
+            <p class="cx-hint">
+                {managed
+                    ? "Managed: CSFX creates missing nodes again and scales the pools. You run the workloads."
+                    : "Unmanaged: CSFX created the nodes once. You operate the cluster through kubeconfig and node shells."}
+            </p>
+            {#if current.status_reason}<p class="cx-hint">{current.status_reason}</p>{/if}
+            {#each managed ? current.pools : [] as pool (pool.name)}
+                <div class="cx-field">
+                    <label class="cx-label" for="pool-{pool.name}">Nodes in pool {pool.name}</label>
+                    <input class="cx-input" id="pool-{pool.name}" type="number" min="0" max="32" value={pool.count} disabled={current.status === "deleting"} onchange={(event) => scale(pool, event.currentTarget.valueAsNumber)} />
+                </div>
+            {/each}
+        {:else if tab === "nodes"}
+            <div class="db-scroll">
+                <table class="cx-table cx-data-table">
+                    <thead><tr><th>Node</th><th>Machine</th><th>{managed ? "Kubernetes" : "Shell"}</th></tr></thead>
+                    <tbody>
+                        {#each current.nodes as node (node.id)}
+                            {@const kube = contents?.nodes.find((item) => item.name === node.name)}
+                            <tr>
+                                <td class="cx-mono">{node.name}</td>
+                                <td><StatusIndicator status={node.status} /></td>
+                                <td>
+                                    {#if managed}
+                                        {kube ? `${kube.ready ? "Ready" : "NotReady"} ${kube.version}` : "no answer yet"}
+                                    {:else}
+                                        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" disabled={node.status !== "running"} aria-expanded={shellNodeId === node.id} onclick={() => (shellNodeId = shellNodeId === node.id ? null : node.id)}>
+                                            {shellNodeId === node.id ? "Close shell" : "Open shell"}
+                                        </button>
+                                    {/if}
+                                </td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
+            {#each current.nodes.filter((node) => node.id === shellNodeId) as node (node.id)}
+                <NodeShell groupId={rg.rgId} {clusterId} {node} />
+            {/each}
+        {:else if contents}
+            <Contents {contents} view={tab} />
+        {:else}
+            <p class="cx-hint">{contentsError ?? "Waiting for the Kubernetes API."}</p>
+        {/if}
+    {/if}
+</div>
+
+<DeleteDialog bind:this={deleteDialog} />
