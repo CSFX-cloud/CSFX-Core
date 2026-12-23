@@ -1,5 +1,5 @@
 use chrono::Utc;
-use entity::entities::workloads;
+use entity::entities::{services, workloads};
 use sea_orm::sea_query::{extension::postgres::PgExpr, Expr, Func, SimpleExpr};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait,
@@ -99,6 +99,12 @@ pub async fn used_guest_ips(
     db: &DatabaseConnection,
     resource_group_id: Uuid,
 ) -> Result<HashSet<String>, sea_orm::DbErr> {
+    let vips = services::Entity::find()
+        .filter(services::Column::ResourceGroupId.eq(resource_group_id))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|service| service.vip);
     Ok(workloads::Entity::find()
         .filter(workloads::Column::ResourceGroupId.eq(resource_group_id))
         .all(db)
@@ -112,6 +118,7 @@ pub async fn used_guest_ips(
                 .unwrap_or_default();
             workload.guest_ip.into_iter().chain(extras)
         })
+        .chain(vips)
         .collect())
 }
 

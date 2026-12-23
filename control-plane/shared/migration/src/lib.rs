@@ -97,6 +97,7 @@ mod m20261222_000000_add_volume_home_agent;
 mod m20261222_010000_add_ceph_cluster;
 mod m20261223_000000_add_workload_placement_backoff;
 mod m20261224_000000_add_managed_services;
+mod m20261224_010000_add_services;
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -193,6 +194,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261222_010000_add_ceph_cluster::Migration),
             Box::new(m20261223_000000_add_workload_placement_backoff::Migration),
             Box::new(m20261224_000000_add_managed_services::Migration),
+            Box::new(m20261224_010000_add_services::Migration),
         ]
     }
 }

@@ -1,4 +1,5 @@
 use crate::rbd;
+use crate::rg_services::ServiceEndpoint;
 use anyhow::{Context, Result};
 use reqwest::header::{CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
@@ -432,6 +433,14 @@ impl ApiClient {
         let path = format!("/api/resource-groups/{resource_group_id}/site-services");
         self.get_json(&path, "fetch resource group site services")
             .await
+    }
+
+    pub async fn fetch_service_endpoints(
+        &self,
+        resource_group_id: &str,
+    ) -> Result<Vec<ServiceEndpoint>> {
+        let path = format!("/api/resource-groups/{resource_group_id}/service-endpoints");
+        self.get_json(&path, "fetch service endpoints").await
     }
 
     pub async fn fetch_resource_group_peers(

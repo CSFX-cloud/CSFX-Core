@@ -124,8 +124,7 @@ struct GroupBody {
 }
 
 fn sets_reserved_field(body: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(body)
-        .is_ok_and(|body| !body["managed_service_id"].is_null())
+    serde_json::from_slice::<Value>(body).is_ok_and(|body| !body["managed_service_id"].is_null())
 }
 
 fn body_group_id(body: &[u8]) -> Option<Uuid> {
@@ -223,8 +222,8 @@ pub async fn restrict_listing(
 #[cfg(test)]
 mod tests {
     use super::{guards_managed_child, sets_reserved_field, visible_items};
-    use axum::http::Method;
     use crate::rbac_service::ResourceGroupAccess;
+    use axum::http::Method;
     use serde_json::json;
     use std::{collections::HashSet, sync::Arc};
     use uuid::Uuid;
