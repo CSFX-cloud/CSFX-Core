@@ -3,7 +3,7 @@ use axum::{
     http::{header, request::Parts, Method, StatusCode},
     response::{Json, Response},
 };
-use entity::{Buckets, Volumes, WorkloadStacks, Workloads};
+use entity::{Buckets, ManagedServices, Volumes, WorkloadStacks, Workloads};
 use sea_orm::EntityTrait;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -31,6 +31,13 @@ fn segments(parts: &Parts) -> Vec<&str> {
         .trim_matches('/')
         .split('/')
         .collect()
+}
+
+fn path_id(segment: &str) -> Result<Option<Uuid>, StatusCode> {
+    if segment.contains('%') {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(segment.parse().ok())
 }
 
 async fn group_of(state: &AppState, kind: &str, id: Uuid) -> Result<Option<Uuid>, StatusCode> {
@@ -62,27 +69,32 @@ pub async fn resolve(parts: &Parts, state: &AppState) -> Result<Option<GroupScop
     let creates = parts.method == Method::POST;
     match segments.as_slice() {
         ["resource-groups"] if parts.method == Method::GET => Ok(Some(GroupScope::Listing)),
-        ["resource-groups", id, ..] => Ok(id.parse().ok().map(GroupScope::Group)),
+        ["resource-groups", id, ..] => Ok(path_id(id)?.map(GroupScope::Group)),
         ["workloads" | "workload-stacks" | "volumes" | "buckets"] if creates => {
             Ok(Some(GroupScope::Creation))
         }
         [kind @ ("workloads" | "workload-stacks" | "volumes" | "buckets"), id, ..] => {
-            let Ok(id) = id.parse() else { return Ok(None) };
+            let Some(id) = path_id(id)? else {
+                return Ok(None);
+            };
             Ok(group_of(state, kind, id).await?.map(GroupScope::Group))
         }
         _ => Ok(None),
     }
 }
 
-fn guards_managed_child(method: &Method, segments: &[&str]) -> Option<(&'static str, Uuid)> {
+fn guards_managed_child<'a>(
+    method: &Method,
+    segments: &[&'a str],
+) -> Option<(&'static str, &'a str)> {
     let reads = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
-    let (kind, id) = match segments {
-        ["workloads", id, ..] if !reads => ("workloads", id),
-        ["volumes", id, ..] if !reads => ("volumes", id),
-        ["buckets", id, ..] => ("buckets", id),
-        _ => return None,
-    };
-    id.parse().ok().map(|id| (kind, id))
+    match *segments {
+        ["resource-groups", _, "vaults", id, ..] => Some(("vaults", id)),
+        ["workloads", id, ..] if !reads => Some(("workloads", id)),
+        ["volumes", id, ..] if !reads => Some(("volumes", id)),
+        ["buckets", id, ..] => Some(("buckets", id)),
+        _ => None,
+    }
 }
 
 async fn managed_service_of(
@@ -100,6 +112,10 @@ async fn managed_service_of(
             .one(db)
             .await
             .map(|row| row.and_then(|volume| volume.managed_service_id)),
+        "vaults" => ManagedServices::find_by_id(id)
+            .one(db)
+            .await
+            .map(|row| row.map(|service| service.id)),
         _ => Buckets::find_by_id(id)
             .one(db)
             .await
@@ -110,6 +126,9 @@ async fn managed_service_of(
 
 pub async fn ensure_not_managed(parts: &Parts, state: &AppState) -> Result<(), StatusCode> {
     let Some((kind, id)) = guards_managed_child(&parts.method, &segments(parts)) else {
+        return Ok(());
+    };
+    let Some(id) = path_id(id)? else {
         return Ok(());
     };
     match managed_service_of(state, kind, id).await? {
@@ -221,7 +240,7 @@ pub async fn restrict_listing(
 
 #[cfg(test)]
 mod tests {
-    use super::{guards_managed_child, sets_reserved_field, visible_items};
+    use super::{guards_managed_child, path_id, sets_reserved_field, visible_items};
     use crate::rbac_service::ResourceGroupAccess;
     use axum::http::Method;
     use serde_json::json;
@@ -238,6 +257,14 @@ mod tests {
         assert!(guarded(Method::GET, "buckets"));
         assert!(!guarded(Method::GET, "workloads"));
         assert!(!guarded(Method::DELETE, "networks"));
+    }
+
+    #[test]
+    fn encoded_ids_are_refused_instead_of_skipping_the_scope_check() {
+        let id = Uuid::from_u128(5).to_string();
+        assert_eq!(path_id(&id).unwrap(), Some(Uuid::from_u128(5)));
+        assert!(path_id(&id.replace('-', "%2D")).is_err());
+        assert_eq!(path_id("suggest-cidr").unwrap(), None);
     }
 
     #[test]

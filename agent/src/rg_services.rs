@@ -2,22 +2,24 @@ use anyhow::Result;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{interval, timeout};
 use tracing::warn;
 
 use crate::nftables::services::{removal_script, script, Listener, VirtualService};
 use crate::spec::{fnv1a32, rg_bridge_iface_name};
+use crate::wireguard::rg_interface_name;
 use crate::{cmd, nftables};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(3);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const FAILURES_UNTIL_UNHEALTHY: u8 = 2;
+const MAX_CONCURRENT_PROBES: usize = 64;
 const STATUS_PREFIX_LENGTH: usize = 12;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -124,7 +126,12 @@ async fn apply_group(registry: &mut Registry, group_id: &str) -> Result<()> {
         ])
         .await?;
     }
-    nftables::apply_script(&script(&chain_tag(group_id), &bridge, &desired)).await?;
+    nftables::apply_script(&script(
+        &chain_tag(group_id),
+        &ingress_of(group_id),
+        &desired,
+    ))
+    .await?;
     release_dropped_vips(registry.applied.get(group_id), &desired, &bridge).await;
     registry.applied.insert(group_id.to_string(), desired);
     Ok(())
@@ -175,6 +182,18 @@ pub async fn retain(group_ids: &[String]) {
     registry.groups.retain(|group, _| group_ids.contains(group));
 }
 
+fn ingress_of(group_id: &str) -> [String; 2] {
+    [rg_bridge_iface_name(group_id), rg_interface_name(group_id)]
+}
+
+pub async fn records(group_id: &str) -> Vec<(String, String)> {
+    let registry = REGISTRY.lock().await;
+    let endpoints = registry.groups.get(group_id).into_iter().flatten();
+    endpoints
+        .map(|endpoint| (endpoint.name.clone(), endpoint.vip.to_string()))
+        .collect()
+}
+
 async fn http_is_healthy(mut stream: TcpStream, path: &str) -> bool {
     let request = format!("GET {path} HTTP/1.0\r\nHost: service\r\nConnection: close\r\n\r\n");
     if stream.write_all(request.as_bytes()).await.is_err() {
@@ -201,9 +220,12 @@ async fn is_healthy(probe: &Probe) -> bool {
 }
 
 async fn probe_all(targets: HashSet<Probe>) -> Vec<(Probe, bool)> {
+    let limit = Arc::new(Semaphore::new(MAX_CONCURRENT_PROBES));
     let mut running: JoinSet<(Probe, bool)> = targets
         .into_iter()
-        .map(|probe| async move {
+        .map(|probe| (probe, limit.clone()))
+        .map(|(probe, limit)| async move {
+            let _permit = limit.acquire_owned().await;
             let healthy = is_healthy(&probe).await;
             (probe, healthy)
         })

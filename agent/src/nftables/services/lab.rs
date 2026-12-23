@@ -130,7 +130,7 @@ fn web(backends: &[&str]) -> VirtualService {
 }
 
 async fn publish(service: VirtualService) {
-    apply_script(&script("lab", "csfxrgsvc0", &[service]))
+    apply_script(&script("lab", &["csfxrgsvc0".to_string()], &[service]))
         .await
         .unwrap();
 }

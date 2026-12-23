@@ -29,6 +29,7 @@ pub async fn create_workload(
     if let Err(error) = attachment_guard::ensure_same_resource_group(
         &state.db,
         req.resource_group_id,
+        req.managed_service_id,
         req.volume_mounts.as_deref().unwrap_or_default(),
         req.bucket_bindings.as_deref().unwrap_or_default(),
     )
@@ -154,6 +155,7 @@ async fn claim_requested_volumes(
     attachment_guard::ensure_same_resource_group(
         &state.db,
         workload.resource_group_id,
+        workload.managed_service_id,
         mounts,
         &[],
     )

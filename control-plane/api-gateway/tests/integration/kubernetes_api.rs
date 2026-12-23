@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::common::{harness, Harness};
+use crate::role_resource_scope_api::{scoped_role, token_with_role};
 use crate::support_a::insert_group;
 
 fn cluster(name: &str) -> Value {
@@ -116,5 +117,45 @@ async fn two_reconcilers_never_claim_the_same_service() {
         .exec(&harness.db)
         .await
         .unwrap();
+    remove_group(&harness, group.id).await;
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn encoded_ids_reserved_vaults_and_summed_quotas_are_refused() {
+    let (harness, group, base) = setup().await;
+    let other = insert_group(&harness.db, harness.org_id).await;
+    let role = scoped_role(&harness, &["resource_groups.view"], Some(&[other.id])).await;
+    let token = token_with_role(&harness, &role).await;
+    let encoded = group.id.to_string().replace('-', "%2D");
+    for id in [group.id.to_string(), encoded] {
+        let uri = format!("/api/resource-groups/{id}");
+        let (status, _) = harness.send(Method::GET, &uri, Some(&token), None).await;
+        assert!(status.is_client_error(), "{uri} {status}");
+    }
+    remove_group(&harness, other.id).await;
+
+    let quota = json!({ "cpu_millicores": 7000, "memory_bytes": 0, "storage_bytes": 0 });
+    harness
+        .send(
+            Method::PUT,
+            &format!("/api/resource-groups/{}/quota", group.id),
+            Some(&harness.token),
+            Some(quota),
+        )
+        .await;
+    let (status, created) = harness.post(&base, cluster("first")).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let (status, body) = harness.post(&base, cluster("second")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    let id = created["id"].as_str().unwrap();
+    let (status, _) = harness
+        .get(&format!(
+            "/api/resource-groups/{}/vaults/{id}/secrets",
+            group.id
+        ))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
     remove_group(&harness, group.id).await;
 }

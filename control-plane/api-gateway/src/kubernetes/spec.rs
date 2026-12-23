@@ -1,3 +1,5 @@
+use super::plan::SERVER_POOL;
+use crate::managed_services::quota::Resources;
 use serde::{Deserialize, Serialize};
 use shared::validate::is_dns_label;
 use std::collections::{BTreeMap, HashSet};
@@ -82,6 +84,9 @@ fn validate_pool(pool: &NodePool) -> Result<(), &'static str> {
     if !is_dns_label(&pool.name, false) || pool.name.len() > MAX_POOL_NAME_LENGTH {
         return Err("pool name must be a lowercase dns label of at most 16 characters");
     }
+    if pool.name == SERVER_POOL {
+        return Err("the pool name server is reserved");
+    }
     if pool.count > MAX_POOL_NODES {
         return Err("a pool holds at most 32 nodes");
     }
@@ -99,6 +104,14 @@ fn validate_pool(pool: &NodePool) -> Result<(), &'static str> {
 }
 
 impl ClusterSpec {
+    pub fn resources(&self) -> Resources {
+        let mut wanted = Resources::default();
+        for (size, count) in self.node_sizes() {
+            wanted.add_node(size.cpu_millicores, size.memory_bytes, size.disk_gb, count);
+        }
+        wanted
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         if !CONTROL_PLANE_SIZES.contains(&self.control_plane) {
             return Err("the control plane has 1 or 3 servers");

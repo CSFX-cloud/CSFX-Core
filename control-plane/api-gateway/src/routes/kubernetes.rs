@@ -11,8 +11,8 @@ use entity::{
     ManagedServices, ResourceGroupQuotas, Services, Workloads,
 };
 use sea_orm::{
-    sea_query::OnConflict, ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait,
-    IntoActiveModel, QueryFilter, QueryOrder, SqlErr,
+    sea_query::OnConflict, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseTransaction,
+    EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, SqlErr, TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use shared::managed_service_status as status;
@@ -22,7 +22,7 @@ use uuid::Uuid;
 use super::resource_group_network::parse_cidr;
 use super::resource_groups::{db_error, error, load_group, ApiError};
 use crate::auth::rbac::{CanManageKubernetes, CanManageSystem, CanViewKubernetes};
-use crate::kubernetes::{self, spec::ClusterSpec, spec::NodePool};
+use crate::kubernetes::{self, spec::ClusterSpec, spec::Mode, spec::NodePool};
 use crate::managed_services::quota::{self, Resources};
 use crate::AppState;
 
@@ -76,21 +76,16 @@ fn overlaps_pod_network(cidr: &str) -> bool {
         .any(|range| range.overlaps(&requested))
 }
 
-fn wanted_resources(spec: &ClusterSpec) -> Resources {
-    let mut wanted = Resources::default();
-    for (size, count) in spec.node_sizes() {
-        wanted.add_node(size.cpu_millicores, size.memory_bytes, size.disk_gb, count);
-    }
-    wanted
-}
-
 async fn ensure_within_quota(
-    state: &AppState,
+    db: &DatabaseTransaction,
     group_id: Uuid,
     cluster_id: Option<Uuid>,
     spec: &ClusterSpec,
 ) -> Result<(), ApiError> {
-    let violation = quota::violation(&state.db_conn, group_id, cluster_id, wanted_resources(spec))
+    quota::lock_group(db, group_id)
+        .await
+        .map_err(db_error("failed to lock quota"))?;
+    let violation = quota::violation(db, group_id, cluster_id, spec.resources())
         .await
         .map_err(db_error("failed to check quota"))?;
     match violation {
@@ -247,7 +242,12 @@ async fn create_cluster(
 ) -> Result<(StatusCode, Json<ClusterResponse>), ApiError> {
     let group = load_group(&state, group_id).await?;
     validate_new(&group, &request)?;
-    ensure_within_quota(&state, group_id, None, &request.spec).await?;
+    let transaction = state
+        .db_conn
+        .begin()
+        .await
+        .map_err(db_error("failed to start transaction"))?;
+    ensure_within_quota(&transaction, group_id, None, &request.spec).await?;
     let spec = serde_json::to_value(&request.spec)
         .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid cluster spec"))?;
     let cluster = managed_services::ActiveModel {
@@ -268,7 +268,7 @@ async fn create_cluster(
         created_at: Set(Utc::now().naive_utc()),
         updated_at: Set(None),
     }
-    .insert(&state.db_conn)
+    .insert(&transaction)
     .await
     .map_err(|cause| match cause.sql_err() {
         Some(SqlErr::UniqueConstraintViolation(_)) => {
@@ -276,6 +276,10 @@ async fn create_cluster(
         }
         _ => db_error("failed to store cluster")(cause),
     })?;
+    transaction
+        .commit()
+        .await
+        .map_err(db_error("failed to commit cluster"))?;
     tracing::info!(user_id = %claims.user_id, cluster_id = %cluster.id, "cluster created");
     let body = single(&state, cluster).await?;
     Ok((StatusCode::CREATED, body))
@@ -318,14 +322,29 @@ async fn update_pools(
     spec.pools = request.pools;
     spec.validate()
         .map_err(|message| error(StatusCode::BAD_REQUEST, message))?;
-    ensure_within_quota(&state, group_id, Some(cluster.id), &spec).await?;
+    if spec.mode == Mode::Unmanaged {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "node pools of an unmanaged cluster cannot be changed",
+        ));
+    }
+    let transaction = state
+        .db_conn
+        .begin()
+        .await
+        .map_err(db_error("failed to start transaction"))?;
+    ensure_within_quota(&transaction, group_id, Some(cluster.id), &spec).await?;
     let mut active = changed(&cluster);
     active.spec = Set(serde_json::to_value(&spec)
         .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid cluster spec"))?);
     let updated = active
-        .update(&state.db_conn)
+        .update(&transaction)
         .await
         .map_err(db_error("failed to update cluster"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(db_error("failed to commit cluster"))?;
     tracing::info!(user_id = %claims.user_id, cluster_id = %cluster_id, "cluster pools updated");
     single(&state, updated).await
 }

@@ -91,7 +91,7 @@ async fn apply_services(client: &ApiClient, resource_group_id: &str) -> Vec<(Str
         Ok(endpoints) => endpoints,
         Err(e) => {
             warn!(resource_group_id = %resource_group_id, error = %e, "Failed to fetch service endpoints");
-            return Vec::new();
+            return rg_services::records(resource_group_id).await;
         }
     };
     let records = endpoints

@@ -1,10 +1,14 @@
 use entity::{
-    entities::{resource_group_quotas, workloads},
-    ResourceGroupQuotas, Workloads,
+    entities::{managed_services, resource_group_quotas, workloads},
+    ManagedServices, ResourceGroupQuotas, Workloads,
 };
-use sea_orm::{ColumnTrait, DbConn, DbErr, EntityTrait, QueryFilter};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DbBackend, DbErr, EntityTrait, QueryFilter, Statement,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::kubernetes::{self, spec::ClusterSpec};
 
 const BYTES_PER_GB: i64 = 1 << 30;
 
@@ -16,6 +20,12 @@ pub struct Resources {
 }
 
 impl Resources {
+    pub fn extend(&mut self, other: Resources) {
+        self.cpu_millicores = self.cpu_millicores.saturating_add(other.cpu_millicores);
+        self.memory_bytes = self.memory_bytes.saturating_add(other.memory_bytes);
+        self.storage_bytes = self.storage_bytes.saturating_add(other.storage_bytes);
+    }
+
     pub fn add_node(&mut self, cpu_millicores: i32, memory_bytes: i64, disk_gb: i32, count: u8) {
         let count = i64::from(count);
         self.cpu_millicores += i64::from(cpu_millicores) * count;
@@ -50,25 +60,37 @@ pub fn exceeded(
     .then_some("storage quota of the resource group exceeded")
 }
 
-async fn usage(db: &DbConn, group_id: Uuid, except: Option<Uuid>) -> Result<Resources, DbErr> {
-    let rows = Workloads::find()
+async fn usage(
+    db: &impl ConnectionTrait,
+    group_id: Uuid,
+    except: Option<Uuid>,
+) -> Result<Resources, DbErr> {
+    let mut used = Resources::default();
+    let loose = Workloads::find()
         .filter(workloads::Column::ResourceGroupId.eq(group_id))
+        .filter(workloads::Column::ManagedServiceId.is_null())
         .all(db)
         .await?;
-    let mut used = Resources::default();
-    for row in rows {
-        if except.is_some() && row.managed_service_id == except {
-            continue;
-        }
+    for row in loose {
         used.cpu_millicores += i64::from(row.cpu_millicores);
         used.memory_bytes += row.memory_bytes;
         used.storage_bytes += row.disk_bytes;
+    }
+    let services = ManagedServices::find()
+        .filter(managed_services::Column::ResourceGroupId.eq(group_id))
+        .filter(managed_services::Column::Kind.eq(kubernetes::KIND))
+        .all(db)
+        .await?;
+    for service in services.into_iter().filter(|row| Some(row.id) != except) {
+        if let Ok(spec) = serde_json::from_value::<ClusterSpec>(service.spec) {
+            used.extend(spec.resources());
+        }
     }
     Ok(used)
 }
 
 pub async fn violation(
-    db: &DbConn,
+    db: &impl ConnectionTrait,
     group_id: Uuid,
     except: Option<Uuid>,
     wanted: Resources,
@@ -81,6 +103,16 @@ pub async fn violation(
         usage(db, group_id, except).await?,
         wanted,
     ))
+}
+
+pub async fn lock_group(db: &impl ConnectionTrait, group_id: Uuid) -> Result<(), DbErr> {
+    db.execute(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        [group_id.to_string().into()],
+    ))
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,7 +1,13 @@
 use anyhow::{bail, Context, Result};
-use entity::{buckets, volumes, workloads, Buckets, Volumes, Workloads};
+use chrono::Utc;
+use entity::{
+    buckets, managed_services, volumes, workloads, Buckets, ManagedServices, Volumes, Workloads,
+};
 use reqwest::{Method, StatusCode};
-use sea_orm::{sea_query::SimpleExpr, ColumnTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
+use sea_orm::{
+    sea_query::SimpleExpr, ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter,
+    QuerySelect,
+};
 use uuid::Uuid;
 
 use crate::{service_client::Service, vault_service, AppState};
@@ -106,7 +112,20 @@ pub async fn remove_contained(state: &AppState, owner: Owner) -> Result<()> {
     delete_all(state, Service::ObjectStorage, group, ids, "buckets").await
 }
 
+async fn ensure_no_reconcile_running(state: &AppState, resource_group_id: Uuid) -> Result<()> {
+    let running = ManagedServices::find()
+        .filter(managed_services::Column::ResourceGroupId.eq(resource_group_id))
+        .filter(managed_services::Column::LockedUntil.gt(Utc::now().naive_utc()))
+        .count(&state.db_conn)
+        .await?;
+    if running > 0 {
+        bail!("a managed service of the group is still being reconciled");
+    }
+    Ok(())
+}
+
 pub async fn teardown(state: &AppState, resource_group_id: Uuid) -> Result<()> {
+    ensure_no_reconcile_running(state, resource_group_id).await?;
     remove_contained(state, Owner::ResourceGroup(resource_group_id)).await?;
     vault_service::teardown_resource_group(state, resource_group_id).await?;
     Ok(())

@@ -3,16 +3,16 @@ use entity::{
     entities::{managed_services, resource_groups, services, vaults, volumes, workloads},
     Services, Vaults, Volumes, Workloads,
 };
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{json, Value};
 use shared::managed_service_status as status;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::config::{self, API_PORT, SUPERVISOR_PORT};
-use super::plan::{plan, DesiredNode, ObservedNode, Plan};
-use super::spec::ClusterSpec;
+use super::plan::{desired_nodes, plan, DesiredNode, ObservedNode, Plan};
+use super::spec::{ClusterSpec, Mode};
 use crate::managed_services::Outcome;
 use crate::routes::services::{create_in_group, CreateServiceRequest, ServicePort};
 use crate::service_client::Service;
@@ -21,6 +21,7 @@ use crate::{vault_service, AppState};
 
 const TOKEN_SECRET: &str = "join-token";
 const DATA_MOUNT: &str = "/var/lib/rancher";
+const ROOT_DISK_BYTES: i64 = 10 << 30;
 
 fn server_selector(service_id: Uuid) -> String {
     format!("k8s-{}-server", service_id.simple())
@@ -141,15 +142,23 @@ async fn load_children(state: &AppState, cluster_id: Uuid) -> anyhow::Result<Chi
     Ok(Children { workloads, volumes })
 }
 
-async fn ensure_volume(
+async fn delete_volume(state: &AppState, volume_id: Uuid) -> anyhow::Result<()> {
+    let path = format!("/volumes/{volume_id}");
+    let (code, _) = state
+        .service_client
+        .call_json(Service::VolumeManager, Method::DELETE, &path, None)
+        .await?;
+    if !code.is_success() && code != StatusCode::NOT_FOUND && code != StatusCode::CONFLICT {
+        anyhow::bail!("{path} failed status={code}");
+    }
+    Ok(())
+}
+
+async fn create_volume(
     state: &AppState,
     cluster: &managed_services::Model,
     node: &DesiredNode,
-    children: &Children,
-) -> anyhow::Result<Uuid> {
-    if let Some(volume) = children.volumes.get(&node.name) {
-        return Ok(volume.id);
-    }
+) -> anyhow::Result<()> {
     let body = json!({
         "name": node.name,
         "size_gb": node.size.disk_gb,
@@ -164,10 +173,60 @@ async fn ensure_volume(
         body,
     )
     .await?;
-    created["id"]
+    let id = created_id(&created, "id")?;
+    let owned = Volumes::find_by_id(id)
+        .one(&state.db_conn)
+        .await?
+        .is_some_and(|volume| volume.managed_service_id == Some(cluster.id));
+    if owned {
+        return Ok(());
+    }
+    delete_volume(state, id).await?;
+    anyhow::bail!("volume manager does not support managed services yet")
+}
+
+async fn ready_volume<'a>(
+    state: &AppState,
+    cluster: &managed_services::Model,
+    node: &DesiredNode,
+    children: &'a Children,
+) -> anyhow::Result<Option<&'a volumes::Model>> {
+    let Some(volume) = children.volumes.get(&node.name) else {
+        create_volume(state, cluster, node).await?;
+        return Ok(None);
+    };
+    match volume.status.as_str() {
+        "available" => Ok(Some(volume)),
+        "error" => delete_volume(state, volume.id).await.map(|()| None),
+        _ => Ok(None),
+    }
+}
+
+fn created_id(response: &Value, field: &str) -> anyhow::Result<Uuid> {
+    response[field]
         .as_str()
         .and_then(|id| Uuid::parse_str(id).ok())
-        .ok_or_else(|| anyhow::anyhow!("volume response lacks an id"))
+        .ok_or_else(|| anyhow::anyhow!("create response lacks {field}"))
+}
+
+async fn create_node(
+    state: &AppState,
+    cluster: &managed_services::Model,
+    body: Value,
+) -> anyhow::Result<()> {
+    let created = call(state, Service::Scheduler, Method::POST, "/workloads", body).await?;
+    let id = created_id(&created, "workload_id")?;
+    let owned = Workloads::find_by_id(id)
+        .one(&state.db_conn)
+        .await?
+        .is_some_and(|workload| workload.managed_service_id == Some(cluster.id));
+    if owned {
+        return Ok(());
+    }
+    crate::routes::ingress_gateways::remove_workload(state, id)
+        .await
+        .map_err(|(code, _)| anyhow::anyhow!("node delete failed status={code}"))?;
+    anyhow::bail!("scheduler does not support managed services yet")
 }
 
 fn workload_body(
@@ -176,21 +235,22 @@ fn workload_body(
     node: &DesiredNode,
     image: &str,
     vip: &str,
-    volume_id: Uuid,
+    volume: &volumes::Model,
 ) -> Value {
+    let data_bytes = i64::from(node.size.disk_gb) << 30;
     let server = node.is_server();
     json!({
         "name": node.name,
         "image": image,
         "cpu_millicores": node.size.cpu_millicores,
         "memory_bytes": node.size.memory_bytes,
-        "disk_bytes": i64::from(node.size.disk_gb) << 30,
+        "disk_bytes": if volume.node_local { data_bytes } else { ROOT_DISK_BYTES },
         "env_vars": {
             "CSFX_RKE2_ROLE": if server { "server" } else { "agent" },
             "CSFX_RKE2_CONFIG": config::render(spec, node, vip),
             "CSFX_RKE2_TOKEN": format!("vault://{}/{TOKEN_SECRET}", cluster.id),
         },
-        "volume_mounts": [{ "volume_id": volume_id, "mount_path": DATA_MOUNT }],
+        "volume_mounts": [{ "volume_id": volume.id, "mount_path": DATA_MOUNT }],
         "resource_group_id": cluster.resource_group_id,
         "managed_service_id": cluster.id,
         "spread_key": if server { server_selector(cluster.id) } else { format!("k8s-{}-{}", cluster.id.simple(), node.pool) },
@@ -200,21 +260,25 @@ fn workload_body(
     })
 }
 
-async fn remove_nodes(state: &AppState, steps: &Plan, children: &Children) -> anyhow::Result<()> {
+async fn remove_surplus(
+    state: &AppState,
+    cluster: &managed_services::Model,
+    spec: &ClusterSpec,
+    steps: &Plan,
+    children: &Children,
+) -> anyhow::Result<()> {
     for node in &steps.remove {
         crate::routes::ingress_gateways::remove_workload(state, node.id)
             .await
             .map_err(|(code, _)| anyhow::anyhow!("node delete failed status={code}"))?;
-        if let Some(volume) = children.volumes.get(&node.name) {
-            let path = format!("/volumes/{}", volume.id);
-            call(
-                state,
-                Service::VolumeManager,
-                Method::DELETE,
-                &path,
-                Value::Null,
-            )
-            .await?;
+    }
+    let wanted: HashSet<String> = desired_nodes(&cluster.name, spec)
+        .into_iter()
+        .map(|node| node.name)
+        .collect();
+    for (name, volume) in &children.volumes {
+        if !wanted.contains(name) {
+            delete_volume(state, volume.id).await?;
         }
     }
     Ok(())
@@ -257,11 +321,16 @@ pub async fn run(
         })
         .collect();
     let steps = plan(&cluster.name, &spec, &observed);
-    remove_nodes(state, &steps, &children).await?;
+    let bootstrapped = spec.mode == Mode::Unmanaged && cluster.status != status::PROVISIONING;
+    if bootstrapped {
+        return Ok(outcome(&cluster.status, &steps));
+    }
+    remove_surplus(state, cluster, &spec, &steps, &children).await?;
     for node in &steps.create {
-        let volume_id = ensure_volume(state, cluster, node, &children).await?;
-        let body = workload_body(cluster, &spec, node, &image, &vip, volume_id);
-        call(state, Service::Scheduler, Method::POST, "/workloads", body).await?;
+        if let Some(volume) = ready_volume(state, cluster, node, &children).await? {
+            let body = workload_body(cluster, &spec, node, &image, &vip, volume);
+            create_node(state, cluster, body).await?;
+        }
     }
     Ok(outcome(&cluster.status, &steps))
 }

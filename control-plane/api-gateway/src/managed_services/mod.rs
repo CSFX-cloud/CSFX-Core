@@ -6,8 +6,8 @@ use entity::{
     ManagedServices, ResourceGroups, Services, Vaults,
 };
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DbBackend, DbErr,
-    EntityTrait, IntoActiveModel, QueryFilter, Statement,
+    sea_query::Expr, ActiveValue::Set, ColumnTrait, ConnectionTrait, DbBackend, DbErr, EntityTrait,
+    QueryFilter, Statement,
 };
 use shared::leader::LeaderLease;
 use shared::managed_service_status as status;
@@ -32,6 +32,8 @@ const CLAIM: &str = "UPDATE managed_services SET locked_until = $1, lock_owner =
          SELECT id FROM managed_services
          WHERE (next_reconcile_at IS NULL OR next_reconcile_at <= $3)
            AND (locked_until IS NULL OR locked_until < $3)
+           AND (status = 'deleting' OR resource_group_id IN (
+               SELECT id FROM resource_groups WHERE status = 'active'))
          ORDER BY next_reconcile_at NULLS FIRST
          LIMIT $4
          FOR UPDATE SKIP LOCKED
@@ -110,7 +112,8 @@ async fn finish(
     let now = Utc::now().naive_utc();
     let attempts = service.attempts;
     let deleting = service.status == status::DELETING;
-    let mut active = service.into_active_model();
+    let (id, version, owner) = (service.id, service.version, service.lock_owner);
+    let mut active = <managed_services::ActiveModel as sea_orm::ActiveModelTrait>::default();
     active.locked_until = Set(None);
     active.lock_owner = Set(None);
     active.updated_at = Set(Some(now));
@@ -137,7 +140,29 @@ async fn finish(
         }
     };
     active.next_reconcile_at = Set(Some(now + ChronoDuration::seconds(delay)));
-    active.update(&state.db_conn).await?;
+    let stored = ManagedServices::update_many()
+        .set(active)
+        .filter(managed_services::Column::Id.eq(id))
+        .filter(managed_services::Column::Version.eq(version))
+        .filter(managed_services::Column::LockOwner.eq(owner))
+        .exec(&state.db_conn)
+        .await?;
+    if stored.rows_affected == 0 {
+        release(state, id, owner).await?;
+    }
+    Ok(())
+}
+
+async fn release(state: &AppState, id: Uuid, owner: Option<Uuid>) -> Result<(), DbErr> {
+    ManagedServices::update_many()
+        .col_expr(
+            managed_services::Column::LockedUntil,
+            Expr::value(Option::<chrono::NaiveDateTime>::None),
+        )
+        .filter(managed_services::Column::Id.eq(id))
+        .filter(managed_services::Column::LockOwner.eq(owner))
+        .exec(&state.db_conn)
+        .await?;
     Ok(())
 }
 
@@ -157,7 +182,10 @@ async fn reconcile_one(state: &AppState, service: managed_services::Model) -> Re
 
 pub async fn reconcile_once(state: &AppState, owner: Uuid) -> Result<(), DbErr> {
     for service in claim_due(&state.db_conn, owner).await? {
-        reconcile_one(state, service).await?;
+        let id = service.id;
+        if let Err(error) = reconcile_one(state, service).await {
+            tracing::error!(managed_service_id = %id, error = %error, "managed service not stored");
+        }
     }
     Ok(())
 }

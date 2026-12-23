@@ -11,8 +11,8 @@ use entity::{
     ResourceGroupVpnPeers, Services, Workloads,
 };
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn, DbErr, EntityTrait, QueryFilter,
-    QueryOrder, SqlErr,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbConn, DbErr, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, SqlErr,
 };
 use serde::{Deserialize, Serialize};
 use shared::validate::is_dns_label;
@@ -28,6 +28,7 @@ use crate::{
 };
 
 const MAX_PORTS: usize = 10;
+const MAX_SERVICES_PER_GROUP: u64 = 50;
 const MAX_SELECTOR_LENGTH: usize = 255;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +131,17 @@ pub async fn create_in_group(
             "no free address in resource group cidr",
         )
     })?;
+    let existing = Services::find()
+        .filter(services::Column::ResourceGroupId.eq(group_id))
+        .count(db)
+        .await
+        .map_err(db_error("failed to count services"))?;
+    if existing >= MAX_SERVICES_PER_GROUP {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "resource group has too many services",
+        ));
+    }
     let ports = serde_json::to_value(&request.ports)
         .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid ports"))?;
     services::ActiveModel {
@@ -223,6 +235,10 @@ pub fn endpoint_of(
             [&member.spread_key, &member.service_name]
                 .into_iter()
                 .any(|key| key.as_deref() == Some(service.selector.as_str()))
+        })
+        .filter(|member| {
+            service.managed_service_id.is_none()
+                || member.managed_service_id == service.managed_service_id
         })
         .filter_map(|member| member.guest_ip.clone())
         .collect();
