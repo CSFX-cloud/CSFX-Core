@@ -19,7 +19,7 @@
     import { totalUsage } from "$lib/utils/cluster-usage";
     import { saveBlob } from "$lib/utils/download";
 
-    type Tab = "overview" | "nodes" | "pods" | "services";
+    type Tab = "overview" | "nodes" | "pods" | "services" | "shell";
 
     const POLL_INTERVAL_MS = 10000;
     const SAMPLE_CAPACITY = 60;
@@ -48,7 +48,11 @@
                   { id: "services" as Tab, label: "Services", count: contents?.services.length },
               ]
             : []),
+        { id: "shell", label: "Shell" },
     ]);
+    const shellNode = $derived(
+        cluster?.nodes.find((node) => node.id === shellNodeId) ?? cluster?.nodes.find((node) => node.status === "running") ?? null,
+    );
 
     async function loadContents() {
         try {
@@ -169,30 +173,34 @@
         {:else if tab === "nodes"}
             <div class="db-scroll">
                 <table class="cx-table cx-data-table">
-                    <thead><tr><th>Node</th><th>Machine</th><th>{managed ? "Kubernetes" : "Shell"}</th></tr></thead>
+                    <thead><tr><th>Node</th><th>Machine</th>{#if managed}<th>Kubernetes</th>{/if}</tr></thead>
                     <tbody>
                         {#each current.nodes as node (node.id)}
                             {@const kube = contents?.nodes.find((item) => item.name === node.name)}
                             <tr>
                                 <td class="cx-mono">{node.name}</td>
                                 <td><StatusIndicator status={node.status} /></td>
-                                <td>
-                                    {#if managed}
-                                        {kube ? `${kube.ready ? "Ready" : "NotReady"} ${kube.version}` : "no answer yet"}
-                                    {:else}
-                                        <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" disabled={node.status !== "running"} aria-expanded={shellNodeId === node.id} onclick={() => (shellNodeId = shellNodeId === node.id ? null : node.id)}>
-                                            {shellNodeId === node.id ? "Close shell" : "Open shell"}
-                                        </button>
-                                    {/if}
-                                </td>
+                                {#if managed}<td>{kube ? `${kube.ready ? "Ready" : "NotReady"} ${kube.version}` : "no answer yet"}</td>{/if}
                             </tr>
                         {/each}
                     </tbody>
                 </table>
             </div>
-            {#each current.nodes.filter((node) => node.id === shellNodeId) as node (node.id)}
-                <NodeShell groupId={rg.rgId} {clusterId} {node} />
-            {/each}
+        {:else if tab === "shell"}
+            {#if shellNode}
+                <div class="cx-field">
+                    <label class="cx-label" for="shell-node">Node</label>
+                    <select class="cx-input" id="shell-node" value={shellNode.id} onchange={(event) => (shellNodeId = event.currentTarget.value)}>
+                        {#each current.nodes.filter((node) => node.status === "running") as node (node.id)}<option value={node.id}>{node.name}</option>{/each}
+                    </select>
+                    <p class="cx-hint">Try <span class="cx-mono">kubectl get pods -A</span> on a server node.</p>
+                </div>
+                {#key shellNode.id}
+                    <NodeShell groupId={rg.rgId} {clusterId} node={shellNode} />
+                {/key}
+            {:else}
+                <p class="cx-hint">No node is running.</p>
+            {/if}
         {:else if contents}
             <Contents {contents} view={tab} />
         {:else}

@@ -92,12 +92,6 @@ async fn issue_shell_ticket(
     Path((group_id, cluster_id, node_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<Json<Value>, ApiError> {
     let cluster = find_cluster(&state, group_id, cluster_id).await?;
-    if mode_of(&cluster)? == Mode::Managed {
-        return Err(error(
-            StatusCode::CONFLICT,
-            "node shells are only available for unmanaged clusters",
-        ));
-    }
     if !running_nodes(&state, cluster.id)
         .await?
         .iter()

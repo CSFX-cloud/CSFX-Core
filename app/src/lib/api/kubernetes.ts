@@ -99,7 +99,12 @@ export const getCluster = (groupId: string, clusterId: string) => api<Cluster>('
 export const getClusterContents = (groupId: string, clusterId: string) =>
     api<ClusterContents>('GET', `${base(groupId)}/${clusterId}/contents`);
 
-export const openNodeShell = async (groupId: string, clusterId: string, nodeId: string) =>
-    new WebSocket(
-        await openSocketUrl(`${base(groupId)}/${clusterId}/nodes/${nodeId}/shell/ticket`, `/workloads/${nodeId}/exec`),
-    );
+const SHELL_SETUP =
+    'export PATH="$PATH:/var/lib/rancher/rke2/bin" KUBECONFIG=/etc/rancher/rke2/rke2.yaml CRI_CONFIG_FILE=/var/lib/rancher/rke2/agent/etc/crictl.yaml\n';
+
+export async function openNodeShell(groupId: string, clusterId: string, nodeId: string): Promise<WebSocket> {
+    const url = await openSocketUrl(`${base(groupId)}/${clusterId}/nodes/${nodeId}/shell/ticket`, `/workloads/${nodeId}/exec`);
+    const socket = new WebSocket(url);
+    socket.addEventListener('open', () => socket.send(SHELL_SETUP));
+    return socket;
+}
