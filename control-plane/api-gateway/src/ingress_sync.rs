@@ -1,12 +1,14 @@
-use entity::entities::{agents, ingress_routes, site_domains, sites, workloads};
+use entity::entities::{site_domains, sites};
 use etcd_client::{Client, GetOptions};
 use sea_orm::{ColumnTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter};
 use serde_json::{json, Map, Value};
 use shared::leader::LeaderLease;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::time::{interval, sleep};
 use uuid::Uuid;
+
+use crate::ingress_backends;
 
 const LEADER_KEY: &str = "/csfx/leaders/ingress-sync";
 const KEY_PREFIX: &str = "traefik/http/";
@@ -31,25 +33,13 @@ pub struct RouteTarget {
     pub hostname: String,
     pub tls: bool,
     pub auth_required: bool,
-    pub backend: String,
+    pub backends: Vec<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct EntryDiff {
     pub puts: Vec<(String, String)>,
     pub deletes: Vec<String>,
-}
-
-pub fn node_port_for(ports: &Value, container_port: u16) -> Option<u16> {
-    ports.as_array()?.iter().find_map(|mapping| {
-        let matches = mapping["container_port"].as_u64() == Some(u64::from(container_port));
-        let node_port = mapping["node_port"].as_u64()?;
-        if matches {
-            u16::try_from(node_port).ok()
-        } else {
-            None
-        }
-    })
 }
 
 pub fn platform_entries() -> BTreeMap<String, String> {
@@ -88,7 +78,7 @@ pub fn provider_config(
     }
     for route in routes {
         let name = format!("csfx-{}", route.id);
-        services.insert(name.clone(), service_config(&route.backend));
+        services.insert(name.clone(), service_config(&route.backends));
         let router = if route.tls {
             let resolver =
                 cert_resolver.filter(|_| !crate::dns_sync::in_zone(&route.hostname, zone));
@@ -149,8 +139,9 @@ fn auth_callback_router(router: &Value, hostname: &str) -> Value {
     callback
 }
 
-fn service_config(backend: &str) -> Value {
-    json!({ "loadBalancer": { "servers": [{ "url": backend }] } })
+fn service_config(backends: &[String]) -> Value {
+    let servers: Vec<Value> = backends.iter().map(|url| json!({ "url": url })).collect();
+    json!({ "loadBalancer": { "servers": servers } })
 }
 
 fn plain_router(name: &str, hostname: &str) -> Value {
@@ -208,7 +199,7 @@ pub async fn load_targets(
     db: &DatabaseConnection,
     gateway_id: Uuid,
 ) -> Result<Vec<RouteTarget>, DbErr> {
-    let mut targets = workload_targets(db, gateway_id).await?;
+    let mut targets = ingress_backends::workload_targets(db, gateway_id).await?;
     targets.extend(site_targets(db, gateway_id).await?);
     Ok(targets)
 }
@@ -219,7 +210,7 @@ pub fn domain_target(domain: site_domains::Model, backend: &str) -> RouteTarget 
         hostname: domain.hostname,
         tls: true,
         auth_required: false,
-        backend: backend.to_string(),
+        backends: vec![backend.to_string()],
     }
 }
 
@@ -269,67 +260,6 @@ async fn site_targets(
         .into_iter()
         .map(|domain| domain_target(domain, &backend))
         .collect())
-}
-
-async fn workload_targets(
-    db: &DatabaseConnection,
-    gateway_id: Uuid,
-) -> Result<Vec<RouteTarget>, DbErr> {
-    let routes = ingress_routes::Entity::find()
-        .filter(ingress_routes::Column::GatewayId.eq(gateway_id))
-        .all(db)
-        .await?;
-    if routes.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let workload_ids: Vec<Uuid> = routes.iter().map(|route| route.workload_id).collect();
-    let workloads: HashMap<Uuid, workloads::Model> = workloads::Entity::find()
-        .filter(workloads::Column::Id.is_in(workload_ids))
-        .filter(workloads::Column::Status.eq("running"))
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|workload| (workload.id, workload))
-        .collect();
-
-    let agent_ids: Vec<Uuid> = workloads
-        .values()
-        .filter_map(|workload| workload.assigned_agent_id)
-        .collect();
-    let agents: HashMap<Uuid, agents::Model> = agents::Entity::find()
-        .filter(agents::Column::Id.is_in(agent_ids))
-        .filter(agents::Column::Status.eq("Online"))
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|agent| (agent.id, agent))
-        .collect();
-
-    Ok(routes
-        .into_iter()
-        .filter_map(|route| resolve_target(route, &workloads, &agents))
-        .collect())
-}
-
-fn resolve_target(
-    route: ingress_routes::Model,
-    workloads: &HashMap<Uuid, workloads::Model>,
-    agents: &HashMap<Uuid, agents::Model>,
-) -> Option<RouteTarget> {
-    let workload = workloads.get(&route.workload_id)?;
-    let agent = agents.get(&workload.assigned_agent_id?)?;
-    let tunnel_ip = agent.wg_tunnel_ip.as_deref()?;
-    let container_port = u16::try_from(route.container_port).ok()?;
-    let node_port = node_port_for(workload.ports.as_ref()?, container_port)?;
-
-    Some(RouteTarget {
-        id: route.id,
-        hostname: route.hostname,
-        tls: route.tls,
-        auth_required: route.auth_required,
-        backend: format!("http://{tunnel_ip}:{node_port}"),
-    })
 }
 
 async fn existing_entries(
@@ -454,7 +384,7 @@ mod tests {
             hostname: hostname.to_string(),
             tls,
             auth_required: false,
-            backend: "http://10.100.0.4:30001".to_string(),
+            backends: vec!["http://10.100.0.4:30001".to_string()],
         }
     }
 
@@ -474,22 +404,8 @@ mod tests {
         };
         let target = domain_target(domain, "http://edge:8008");
         assert_eq!(target.hostname, "shop.csfx.dev");
-        assert_eq!(target.backend, "http://edge:8008");
+        assert_eq!(target.backends, ["http://edge:8008"]);
         assert!(target.tls);
-    }
-
-    #[test]
-    fn node_port_is_looked_up_by_container_port() {
-        let ports = json!([
-            {"container_port": 80, "protocol": "tcp", "node_port": 30001},
-            {"container_port": 5432, "node_port": null},
-            {"container_port": 9000}
-        ]);
-        assert_eq!(node_port_for(&ports, 80), Some(30001));
-        assert_eq!(node_port_for(&ports, 5432), None);
-        assert_eq!(node_port_for(&ports, 9000), None);
-        assert_eq!(node_port_for(&ports, 1), None);
-        assert_eq!(node_port_for(&json!(null), 80), None);
     }
 
     #[test]
@@ -680,6 +596,6 @@ mod tests {
         assert_eq!(target.id, domain.id);
         assert_eq!(target.hostname, "app.example.test");
         assert!(target.tls);
-        assert_eq!(target.backend, "http://10.0.0.9:80");
+        assert_eq!(target.backends, ["http://10.0.0.9:80"]);
     }
 }

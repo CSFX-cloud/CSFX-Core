@@ -17,6 +17,7 @@ pub mod export;
 pub mod gateway_reconciler;
 pub mod hostname_policy;
 pub mod idempotency;
+pub mod ingress_backends;
 pub mod ingress_sync;
 pub mod init;
 pub mod oidc;
