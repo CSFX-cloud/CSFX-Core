@@ -11,6 +11,7 @@ mod lifecycle;
 mod logs;
 mod mmds;
 mod network;
+mod profile;
 mod pty;
 mod usage;
 mod volumes;
