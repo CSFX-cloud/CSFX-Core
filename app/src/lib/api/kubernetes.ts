@@ -1,4 +1,4 @@
-import { api } from './http';
+import { api, openSocketUrl } from './http';
 
 export type ClusterMode = 'managed' | 'unmanaged';
 
@@ -16,6 +16,7 @@ export interface NodePool extends NodeSize {
 }
 
 export interface ClusterNode {
+    id: string;
     name: string;
     status: string;
     agent_id: string | null;
@@ -63,3 +64,26 @@ export const createKubeconfig = (groupId: string, clusterId: string) =>
 
 export const deleteCluster = (groupId: string, clusterId: string) =>
     api<void>('DELETE', `${base(groupId)}/${clusterId}`);
+
+export interface KubeNode {
+    name: string;
+    ready: boolean;
+    version: string;
+}
+
+export interface KubePod {
+    namespace: string;
+    name: string;
+    phase: string;
+    node: string;
+    ready: number;
+    containers: number;
+}
+
+export const getClusterContents = (groupId: string, clusterId: string) =>
+    api<{ nodes: KubeNode[]; pods: KubePod[] }>('GET', `${base(groupId)}/${clusterId}/contents`);
+
+export const openNodeShell = async (groupId: string, clusterId: string, nodeId: string) =>
+    new WebSocket(
+        await openSocketUrl(`${base(groupId)}/${clusterId}/nodes/${nodeId}/shell/ticket`, `/workloads/${nodeId}/exec`),
+    );

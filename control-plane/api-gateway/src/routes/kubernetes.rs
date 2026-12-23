@@ -48,6 +48,7 @@ pub struct UpdatePoolsRequest {
 
 #[derive(Debug, Serialize)]
 pub struct NodeResponse {
+    pub id: Uuid,
     pub name: String,
     pub status: String,
     pub agent_id: Option<Uuid>,
@@ -138,7 +139,7 @@ fn validate_new(
     Ok(())
 }
 
-async fn find_cluster(
+pub(super) async fn find_cluster(
     state: &AppState,
     group_id: Uuid,
     cluster_id: Uuid,
@@ -195,6 +196,7 @@ fn response(
             .iter()
             .filter(|node| node.managed_service_id == Some(cluster.id))
             .map(|node| NodeResponse {
+                id: node.id,
                 name: node.name.clone(),
                 status: node.status.clone(),
                 agent_id: node.assigned_agent_id,

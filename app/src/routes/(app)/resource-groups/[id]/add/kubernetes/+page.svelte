@@ -5,9 +5,25 @@
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
 
     const GIB = 1024 ** 3;
-    const MODES: { id: ClusterMode; label: string; hint: string }[] = [
-        { id: "managed", label: "Managed", hint: "CSFX creates the control plane and keeps the node count at your pool sizes." },
-        { id: "unmanaged", label: "Unmanaged", hint: "CSFX creates the nodes once. You run upgrades and backups yourself." },
+    const MODES: { id: ClusterMode; label: string; hints: string[] }[] = [
+        {
+            id: "managed",
+            label: "Managed",
+            hints: [
+                "CSFX creates the control plane and creates missing nodes again.",
+                "You can scale node pools and see pods in the dashboard.",
+                "You run the workloads inside the cluster.",
+            ],
+        },
+        {
+            id: "unmanaged",
+            label: "Unmanaged",
+            hints: [
+                "CSFX creates the nodes and starts RKE2 once, then leaves the cluster alone.",
+                "You get the kubeconfig and a shell on every node.",
+                "Repair, scaling, upgrades and backups are your job.",
+            ],
+        },
     ];
 
     const rg = useResourceGroupState();
@@ -73,7 +89,9 @@
             <select class="cx-input" id="cluster-mode" bind:value={mode}>
                 {#each MODES as option (option.id)}<option value={option.id}>{option.label}</option>{/each}
             </select>
-            <p class="cx-hint">{MODES.find((option) => option.id === mode)?.hint}</p>
+            <ul class="cx-hint">
+                {#each MODES.find((option) => option.id === mode)?.hints ?? [] as hint (hint)}<li>{hint}</li>{/each}
+            </ul>
         </div>
         <div class="cx-field">
             <label class="cx-label" for="cluster-version">Version</label>
@@ -99,7 +117,7 @@
         </div>
         <div class="cx-field">
             <label class="cx-label" for="cluster-memory">Memory per node (GiB)</label>
-            <input class="cx-input" id="cluster-memory" type="number" min="2" bind:value={memory} />
+            <input class="cx-input" id="cluster-memory" type="number" min="4" bind:value={memory} />
         </div>
         <div class="cx-field">
             <label class="cx-label" for="cluster-disk">Data disk per node (GB)</label>

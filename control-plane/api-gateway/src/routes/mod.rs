@@ -33,6 +33,7 @@ pub mod ingress;
 pub mod ingress_auth;
 pub mod ingress_gateways;
 pub mod kubernetes;
+pub mod kubernetes_nodes;
 pub mod logs;
 pub mod master_scheduling;
 pub mod masters;
@@ -235,6 +236,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(resource_group_site_links::resource_group_site_link_routes())
         .merge(services::service_routes())
         .merge(kubernetes::kubernetes_routes())
+        .merge(kubernetes_nodes::kubernetes_node_routes())
         .merge(ingress::ingress_routes_router())
         .merge(ingress_gateways::ingress_gateways_router())
         .merge(dns_records::dns_records_router())

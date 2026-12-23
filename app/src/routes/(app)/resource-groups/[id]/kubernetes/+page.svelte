@@ -4,6 +4,8 @@
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
     import GroupHeader from "$lib/components/resource-group/group-header.svelte";
+    import NodeShell from "$lib/components/resource-group/kubernetes-node-shell.svelte";
+    import Pods from "$lib/components/resource-group/kubernetes-pods.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import { saveBlob } from "$lib/utils/download";
@@ -17,6 +19,7 @@
     let loading = $state(true);
     let error = $state<string | null>(null);
     let deleteDialog = $state<DeleteDialog | null>(null);
+    let shellNodeId = $state<string | null>(null);
 
     async function load() {
         try {
@@ -96,7 +99,13 @@
         <section class="cx-panel" aria-label={cluster.name}>
             <h2>{cluster.name} <StatusIndicator status={cluster.status} title={cluster.status_reason ?? undefined} /></h2>
             <p class="cx-soft">{cluster.mode} · {cluster.version} · {cluster.endpoint ?? "no endpoint yet"}</p>
-            {#each cluster.pools as pool (pool.name)}
+            <p class="cx-hint">
+                {cluster.mode === "managed"
+                    ? "Managed: CSFX creates missing nodes again and scales the pools. You run the workloads."
+                    : "Unmanaged: CSFX created the nodes once. You operate the cluster through kubeconfig and node shells."}
+                The endpoint is reachable from the resource group network and its VPN only.
+            </p>
+            {#each cluster.mode === "managed" ? cluster.pools : [] as pool (pool.name)}
                 <div class="cx-field">
                     <label class="cx-label" for="{cluster.id}-{pool.name}">Nodes in pool {pool.name}</label>
                     <input
@@ -113,17 +122,36 @@
             {/each}
             <div class="db-scroll">
                 <table class="cx-table cx-data-table">
-                    <thead><tr><th>Node</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Node</th><th>Status</th>{#if cluster.mode === "unmanaged"}<th>Shell</th>{/if}</tr></thead>
                     <tbody>
                         {#each cluster.nodes as node (node.name)}
                             <tr>
                                 <td class="cx-mono">{node.name}</td>
                                 <td><StatusIndicator status={node.status} /></td>
+                                {#if cluster.mode === "unmanaged"}
+                                    <td>
+                                        <button
+                                            class="cx-btn cx-btn--ghost cx-btn--sm"
+                                            type="button"
+                                            disabled={node.status !== "running"}
+                                            aria-expanded={shellNodeId === node.id}
+                                            onclick={() => (shellNodeId = shellNodeId === node.id ? null : node.id)}
+                                        >
+                                            {shellNodeId === node.id ? "Close shell" : "Open shell"}
+                                        </button>
+                                    </td>
+                                {/if}
                             </tr>
                         {/each}
                     </tbody>
                 </table>
             </div>
+            {#each cluster.nodes.filter((node) => node.id === shellNodeId) as node (node.id)}
+                <NodeShell groupId={rg.rgId} clusterId={cluster.id} {node} />
+            {/each}
+            {#if cluster.mode === "managed" && cluster.status === "running"}
+                <Pods groupId={rg.rgId} clusterId={cluster.id} />
+            {/if}
             <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={cluster.status !== "running"} onclick={() => downloadKubeconfig(cluster)}>
                 Download kubeconfig
             </button>

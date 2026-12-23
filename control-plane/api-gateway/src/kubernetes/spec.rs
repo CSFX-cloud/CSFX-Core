@@ -10,6 +10,7 @@ pub const MAX_POOL_NODES: u8 = 32;
 const MAX_POOL_NAME_LENGTH: usize = 16;
 const MIN_NODE_CPU_MILLICORES: i32 = 1000;
 const MIN_NODE_MEMORY_BYTES: i64 = 2 << 30;
+const MIN_SERVER_MEMORY_BYTES: i64 = 4 << 30;
 const MIN_NODE_DISK_GB: i32 = 10;
 const MAX_NODE_DISK_GB: i32 = 2048;
 
@@ -124,6 +125,9 @@ impl ClusterSpec {
             return Err("pool names must be unique");
         }
         validate_size(self.control_plane_size)?;
+        if self.control_plane_size.memory_bytes < MIN_SERVER_MEMORY_BYTES {
+            return Err("a control plane node needs at least 4 GiB of memory");
+        }
         self.pools.iter().try_for_each(validate_pool)
     }
 
