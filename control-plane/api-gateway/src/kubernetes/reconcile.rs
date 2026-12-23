@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::config::{self, API_PORT, SUPERVISOR_PORT};
+use super::pki;
 use super::plan::{desired_nodes, plan, DesiredNode, ObservedNode, Plan};
 use super::spec::{ClusterSpec, Mode};
 use crate::managed_services::Outcome;
@@ -52,7 +53,19 @@ fn join_token() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
-async fn ensure_token(state: &AppState, cluster: &managed_services::Model) -> anyhow::Result<()> {
+fn cluster_secrets(name: &str) -> anyhow::Result<[(&'static str, String); 5]> {
+    let server = pki::new_authority(&format!("{name}-server-ca"))?;
+    let client = pki::new_authority(&format!("{name}-client-ca"))?;
+    Ok([
+        (TOKEN_SECRET, join_token()),
+        (pki::SERVER_CA, server.certificate_pem),
+        (pki::SERVER_CA_KEY, server.key_pem),
+        (pki::CLIENT_CA, client.certificate_pem),
+        (pki::CLIENT_CA_KEY, client.key_pem),
+    ])
+}
+
+async fn ensure_secrets(state: &AppState, cluster: &managed_services::Model) -> anyhow::Result<()> {
     if Vaults::find_by_id(cluster.id)
         .one(&state.db_conn)
         .await?
@@ -69,11 +82,13 @@ async fn ensure_token(state: &AppState, cluster: &managed_services::Model) -> an
         soft_delete_days: 0,
         created_at: Utc::now().naive_utc(),
     };
-    let secret = SecretWrite {
-        value: join_token(),
-        expires_at: None,
-    };
-    vault_store::write_secret(bao, vault_service::scope_of(&vault), TOKEN_SECRET, &secret).await?;
+    for (name, value) in cluster_secrets(&cluster.name)? {
+        let secret = SecretWrite {
+            value,
+            expires_at: None,
+        };
+        vault_store::write_secret(bao, vault_service::scope_of(&vault), name, &secret).await?;
+    }
     vaults::ActiveModel {
         id: Set(vault.id),
         resource_group_id: Set(vault.resource_group_id),
@@ -229,6 +244,28 @@ async fn create_node(
     anyhow::bail!("scheduler does not support managed services yet")
 }
 
+fn node_env(
+    cluster: &managed_services::Model,
+    spec: &ClusterSpec,
+    node: &DesiredNode,
+    vip: &str,
+) -> Value {
+    let secret = |name: &str| format!("vault://{}/{name}", cluster.id);
+    let mut env = json!({
+        "CSFX_GUEST_PROFILE": "node",
+        "CSFX_RKE2_ROLE": if node.is_server() { "server" } else { "agent" },
+        "CSFX_RKE2_CONFIG": config::render(spec, node, vip),
+        "CSFX_RKE2_TOKEN": secret(TOKEN_SECRET),
+    });
+    if node.is_server() {
+        env["CSFX_RKE2_SERVER_CA"] = secret(pki::SERVER_CA).into();
+        env["CSFX_RKE2_SERVER_CA_KEY"] = secret(pki::SERVER_CA_KEY).into();
+        env["CSFX_RKE2_CLIENT_CA"] = secret(pki::CLIENT_CA).into();
+        env["CSFX_RKE2_CLIENT_CA_KEY"] = secret(pki::CLIENT_CA_KEY).into();
+    }
+    env
+}
+
 fn workload_body(
     cluster: &managed_services::Model,
     spec: &ClusterSpec,
@@ -245,11 +282,7 @@ fn workload_body(
         "cpu_millicores": node.size.cpu_millicores,
         "memory_bytes": node.size.memory_bytes,
         "disk_bytes": if volume.node_local { data_bytes } else { ROOT_DISK_BYTES },
-        "env_vars": {
-            "CSFX_RKE2_ROLE": if server { "server" } else { "agent" },
-            "CSFX_RKE2_CONFIG": config::render(spec, node, vip),
-            "CSFX_RKE2_TOKEN": format!("vault://{}/{TOKEN_SECRET}", cluster.id),
-        },
+        "env_vars": node_env(cluster, spec, node, vip),
         "volume_mounts": [{ "volume_id": volume.id, "mount_path": DATA_MOUNT }],
         "resource_group_id": cluster.resource_group_id,
         "managed_service_id": cluster.id,
@@ -308,7 +341,7 @@ pub async fn run(
     let image = super::images()
         .remove(&spec.version)
         .ok_or_else(|| anyhow::anyhow!("no node image for version {}", spec.version))?;
-    ensure_token(state, cluster).await?;
+    ensure_secrets(state, cluster).await?;
     let vip = ensure_endpoint(state, group, cluster).await?;
     let children = load_children(state, cluster.id).await?;
     let observed: Vec<ObservedNode> = children

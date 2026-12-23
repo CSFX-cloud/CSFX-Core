@@ -1,11 +1,12 @@
 <script lang="ts">
     import { untrack } from "svelte";
-    import { deleteCluster, listClusters, updateClusterPools, type Cluster, type NodePool } from "$lib/api/kubernetes";
+    import { createKubeconfig, deleteCluster, listClusters, updateClusterPools, type Cluster, type NodePool } from "$lib/api/kubernetes";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
     import GroupHeader from "$lib/components/resource-group/group-header.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
+    import { saveBlob } from "$lib/utils/download";
     import { isTransientStatus } from "$lib/utils/tone";
 
     const POLL_INTERVAL_MS = 5000;
@@ -35,6 +36,15 @@
             await load();
         } catch (e) {
             error = e instanceof Error ? e.message : "Failed to scale the pool";
+        }
+    }
+
+    async function downloadKubeconfig(cluster: Cluster) {
+        try {
+            const { kubeconfig } = await createKubeconfig(rg.rgId, cluster.id);
+            saveBlob(new Blob([kubeconfig], { type: "application/json" }), `${cluster.name}.kubeconfig`);
+        } catch (e) {
+            error = e instanceof Error ? e.message : "Failed to create the kubeconfig";
         }
     }
 
@@ -114,6 +124,9 @@
                     </tbody>
                 </table>
             </div>
+            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={cluster.status !== "running"} onclick={() => downloadKubeconfig(cluster)}>
+                Download kubeconfig
+            </button>
             <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={cluster.status === "deleting"} onclick={() => confirmDelete(cluster)}>
                 Delete cluster
             </button>

@@ -1,4 +1,5 @@
 pub mod config;
+pub mod pki;
 pub mod plan;
 pub mod reconcile;
 pub mod spec;

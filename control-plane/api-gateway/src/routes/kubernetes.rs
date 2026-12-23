@@ -2,13 +2,15 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::Json,
-    routing::{get, put},
+    routing::{get, post, put},
     Router,
 };
 use chrono::Utc;
 use entity::{
-    entities::{managed_services, resource_group_quotas, resource_groups, services, workloads},
-    ManagedServices, ResourceGroupQuotas, Services, Workloads,
+    entities::{
+        managed_services, resource_group_quotas, resource_groups, services, vaults, workloads,
+    },
+    ManagedServices, ResourceGroupQuotas, Services, Vaults, Workloads,
 };
 use sea_orm::{
     sea_query::OnConflict, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseTransaction,
@@ -22,11 +24,14 @@ use uuid::Uuid;
 use super::resource_group_network::parse_cidr;
 use super::resource_groups::{db_error, error, load_group, ApiError};
 use crate::auth::rbac::{CanManageKubernetes, CanManageSystem, CanViewKubernetes};
-use crate::kubernetes::{self, spec::ClusterSpec, spec::Mode, spec::NodePool};
+use crate::kubernetes::{
+    self, pki, pki::KubeconfigRequest, spec::ClusterSpec, spec::Mode, spec::NodePool,
+};
 use crate::managed_services::quota::{self, Resources};
-use crate::AppState;
+use crate::{vault_service, vault_store, AppState};
 
 const MAX_NAME_LENGTH: usize = 30;
+const KUBECONFIG_LIFETIME: time::Duration = time::Duration::hours(8);
 const RESERVED_RANGES: [&str; 2] = ["10.42.0.0/16", "10.43.0.0/16"];
 
 #[derive(Debug, Deserialize)]
@@ -59,6 +64,12 @@ pub struct ClusterResponse {
     pub endpoint: Option<String>,
     pub nodes: Vec<NodeResponse>,
     pub created_at: chrono::NaiveDateTime,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KubeconfigResponse {
+    pub kubeconfig: String,
+    pub expires_at: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -365,6 +376,59 @@ async fn delete_cluster(
     Ok(StatusCode::ACCEPTED)
 }
 
+async fn cluster_secret(
+    state: &AppState,
+    vault: &vaults::Model,
+    name: &str,
+) -> Result<String, ApiError> {
+    let unavailable = || error(StatusCode::SERVICE_UNAVAILABLE, "secret store unavailable");
+    let bao = vault_service::openbao(state).map_err(|_| unavailable())?;
+    vault_store::read_secret(bao, vault_service::scope_of(vault), name, None)
+        .await
+        .map(|secret| secret.value)
+        .map_err(|_| unavailable())
+}
+
+async fn create_kubeconfig(
+    CanManageKubernetes(claims): CanManageKubernetes,
+    State(state): State<AppState>,
+    Path((group_id, cluster_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<KubeconfigResponse>, ApiError> {
+    let cluster = find_cluster(&state, group_id, cluster_id).await?;
+    let not_ready = || error(StatusCode::CONFLICT, "cluster is not provisioned yet");
+    let vault = Vaults::find_by_id(cluster.id)
+        .one(&state.db_conn)
+        .await
+        .map_err(db_error("failed to find cluster secrets"))?
+        .ok_or_else(not_ready)?;
+    let endpoint = Services::find()
+        .filter(services::Column::ManagedServiceId.eq(cluster.id))
+        .one(&state.db_conn)
+        .await
+        .map_err(db_error("failed to find cluster endpoint"))?
+        .ok_or_else(not_ready)?;
+    let access = pki::admin_kubeconfig(&KubeconfigRequest {
+        server_ca_pem: &cluster_secret(&state, &vault, pki::SERVER_CA).await?,
+        client_ca_pem: &cluster_secret(&state, &vault, pki::CLIENT_CA).await?,
+        client_ca_key_pem: &cluster_secret(&state, &vault, pki::CLIENT_CA_KEY).await?,
+        cluster: &cluster.name,
+        server_url: &format!("https://{}:{}", endpoint.vip, kubernetes::config::API_PORT),
+        user: &claims.username,
+        lifetime: KUBECONFIG_LIFETIME,
+    })
+    .map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "failed to issue kubeconfig",
+        )
+    })?;
+    tracing::info!(user_id = %claims.user_id, cluster_id = %cluster_id, "kubeconfig issued");
+    Ok(Json(KubeconfigResponse {
+        kubeconfig: access.kubeconfig,
+        expires_at: access.expires_at.unix_timestamp(),
+    }))
+}
+
 async fn set_quota(
     CanManageSystem(claims): CanManageSystem,
     State(state): State<AppState>,
@@ -413,6 +477,10 @@ pub fn kubernetes_routes() -> Router<AppState> {
         .route(
             "/resource-groups/{id}/kubernetes/{cluster_id}/pools",
             put(update_pools),
+        )
+        .route(
+            "/resource-groups/{id}/kubernetes/{cluster_id}/kubeconfig",
+            post(create_kubeconfig),
         )
         .route("/resource-groups/{id}/quota", put(set_quota))
 }

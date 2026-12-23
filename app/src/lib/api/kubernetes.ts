@@ -58,5 +58,8 @@ export const createCluster = (groupId: string, request: CreateClusterRequest) =>
 export const updateClusterPools = (groupId: string, clusterId: string, pools: NodePool[]) =>
     api<Cluster>('PUT', `${base(groupId)}/${clusterId}/pools`, { pools });
 
+export const createKubeconfig = (groupId: string, clusterId: string) =>
+    api<{ kubeconfig: string; expires_at: number }>('POST', `${base(groupId)}/${clusterId}/kubeconfig`);
+
 export const deleteCluster = (groupId: string, clusterId: string) =>
     api<void>('DELETE', `${base(groupId)}/${clusterId}`);
