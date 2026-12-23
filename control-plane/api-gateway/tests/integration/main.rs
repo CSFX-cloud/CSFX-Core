@@ -24,6 +24,7 @@ mod resource_groups_api;
 mod role_resource_scope_api;
 mod roles_api;
 mod s3_api;
+mod services_api;
 mod settings_api;
 mod setup_api;
 mod site_usage_api;

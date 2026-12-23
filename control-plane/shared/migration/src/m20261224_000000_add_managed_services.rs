@@ -26,9 +26,6 @@ const UP: &str = "CREATE TABLE IF NOT EXISTS managed_services (
  ALTER TABLE workloads ADD COLUMN IF NOT EXISTS managed_service_id UUID;
  ALTER TABLE volumes ADD COLUMN IF NOT EXISTS managed_service_id UUID;
  ALTER TABLE buckets ADD COLUMN IF NOT EXISTS managed_service_id UUID;
- CREATE UNIQUE INDEX IF NOT EXISTS uq_workloads_managed_service_name
-     ON workloads (managed_service_id, name)
-     WHERE managed_service_id IS NOT NULL AND replaces_workload_id IS NULL;
  CREATE UNIQUE INDEX IF NOT EXISTS uq_volumes_managed_service_name
      ON volumes (managed_service_id, name) WHERE managed_service_id IS NOT NULL;
  CREATE UNIQUE INDEX IF NOT EXISTS uq_buckets_managed_service_name
