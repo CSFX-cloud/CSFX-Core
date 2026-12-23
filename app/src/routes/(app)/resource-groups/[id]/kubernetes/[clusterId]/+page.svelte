@@ -193,7 +193,7 @@
                     <select class="cx-input" id="shell-node" value={shellNode.id} onchange={(event) => (shellNodeId = event.currentTarget.value)}>
                         {#each current.nodes.filter((node) => node.status === "running") as node (node.id)}<option value={node.id}>{node.name}</option>{/each}
                     </select>
-                    <p class="cx-hint">Try <span class="cx-mono">kubectl get pods -A</span> on a server node.</p>
+                    <p class="cx-hint">Try <span class="cx-mono">kubectl get pods -A</span> on a server node. kubectl appears once RKE2 has unpacked, a few minutes after the node starts.</p>
                 </div>
                 {#key shellNode.id}
                     <NodeShell groupId={rg.rgId} {clusterId} node={shellNode} />

@@ -18,6 +18,6 @@
 </script>
 
 {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
-<div class="term" aria-label="Shell on {node.name}">
+<div class="term term--fill" aria-label="Shell on {node.name}">
     <div bind:this={terminalElement}></div>
 </div>
