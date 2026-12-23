@@ -145,6 +145,7 @@ async fn insert_bucket(harness: &Harness) -> Uuid {
         master_key_secret_encrypted: Set(Some(vec![1, 2, 3])),
         organization_id: Set(None),
         resource_group_id: Set(None),
+        managed_service_id: Set(None),
         created_at: Set(Utc::now().naive_utc()),
         updated_at: Set(None),
     }

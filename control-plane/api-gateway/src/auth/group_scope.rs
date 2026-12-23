@@ -74,9 +74,58 @@ pub async fn resolve(parts: &Parts, state: &AppState) -> Result<Option<GroupScop
     }
 }
 
+fn guards_managed_child(method: &Method, segments: &[&str]) -> Option<(&'static str, Uuid)> {
+    let reads = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    let (kind, id) = match segments {
+        ["workloads", id, ..] if !reads => ("workloads", id),
+        ["volumes", id, ..] if !reads => ("volumes", id),
+        ["buckets", id, ..] => ("buckets", id),
+        _ => return None,
+    };
+    id.parse().ok().map(|id| (kind, id))
+}
+
+async fn managed_service_of(
+    state: &AppState,
+    kind: &str,
+    id: Uuid,
+) -> Result<Option<Uuid>, StatusCode> {
+    let db = &state.db_conn;
+    let owner = match kind {
+        "workloads" => Workloads::find_by_id(id)
+            .one(db)
+            .await
+            .map(|row| row.and_then(|workload| workload.managed_service_id)),
+        "volumes" => Volumes::find_by_id(id)
+            .one(db)
+            .await
+            .map(|row| row.and_then(|volume| volume.managed_service_id)),
+        _ => Buckets::find_by_id(id)
+            .one(db)
+            .await
+            .map(|row| row.and_then(|bucket| bucket.managed_service_id)),
+    };
+    owner.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+pub async fn ensure_not_managed(parts: &Parts, state: &AppState) -> Result<(), StatusCode> {
+    let Some((kind, id)) = guards_managed_child(&parts.method, &segments(parts)) else {
+        return Ok(());
+    };
+    match managed_service_of(state, kind, id).await? {
+        Some(_) => Err(StatusCode::CONFLICT),
+        None => Ok(()),
+    }
+}
+
 #[derive(Deserialize)]
 struct GroupBody {
     resource_group_id: Option<Uuid>,
+}
+
+fn sets_reserved_field(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body)
+        .is_ok_and(|body| !body["managed_service_id"].is_null())
 }
 
 fn body_group_id(body: &[u8]) -> Option<Uuid> {
@@ -119,6 +168,12 @@ pub async fn ensure_body_group_in_scope(
     user_id: Uuid,
     body: &[u8],
 ) -> Result<(), ProxyError> {
+    if sets_reserved_field(body) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "managed_service_id is reserved" })),
+        ));
+    }
     match resource_group_access(state, user_id).await? {
         ResourceGroupAccess::All => Ok(()),
         access => match body_group_id(body) {
@@ -167,11 +222,31 @@ pub async fn restrict_listing(
 
 #[cfg(test)]
 mod tests {
-    use super::visible_items;
+    use super::{guards_managed_child, sets_reserved_field, visible_items};
+    use axum::http::Method;
     use crate::rbac_service::ResourceGroupAccess;
     use serde_json::json;
     use std::{collections::HashSet, sync::Arc};
     use uuid::Uuid;
+
+    #[test]
+    fn mutating_a_managed_child_is_guarded_but_reading_a_workload_is_not() {
+        let id = Uuid::from_u128(5).to_string();
+        let guarded =
+            |method: Method, kind: &str| guards_managed_child(&method, &[kind, &id]).is_some();
+        assert!(guarded(Method::DELETE, "workloads"));
+        assert!(guarded(Method::PATCH, "volumes"));
+        assert!(guarded(Method::GET, "buckets"));
+        assert!(!guarded(Method::GET, "workloads"));
+        assert!(!guarded(Method::DELETE, "networks"));
+    }
+
+    #[test]
+    fn user_bodies_cannot_claim_a_managed_service() {
+        assert!(sets_reserved_field(br#"{"managed_service_id":"x"}"#));
+        assert!(!sets_reserved_field(br#"{"managed_service_id":null}"#));
+        assert!(!sets_reserved_field(br#"{"name":"web"}"#));
+    }
 
     #[test]
     fn restricted_listings_keep_only_allowed_groups() {

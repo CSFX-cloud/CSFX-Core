@@ -61,6 +61,8 @@ pub struct CreateVolumeRequest {
     pub size_gb: i32,
     pub pool: Option<String>,
     pub resource_group_id: Option<Uuid>,
+    #[serde(default)]
+    pub managed_service_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

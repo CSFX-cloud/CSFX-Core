@@ -437,6 +437,7 @@ pub async fn delete_resource_group(
     let active_workloads = Workloads::find()
         .filter(workloads::Column::ResourceGroupId.eq(id))
         .filter(workloads::Column::Status.is_in(LIVE_STATUSES))
+        .filter(workloads::Column::ManagedServiceId.is_null())
         .count(&state.db_conn)
         .await
         .map_err(db_error("failed to count workloads"))?;

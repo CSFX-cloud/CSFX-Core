@@ -25,6 +25,7 @@ async fn insert_bucket(harness: &Harness, exposure: &str) -> String {
         master_key_secret_encrypted: Set(None),
         organization_id: Set(None),
         resource_group_id: Set(None),
+        managed_service_id: Set(None),
         created_at: Set(Utc::now().naive_utc()),
         updated_at: Set(None),
     }

@@ -69,6 +69,7 @@ async fn check(
         return Err(StatusCode::FORBIDDEN);
     }
     ensure_group_in_scope(parts, state, &rbac, &claims).await?;
+    group_scope::ensure_not_managed(parts, state).await?;
     Ok(claims)
 }
 

@@ -39,6 +39,7 @@ pub struct Model {
     pub created_by: Option<Uuid>,
     pub organization_id: Option<Uuid>,
     pub resource_group_id: Option<Uuid>,
+    pub managed_service_id: Option<Uuid>,
     pub stack_id: Option<Uuid>,
     pub service_name: Option<String>,
     pub restart_policy: String,

@@ -71,6 +71,7 @@ pub async fn create(
         created_by: Set(None),
         organization_id: Set(None),
         resource_group_id: Set(req.resource_group_id),
+        managed_service_id: Set(req.managed_service_id),
         stack_id: Set(req.stack_id),
         replaces_workload_id: Set(req.replaces),
         service_name: Set(req.service_name.clone()),

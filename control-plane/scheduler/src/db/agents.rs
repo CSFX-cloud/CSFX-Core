@@ -301,6 +301,7 @@ mod tests {
             mapped_device: None,
             organization_id: None,
             resource_group_id: None,
+            managed_service_id: None,
             created_at: Default::default(),
             updated_at: None,
             site_id: String::new(),

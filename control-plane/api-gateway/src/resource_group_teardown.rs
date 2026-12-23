@@ -1,7 +1,7 @@
 use anyhow::{bail, Context, Result};
 use entity::{buckets, volumes, workloads, Buckets, Volumes, Workloads};
 use reqwest::{Method, StatusCode};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use sea_orm::{sea_query::SimpleExpr, ColumnTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
 use crate::{service_client::Service, vault_service, AppState};
@@ -43,55 +43,71 @@ async fn delete_all(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub enum Owner {
+    ResourceGroup(Uuid),
+    ManagedService { id: Uuid, resource_group_id: Uuid },
+}
+
+impl Owner {
+    fn resource_group_id(self) -> Uuid {
+        match self {
+            Self::ResourceGroup(id) => id,
+            Self::ManagedService {
+                resource_group_id, ..
+            } => resource_group_id,
+        }
+    }
+
+    fn condition<C: ColumnTrait>(self, group: C, service: C) -> SimpleExpr {
+        match self {
+            Self::ResourceGroup(id) => group.eq(id),
+            Self::ManagedService { id, .. } => service.eq(id),
+        }
+    }
+}
+
+async fn ids_of<E: EntityTrait>(
+    state: &AppState,
+    id_column: E::Column,
+    condition: SimpleExpr,
+) -> Result<Vec<Uuid>, DbErr> {
+    E::find()
+        .select_only()
+        .column(id_column)
+        .filter(condition)
+        .into_tuple::<Uuid>()
+        .all(&state.db_conn)
+        .await
+}
+
+pub async fn remove_contained(state: &AppState, owner: Owner) -> Result<()> {
+    let group = owner.resource_group_id();
+
+    let condition = owner.condition(
+        workloads::Column::ResourceGroupId,
+        workloads::Column::ManagedServiceId,
+    );
+    let ids = ids_of::<Workloads>(state, workloads::Column::Id, condition).await?;
+    delete_all(state, Service::Scheduler, group, ids, "workloads").await?;
+
+    let condition = owner.condition(
+        volumes::Column::ResourceGroupId,
+        volumes::Column::ManagedServiceId,
+    );
+    let ids = ids_of::<Volumes>(state, volumes::Column::Id, condition).await?;
+    delete_all(state, Service::VolumeManager, group, ids, "volumes").await?;
+
+    let condition = owner.condition(
+        buckets::Column::ResourceGroupId,
+        buckets::Column::ManagedServiceId,
+    );
+    let ids = ids_of::<Buckets>(state, buckets::Column::Id, condition).await?;
+    delete_all(state, Service::ObjectStorage, group, ids, "buckets").await
+}
+
 pub async fn teardown(state: &AppState, resource_group_id: Uuid) -> Result<()> {
-    let workload_ids = Workloads::find()
-        .select_only()
-        .column(workloads::Column::Id)
-        .filter(workloads::Column::ResourceGroupId.eq(resource_group_id))
-        .into_tuple::<Uuid>()
-        .all(&state.db_conn)
-        .await?;
-    delete_all(
-        state,
-        Service::Scheduler,
-        resource_group_id,
-        workload_ids,
-        "workloads",
-    )
-    .await?;
-
-    let volume_ids = Volumes::find()
-        .select_only()
-        .column(volumes::Column::Id)
-        .filter(volumes::Column::ResourceGroupId.eq(resource_group_id))
-        .into_tuple::<Uuid>()
-        .all(&state.db_conn)
-        .await?;
-    delete_all(
-        state,
-        Service::VolumeManager,
-        resource_group_id,
-        volume_ids,
-        "volumes",
-    )
-    .await?;
-
-    let bucket_ids = Buckets::find()
-        .select_only()
-        .column(buckets::Column::Id)
-        .filter(buckets::Column::ResourceGroupId.eq(resource_group_id))
-        .into_tuple::<Uuid>()
-        .all(&state.db_conn)
-        .await?;
-    delete_all(
-        state,
-        Service::ObjectStorage,
-        resource_group_id,
-        bucket_ids,
-        "buckets",
-    )
-    .await?;
-
+    remove_contained(state, Owner::ResourceGroup(resource_group_id)).await?;
     vault_service::teardown_resource_group(state, resource_group_id).await?;
     Ok(())
 }

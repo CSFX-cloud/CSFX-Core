@@ -49,6 +49,7 @@ pub async fn insert_pending(
         master_key_secret_encrypted: Set(None),
         organization_id: Set(req.organization_id),
         resource_group_id: Set(req.resource_group_id),
+        managed_service_id: Set(req.managed_service_id),
         created_at: Set(Utc::now().naive_utc()),
         updated_at: Set(None),
     };
