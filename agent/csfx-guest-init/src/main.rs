@@ -64,6 +64,8 @@ async fn run() -> Result<()> {
     );
     mount_pseudo_filesystems();
 
+    bring_up_interface("lo").context("Failed to bring up the loopback interface")?;
+
     debug!(
         stage = "bring_up_interface",
         iface = "eth0",

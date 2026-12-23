@@ -1,14 +1,17 @@
 use anyhow::{Context, Result};
 use oci_spec::runtime::{
-    Capability, LinuxCapabilities, LinuxCapabilitiesBuilder, LinuxNamespaceType, Mount,
-    MountBuilder, Spec,
+    Capability, LinuxCapabilities, LinuxCapabilitiesBuilder, LinuxDevice, LinuxDeviceBuilder,
+    LinuxDeviceType, LinuxNamespaceType, Mount, MountBuilder, Spec,
 };
 use std::collections::{HashMap, HashSet};
 
 const PROFILE_VARIABLE: &str = "CSFX_GUEST_PROFILE";
 const NODE_PROFILE: &str = "node";
 const SHARED_PROPAGATION: &str = "shared";
-const HOST_TREES: [&str; 2] = ["/dev", "/sys"];
+const HOST_TREE: &str = "/sys";
+const KERNEL_LOG_DEVICE: &str = "/dev/kmsg";
+const MEMORY_DEVICE_MAJOR: i64 = 1;
+const KERNEL_LOG_MINOR: i64 = 11;
 const NODE_CAPABILITIES: [Capability; 41] = [
     Capability::AuditControl,
     Capability::AuditRead,
@@ -70,29 +73,31 @@ fn all_capabilities() -> Result<LinuxCapabilities> {
         .context("Failed to build node capabilities")
 }
 
-fn host_tree(path: &str) -> Result<Mount> {
-    MountBuilder::default()
-        .destination(path)
-        .source(path)
-        .typ("bind")
-        .options(vec!["rbind".to_string(), "rw".to_string()])
-        .build()
-        .with_context(|| format!("Failed to build mount for {path}"))
-}
-
 fn node_mounts(mounts: Vec<Mount>) -> Result<Vec<Mount>> {
     let mut kept: Vec<Mount> = mounts
         .into_iter()
-        .filter(|mount| {
-            !HOST_TREES
-                .iter()
-                .any(|tree| mount.destination().starts_with(tree))
-        })
+        .filter(|mount| !mount.destination().starts_with(HOST_TREE))
         .collect();
-    for tree in HOST_TREES {
-        kept.push(host_tree(tree)?);
-    }
+    let system = MountBuilder::default()
+        .destination(HOST_TREE)
+        .source(HOST_TREE)
+        .typ("bind")
+        .options(vec!["rbind".to_string(), "rw".to_string()])
+        .build()
+        .context("Failed to build the system mount")?;
+    kept.push(system);
     Ok(kept)
+}
+
+fn kernel_log() -> Result<LinuxDevice> {
+    LinuxDeviceBuilder::default()
+        .path(KERNEL_LOG_DEVICE)
+        .typ(LinuxDeviceType::C)
+        .major(MEMORY_DEVICE_MAJOR)
+        .minor(KERNEL_LOG_MINOR)
+        .file_mode(0o600u32)
+        .build()
+        .context("Failed to build the kernel log device")
 }
 
 pub(crate) fn grant_node_privileges(spec: &mut Spec) -> Result<()> {
@@ -118,6 +123,7 @@ pub(crate) fn grant_node_privileges(spec: &mut Spec) -> Result<()> {
     linux.set_masked_paths(None);
     linux.set_readonly_paths(None);
     linux.set_resources(None);
+    linux.set_devices(Some(vec![kernel_log()?]));
     linux.set_rootfs_propagation(Some(SHARED_PROPAGATION.to_string()));
     Ok(())
 }
@@ -151,6 +157,6 @@ mod tests {
             .filter(|mount| mount.typ().as_deref() == Some("bind"))
             .map(|mount| mount.destination().display().to_string())
             .collect();
-        assert_eq!(binds, HOST_TREES);
+        assert_eq!(binds, [HOST_TREE]);
     }
 }
