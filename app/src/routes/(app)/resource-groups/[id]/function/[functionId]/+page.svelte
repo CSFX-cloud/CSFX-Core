@@ -9,6 +9,7 @@
     import PageHeader from "$lib/components/design-system/page-header.svelte";
     import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import FunctionInvocationsTab from "$lib/components/function/function-invocations-tab.svelte";
     import FunctionSettingsForm from "$lib/components/function/function-settings-form.svelte";
     import FunctionTestTab from "$lib/components/function/function-test-tab.svelte";
     import FunctionVersionsTab from "$lib/components/function/function-versions-tab.svelte";
@@ -17,10 +18,11 @@
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import { deploymentState, runtimeLabel } from "$lib/utils/functions";
 
-    type Tab = "test" | "versions" | "settings";
+    type Tab = "test" | "logs" | "versions" | "settings";
 
     const TABS: { id: Tab; label: string }[] = [
         { id: "test", label: "Test" },
+        { id: "logs", label: "Logs" },
         { id: "versions", label: "Versions" },
         { id: "settings", label: "Settings" },
     ];
@@ -104,6 +106,8 @@
 
         {#if tab === "test"}
             <FunctionTestTab rgId={rg.rgId} {functionId} deployed={fn.current_version_id !== null} />
+        {:else if tab === "logs"}
+            <FunctionInvocationsTab rgId={rg.rgId} {functionId} />
         {:else if tab === "versions"}
             <FunctionVersionsTab rgId={rg.rgId} {fn} onChanged={changed} />
         {:else}
