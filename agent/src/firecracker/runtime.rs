@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use tokio::net::UnixStream;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
@@ -29,6 +30,9 @@ mod vsock;
 
 pub(crate) const JAILER_BASE_DIR: &str = "/var/lib/csfx-agent/firecracker";
 const GUEST_KERNEL_PATH: &str = "/var/lib/csfx-agent/vmlinux";
+const TAP_PREFIX: &str = "fctap";
+const GUEST_EXEC_PORT: u32 = 10002;
+const GUEST_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 const GUEST_CID_BASE: u32 = 1000;
 const CGROUP_PARENT: &str = "csfx-firecracker";
 const BYTES_PER_MIB: i64 = 1024 * 1024;
@@ -64,7 +68,7 @@ fn next_free_cid_on_host() -> u32 {
     let max_cid = stdout
         .lines()
         .filter_map(|line| line.split(':').next())
-        .filter_map(|name| name.strip_prefix("fctap"))
+        .filter_map(|name| name.strip_prefix(TAP_PREFIX))
         .filter_map(|cid| cid.parse::<u32>().ok())
         .max();
 
@@ -173,6 +177,24 @@ impl FirecrackerRuntime {
         vm_host::recover_once(self, &self.reconciled, "microvm").await
     }
 
+    pub async fn connect_guest(&self, workload_handle: &str, port: u32) -> Result<UnixStream> {
+        let chroot_dir = {
+            let handles = self.handles.lock().await;
+            handles
+                .get(workload_handle)
+                .context("workload not running here")?
+                .chroot_dir
+                .clone()
+        };
+
+        tokio::time::timeout(
+            GUEST_CONNECT_TIMEOUT,
+            connect_guest_vsock(&chroot_dir, port),
+        )
+        .await
+        .with_context(|| format!("Timed out connecting to guest vsock port {port}"))?
+    }
+
     async fn ensure_rg_network(
         &self,
         resource_group_id: &str,
@@ -243,7 +265,7 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
         let jailer_uid = vmm_unit::claim_vm_uid(&chroot_dir).await?;
 
         let vsock_cid = self.allocate_cid().await;
-        let tap_device = format!("fctap{}", vsock_cid);
+        let tap_device = format!("{TAP_PREFIX}{vsock_cid}");
         let vm_root_dir = jailer_vm_root_dir(&chroot_dir, &jailer_id);
         let api_socket_host_path = vm_root_dir
             .join(API_SOCKET_NAME)
@@ -397,21 +419,7 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
     }
 
     async fn exec(&self, workload_handle: &str) -> Result<ExecSession> {
-        let chroot_dir = {
-            let handles = self.handles.lock().await;
-            handles
-                .get(workload_handle)
-                .context("workload not running here")?
-                .chroot_dir
-                .clone()
-        };
-
-        let stream = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            connect_guest_vsock(&chroot_dir, 10002),
-        )
-        .await
-        .context("Timed out connecting to guest exec vsock port")??;
+        let stream = self.connect_guest(workload_handle, GUEST_EXEC_PORT).await?;
 
         let (read_half, write_half) = stream.into_split();
 
