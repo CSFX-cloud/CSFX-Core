@@ -36,6 +36,22 @@ export interface FunctionVersion {
     active: boolean;
 }
 
+export interface SourceFile {
+    path: string;
+    content: string;
+}
+
+export interface FunctionSource {
+    files: SourceFile[];
+    other_files: number;
+}
+
+export interface SourceChanges {
+    base_version_id: string | null;
+    files: SourceFile[];
+    removed: string[];
+}
+
 export interface FunctionRequest {
     method: string;
     path: string;
@@ -148,8 +164,11 @@ export const deleteFunction = (groupId: string, functionId: string) =>
 export const listFunctionVersions = (groupId: string, functionId: string) =>
     api<FunctionVersion[]>('GET', `${functionPath(groupId, functionId)}/versions`);
 
-export const deployFunction = (groupId: string, functionId: string, artifact: { code_base64: string } | { image: string }) =>
+export const deployFunction = (groupId: string, functionId: string, artifact: { code_base64: string } | { image: string } | { source: SourceChanges }) =>
     api<ServerlessFunction>('POST', `${functionPath(groupId, functionId)}/versions`, artifact);
+
+export const getFunctionSource = (groupId: string, functionId: string, versionId: string) =>
+    api<FunctionSource>('GET', `${functionPath(groupId, functionId)}/versions/${versionId}/source`);
 
 export const promoteFunctionVersion = (groupId: string, functionId: string, versionId: string) =>
     api<ServerlessFunction>('POST', `${functionPath(groupId, functionId)}/versions/${versionId}/promote`);

@@ -1,4 +1,4 @@
-import type { FunctionRequest, FunctionRuntime, InvocationSource } from "$lib/api/functions";
+import type { FunctionRequest, FunctionRuntime, InvocationSource, SourceChanges, SourceFile } from "$lib/api/functions";
 import type { Tone } from "$lib/utils/dashboard";
 
 export const RUNTIMES: { value: FunctionRuntime; label: string; handler: string | null }[] = [
@@ -48,6 +48,25 @@ export function readBase64(file: File): Promise<string> {
         };
         reader.readAsDataURL(file);
     });
+}
+
+export function starterFile(runtime: FunctionRuntime, handler: string): SourceFile {
+    const split = handler.lastIndexOf(".");
+    const [file, name] = [handler.slice(0, split), handler.slice(split + 1)];
+    if (runtime === "python") {
+        return { path: `${file}.py`, content: `def ${name}(event, context):\n    return {"message": "Hello from csfx"}\n` };
+    }
+    return { path: `${file}.mjs`, content: `export async function ${name}(event) {\n    return { message: "Hello from csfx" };\n}\n` };
+}
+
+export function sourceChanges(baseVersionId: string | null, stored: SourceFile[], edited: SourceFile[]): SourceChanges {
+    const before = new Map(stored.map((file) => [file.path, file.content]));
+    const paths = new Set(edited.map((file) => file.path));
+    return {
+        base_version_id: baseVersionId,
+        files: edited.filter((file) => before.get(file.path) !== file.content),
+        removed: stored.map((file) => file.path).filter((path) => !paths.has(path)),
+    };
 }
 
 export function emptyRequest(): FunctionRequest {
