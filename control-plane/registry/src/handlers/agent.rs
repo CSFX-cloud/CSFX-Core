@@ -494,7 +494,7 @@ async fn forward_container_statuses(
 }
 
 fn percent_of(used: u64, total: u64) -> Option<f32> {
-    (total > 0).then(|| used as f32 / total as f32 * 100.0)
+    (total > 0).then_some(used as f32 / total as f32 * 100.0)
 }
 
 async fn store_metrics(
