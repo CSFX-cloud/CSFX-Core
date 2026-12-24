@@ -58,7 +58,7 @@ async fn visible_counts(
     }
     if may_view("workloads").await? {
         let query = scoped(
-            workloads::Entity::find(),
+            workloads::Entity::find().filter(workloads::Column::ManagedServiceId.is_null()),
             workloads::Column::ResourceGroupId,
             &access,
         );
@@ -69,7 +69,7 @@ async fn visible_counts(
         counts.containers = count(state, query).await?.saturating_sub(counts.vms);
     }
     if may_view("volumes").await? {
-        let query = volumes::Entity::find();
+        let query = volumes::Entity::find().filter(volumes::Column::ManagedServiceId.is_null());
         counts.volumes = count(
             state,
             scoped(query, volumes::Column::ResourceGroupId, &access),
@@ -77,7 +77,7 @@ async fn visible_counts(
         .await?;
     }
     if may_view("buckets").await? {
-        let query = buckets::Entity::find();
+        let query = buckets::Entity::find().filter(buckets::Column::ManagedServiceId.is_null());
         counts.buckets = count(
             state,
             scoped(query, buckets::Column::ResourceGroupId, &access),

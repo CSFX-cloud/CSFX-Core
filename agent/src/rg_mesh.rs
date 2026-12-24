@@ -8,6 +8,7 @@ use crate::client::{ApiClient, ResourceGroupMember, ResourceGroupPeer, SiteServi
 use crate::local_state::LocalState;
 use crate::rg_dns::RgDnsRegistry;
 use crate::rg_network;
+use crate::rg_services;
 use crate::spec::rg_wireguard_port;
 use crate::wireguard::{self, Peer};
 
@@ -20,6 +21,7 @@ pub async fn sync(
     dns_registry: &RgDnsRegistry,
     local_state: &LocalState,
 ) {
+    rg_services::retain(resource_group_ids).await;
     for resource_group_id in resource_group_ids {
         report_wg_port(client, resource_group_id, local_state).await;
         if let Err(e) = sync_group(
@@ -71,15 +73,35 @@ async fn sync_group(
 
     let sites = fetch_site_services(client, resource_group_id).await;
 
+    let services = apply_services(client, resource_group_id).await;
+
     let iface = wireguard::rg_interface_name(resource_group_id);
     let wg_peers = build_peers(resource_group_id, agent_id, peers, &members);
     wireguard::reconcile_peers(&iface, &wg_peers).await?;
     let added = wireguard::sync_host_routes(&iface, &remote_guest_ips(agent_id, &members)).await?;
     announce_moved_guests(resource_group_id, &added).await;
 
-    dns_registry
-        .sync_services(resource_group_id, service_records(&members, &sites))
-        .await
+    let mut records = service_records(&members, &sites);
+    records.extend(services);
+    dns_registry.sync_services(resource_group_id, records).await
+}
+
+async fn apply_services(client: &ApiClient, resource_group_id: &str) -> Vec<(String, String)> {
+    let endpoints = match client.fetch_service_endpoints(resource_group_id).await {
+        Ok(endpoints) => endpoints,
+        Err(e) => {
+            warn!(resource_group_id = %resource_group_id, error = %e, "Failed to fetch service endpoints");
+            return rg_services::records(resource_group_id).await;
+        }
+    };
+    let records = endpoints
+        .iter()
+        .map(|endpoint| (endpoint.name.clone(), endpoint.vip.to_string()))
+        .collect();
+    if let Err(e) = rg_services::update(resource_group_id, endpoints).await {
+        warn!(resource_group_id = %resource_group_id, error = %e, "Failed to apply service rules");
+    }
+    records
 }
 
 async fn fetch_site_services(client: &ApiClient, resource_group_id: &str) -> Vec<SiteService> {

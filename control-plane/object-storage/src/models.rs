@@ -9,6 +9,8 @@ pub struct CreateBucketRequest {
     pub quota_max_objects: Option<i64>,
     pub organization_id: Option<Uuid>,
     pub resource_group_id: Option<Uuid>,
+    #[serde(default)]
+    pub managed_service_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

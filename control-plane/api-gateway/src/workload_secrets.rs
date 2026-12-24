@@ -1,5 +1,6 @@
 use crate::{
     auth::jwt::Claims,
+    databases::{self, secrets::BINDABLE_SECRETS},
     openbao::OpenBaoError,
     routes::sites::permitted,
     site_service::{fetch_secret, source_vault, SecretSource, SiteError},
@@ -7,7 +8,7 @@ use crate::{
     vault_service::{self, VaultError},
     vault_store, AppState,
 };
-use entity::entities::workloads;
+use entity::{entities::workloads, ManagedServices};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Map, Value};
 use shared::env_secrets::{parse_vault_ref, VaultRef};
@@ -99,6 +100,23 @@ fn collect_yaml_refs(
     Ok(())
 }
 
+async fn ensure_user_secret(state: &AppState, reference: &VaultRef) -> Result<(), SiteError> {
+    let managed = ManagedServices::find_by_id(reference.vault_id)
+        .one(&state.db_conn)
+        .await
+        .map_err(SiteError::Database)?;
+    match managed {
+        Some(service)
+            if service.kind == databases::KIND
+                && BINDABLE_SECRETS.contains(&reference.secret.as_str()) =>
+        {
+            Ok(())
+        }
+        Some(_) => Err(SiteError::Forbidden),
+        None => Ok(()),
+    }
+}
+
 pub async fn authorize(
     state: &AppState,
     claims: &Claims,
@@ -117,6 +135,7 @@ pub async fn authorize(
     }
     for reference in references.iter().filter(|r| !already_bound.contains(r)) {
         let source = source_of(group_id, reference, String::new());
+        ensure_user_secret(state, reference).await?;
         let vault = source_vault(state, &source).await?;
         ensure_bindable(state, claims, &vault, &reference.secret).await?;
     }

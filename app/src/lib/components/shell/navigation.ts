@@ -1,4 +1,4 @@
-import { AppWindow, ArrowUpCircle, Bell, Box, Cpu, Database, Gauge, Globe, HardDrive, Layers, LayoutDashboard, LayoutGrid, ScrollText, Network, Route, Server, Settings, Waypoints, Zap } from "@lucide/svelte";
+import { AppWindow, ArrowUpCircle, Bell, Box, Boxes, Cpu, Database, DatabaseZap, Gauge, Globe, HardDrive, Layers, LayoutDashboard, LayoutGrid, ScrollText, Network, Route, Server, Settings, Waypoints, Zap } from "@lucide/svelte";
 
 export interface NavItem {
     title: string;
@@ -23,6 +23,8 @@ export const RESOURCE_NAV: NavItem[] = [
     { title: "Containers", href: "/containers", icon: Box, group: "Compute" },
     { title: "Web Apps", href: "/web-apps", icon: AppWindow, group: "Compute" },
     { title: "Functions", href: "/functions", icon: Zap, group: "Compute" },
+    { title: "Kubernetes", href: "/kubernetes", icon: Boxes, group: "Compute" },
+    { title: "Databases", href: "/databases", icon: DatabaseZap, group: "Data & storage" },
     { title: "Buckets", href: "/buckets", icon: Database, group: "Data & storage" },
     { title: "Volumes", href: "/volumes", icon: HardDrive, group: "Data & storage" },
     { title: "DNS", href: "/dns", icon: Globe, group: "Networking" },

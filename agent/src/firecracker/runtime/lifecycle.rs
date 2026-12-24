@@ -9,9 +9,9 @@ use super::jailer::{
 };
 use super::snapshot::{restore_vm, stage_restore_files};
 use super::{
-    cgroup_path_for, chroot_dir_for, jailer_id_for, jailer_id_in, jailer_vm_root_dir,
-    FirecrackerRuntime, GuestNetwork, VmHandle, VmSidecarMetadata, API_SOCKET_NAME,
-    JAILER_BASE_DIR, METRICS_FILE_NAME, TAP_PREFIX,
+    chroot_dir_for, jailer_id_for, jailer_id_in, jailer_vm_root_dir, FirecrackerRuntime,
+    GuestNetwork, VmHandle, VmSidecarMetadata, API_SOCKET_NAME, JAILER_BASE_DIR, METRICS_FILE_NAME,
+    TAP_PREFIX,
 };
 use crate::spec::WorkloadSpec;
 use crate::vm_host;
@@ -165,7 +165,6 @@ impl FirecrackerRuntime {
             VmHandle {
                 workload_id: spec.workload_id.clone(),
                 jailer_pid,
-                cgroup_path: cgroup_path_for(&jailer_id),
                 metrics_path,
                 chroot_dir,
                 tap_device,

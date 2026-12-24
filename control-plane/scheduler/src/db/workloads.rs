@@ -1,5 +1,5 @@
 use chrono::Utc;
-use entity::entities::workloads;
+use entity::entities::{services, workloads};
 use sea_orm::sea_query::{extension::postgres::PgExpr, Expr, Func, SimpleExpr};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait,
@@ -71,6 +71,7 @@ pub async fn create(
         created_by: Set(None),
         organization_id: Set(None),
         resource_group_id: Set(req.resource_group_id),
+        managed_service_id: Set(req.managed_service_id),
         stack_id: Set(req.stack_id),
         replaces_workload_id: Set(req.replaces),
         service_name: Set(req.service_name.clone()),
@@ -98,6 +99,12 @@ pub async fn used_guest_ips(
     db: &DatabaseConnection,
     resource_group_id: Uuid,
 ) -> Result<HashSet<String>, sea_orm::DbErr> {
+    let vips = services::Entity::find()
+        .filter(services::Column::ResourceGroupId.eq(resource_group_id))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|service| service.vip);
     Ok(workloads::Entity::find()
         .filter(workloads::Column::ResourceGroupId.eq(resource_group_id))
         .all(db)
@@ -111,6 +118,7 @@ pub async fn used_guest_ips(
                 .unwrap_or_default();
             workload.guest_ip.into_iter().chain(extras)
         })
+        .chain(vips)
         .collect())
 }
 
@@ -606,6 +614,7 @@ fn into_response(m: workloads::Model) -> WorkloadResponse {
 
     WorkloadResponse {
         id: m.id,
+        managed_service_id: m.managed_service_id,
         name: m.name,
         image: m.image,
         cpu_millicores: m.cpu_millicores,

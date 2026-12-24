@@ -36,6 +36,7 @@ tower-http = { workspace = true }
 tower = { version = "0.5", features = ["util"] }
 http = { workspace = true }
 rcgen = { workspace = true }
+time = { workspace = true }
 rustls = { workspace = true }
 ring = { workspace = true }
 x25519-dalek = { workspace = true }

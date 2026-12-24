@@ -93,7 +93,7 @@ pub(crate) async fn resolve_agent_tunnel_ip(
     })
 }
 
-async fn resolve_agent_target(
+pub(crate) async fn resolve_agent_target(
     state: &AppState,
     workload_id: Uuid,
 ) -> Result<(String, Uuid), ProxyError> {
@@ -147,7 +147,7 @@ pub(crate) async fn fetch_proxy_ticket(
     Ok(format!("{payload}.{signature}.{chain}"))
 }
 
-async fn agent_call(
+pub(crate) async fn agent_call(
     method: reqwest::Method,
     url: &str,
     ticket: String,

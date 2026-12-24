@@ -37,7 +37,6 @@ const TIMEOUT_SECONDS: std::ops::RangeInclusive<i32> = 1..=900;
 const MAX_INSTANCES: i32 = 100;
 const MAX_ENV_BYTES: usize = 32 * 1024;
 const MAX_HANDLER_LENGTH: usize = 255;
-const RESERVED_ENV_PREFIX: &str = "CSFX_";
 const PORT_VARIABLE: &str = "PORT";
 
 #[derive(Debug, Deserialize)]
@@ -145,10 +144,8 @@ fn is_valid_handler(handler: &str) -> bool {
 fn validate_env(env: &HashMap<String, String>) -> Result<(), ApiError> {
     for name in env.keys() {
         validate::env_name(name).map_err(bad_request)?;
-        if name.starts_with(RESERVED_ENV_PREFIX) || name == PORT_VARIABLE {
-            return Err(bad_request(
-                "PORT and names starting with CSFX_ are reserved",
-            ));
+        if name == PORT_VARIABLE {
+            return Err(bad_request("PORT is reserved"));
         }
     }
     let bytes: usize = env

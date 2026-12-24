@@ -18,6 +18,9 @@ use crate::proxy_ticket::TicketTrust;
 use crate::runtime::Runtime;
 use crate::system::LiveMetricsCollector;
 
+mod cluster;
+mod database;
+mod guest_script;
 mod listeners;
 
 pub use listeners::run;
@@ -42,6 +45,11 @@ fn management_router(state: ServerState) -> Router {
     Router::new()
         .route("/logs/{workload_id}", get(logs_handler))
         .route("/exec/{workload_id}", get(exec_handler))
+        .route("/cluster/{workload_id}", get(cluster::cluster_handler))
+        .route(
+            "/database/{workload_id}/{command}",
+            post(database::database_handler),
+        )
         .route("/vnc/{workload_id}", get(vnc_handler))
         .route("/serial/{workload_id}", get(serial_handler))
         .route("/metrics/stream", get(metrics_stream_handler))

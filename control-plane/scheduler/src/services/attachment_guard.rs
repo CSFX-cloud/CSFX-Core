@@ -23,13 +23,15 @@ impl From<DbErr> for AttachmentError {
 pub async fn ensure_same_resource_group(
     db: &DatabaseConnection,
     resource_group_id: Option<Uuid>,
+    managed_service_id: Option<Uuid>,
     mounts: &[VolumeMount],
     bindings: &[BucketBinding],
 ) -> Result<(), AttachmentError> {
     let volume_ids: HashSet<Uuid> = mounts.iter().map(|mount| mount.volume_id).collect();
     let bucket_ids: HashSet<Uuid> = bindings.iter().map(|binding| binding.bucket_id).collect();
 
-    let owned_volumes = count_volumes(db, resource_group_id, &volume_ids).await?;
+    let owned_volumes =
+        count_volumes(db, resource_group_id, managed_service_id, &volume_ids).await?;
     let owned_buckets = count_buckets(db, resource_group_id, &bucket_ids).await?;
     if owned_volumes != volume_ids.len() as u64 || owned_buckets != bucket_ids.len() as u64 {
         return Err(AttachmentError::Forbidden);
@@ -40,6 +42,7 @@ pub async fn ensure_same_resource_group(
 async fn count_volumes(
     db: &DatabaseConnection,
     resource_group_id: Option<Uuid>,
+    managed_service_id: Option<Uuid>,
     ids: &HashSet<Uuid>,
 ) -> Result<u64, DbErr> {
     if ids.is_empty() {
@@ -50,6 +53,10 @@ async fn count_volumes(
         .filter(match resource_group_id {
             Some(id) => Condition::all().add(volumes::Column::ResourceGroupId.eq(id)),
             None => Condition::all().add(volumes::Column::ResourceGroupId.is_null()),
+        })
+        .filter(match managed_service_id {
+            Some(id) => Condition::all().add(volumes::Column::ManagedServiceId.eq(id)),
+            None => Condition::all().add(volumes::Column::ManagedServiceId.is_null()),
         })
         .count(db)
         .await

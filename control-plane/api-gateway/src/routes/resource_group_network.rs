@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use super::resource_group_agent::{reported_wg_ports, with_port};
 use super::resource_groups::{db_error, error, load_group, ApiError};
+use super::services::group_vips;
 use crate::{
     auth::rbac::{CanManageResourceGroups, CanViewResourceGroups},
     AppState,
@@ -221,7 +222,7 @@ pub async fn create_vpn_config(
         )
     })?;
 
-    let existing_ips: Vec<String> = ResourceGroupVpnPeers::find()
+    let mut existing_ips: Vec<String> = ResourceGroupVpnPeers::find()
         .filter(resource_group_vpn_peers::Column::ResourceGroupId.eq(id))
         .all(&state.db_conn)
         .await
@@ -229,9 +230,14 @@ pub async fn create_vpn_config(
         .into_iter()
         .map(|p| p.client_tunnel_ip)
         .collect();
+    existing_ips.extend(
+        group_vips(&state.db_conn, id)
+            .await
+            .map_err(db_error("failed to list service addresses"))?,
+    );
 
     let client_tunnel_ip =
-        allocate_vpn_peer_ip(&group.internal_cidr, &existing_ips).ok_or_else(|| {
+        highest_free_address(&group.internal_cidr, &existing_ips).ok_or_else(|| {
             error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "no free address in resource group cidr",
@@ -358,7 +364,7 @@ fn derive_wg_public_key(private_key_b64: &str) -> Option<String> {
     Some(B64.encode(public.as_bytes()))
 }
 
-fn allocate_vpn_peer_ip(cidr: &str, taken: &[String]) -> Option<String> {
+pub(super) fn highest_free_address(cidr: &str, taken: &[String]) -> Option<String> {
     let parsed = parse_cidr(cidr)?;
     let host_count = 1u32 << (32 - parsed.prefix_len);
     (VPN_PEER_LOWEST_OFFSET..host_count.saturating_sub(1))
@@ -429,7 +435,7 @@ fn dns_host_ip(cidr: &str) -> Option<String> {
 
 #[cfg(test)]
 mod vpn_tests {
-    use super::{allocate_vpn_peer_ip, dns_host_ip};
+    use super::{dns_host_ip, highest_free_address};
 
     #[test]
     fn dns_is_the_second_host_of_the_group() {
@@ -440,11 +446,11 @@ mod vpn_tests {
     fn peers_are_allocated_from_the_top_and_skip_taken_addresses() {
         let taken = vec!["10.20.0.254".to_string()];
         assert_eq!(
-            allocate_vpn_peer_ip("10.20.0.0/24", &[]).as_deref(),
+            highest_free_address("10.20.0.0/24", &[]).as_deref(),
             Some("10.20.0.254")
         );
         assert_eq!(
-            allocate_vpn_peer_ip("10.20.0.0/24", &taken).as_deref(),
+            highest_free_address("10.20.0.0/24", &taken).as_deref(),
             Some("10.20.0.253")
         );
     }
@@ -452,6 +458,6 @@ mod vpn_tests {
     #[test]
     fn peers_never_take_the_infrastructure_addresses() {
         let taken: Vec<String> = (3..=254).map(|host| format!("10.20.0.{host}")).collect();
-        assert_eq!(allocate_vpn_peer_ip("10.20.0.0/24", &taken), None);
+        assert_eq!(highest_free_address("10.20.0.0/24", &taken), None);
     }
 }

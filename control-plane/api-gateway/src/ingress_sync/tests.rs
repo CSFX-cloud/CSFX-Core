@@ -22,7 +22,7 @@ fn target(hostname: &str, tls: bool) -> RouteTarget {
         hostname: hostname.to_string(),
         tls,
         auth_required: false,
-        backend: "http://10.100.0.4:30001".to_string(),
+        backends: vec!["http://10.100.0.4:30001".to_string()],
     }
 }
 
@@ -42,22 +42,8 @@ fn site_domains_route_to_the_edge_backend() {
     };
     let target = domain_target(domain, "http://edge:8008");
     assert_eq!(target.hostname, "shop.csfx.dev");
-    assert_eq!(target.backend, "http://edge:8008");
+    assert_eq!(target.backends, ["http://edge:8008"]);
     assert!(target.tls);
-}
-
-#[test]
-fn node_port_is_looked_up_by_container_port() {
-    let ports = json!([
-        {"container_port": 80, "protocol": "tcp", "node_port": 30001},
-        {"container_port": 5432, "node_port": null},
-        {"container_port": 9000}
-    ]);
-    assert_eq!(node_port_for(&ports, 80), Some(30001));
-    assert_eq!(node_port_for(&ports, 5432), None);
-    assert_eq!(node_port_for(&ports, 9000), None);
-    assert_eq!(node_port_for(&ports, 1), None);
-    assert_eq!(node_port_for(&json!(null), 80), None);
 }
 
 #[test]
@@ -259,7 +245,7 @@ fn site_domains_become_tls_routes_to_the_edge() {
     assert_eq!(target.id, domain.id);
     assert_eq!(target.hostname, "app.example.test");
     assert!(target.tls);
-    assert_eq!(target.backend, "http://10.0.0.9:80");
+    assert_eq!(target.backends, ["http://10.0.0.9:80"]);
 }
 
 #[test]

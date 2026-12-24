@@ -15,7 +15,7 @@ use tracing::{error, info, warn};
 
 use crate::container::{CONTAINER_BUNDLE_PATH, CONTAINER_ROOTFS_DIR, set_process};
 use crate::mmds::MmdsNetwork;
-use crate::network::{bring_up_interface, configure_network};
+use crate::network::configure_network;
 
 const SETUP_PORT: u32 = 10005;
 const INVOKE_PORT: u32 = 10006;
@@ -82,7 +82,6 @@ struct Setup {
 }
 
 pub(crate) async fn prepare(function: &MmdsFunction) -> Result<HashMap<String, String>> {
-    bring_up_interface("lo").context("Failed to bring up loopback interface")?;
     let rootfs = Path::new(CONTAINER_BUNDLE_PATH).join(CONTAINER_ROOTFS_DIR);
     let bootstrap = function.runtime.bootstrap();
     if let Some(bootstrap) = &bootstrap {

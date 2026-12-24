@@ -226,7 +226,7 @@ async fn publish(
             .await
             .unwrap();
         assert_eq!(targets[0].hostname, hostname);
-        assert_eq!(targets[0].backend, "http://10.1.2.3:8011");
+        assert_eq!(targets[0].backends, ["http://10.1.2.3:8011"]);
     }
     (status, hostname)
 }

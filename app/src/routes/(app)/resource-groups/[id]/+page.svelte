@@ -38,7 +38,7 @@
             group={rg.group}
             {base}
             health={rg.health}
-            resourceCount={rg.workloads.length + rg.volumes.length + rg.buckets.length}
+            resourceCount={rg.workloads.length + rg.volumes.length + rg.buckets.length + rg.clusters.length + rg.databases.length}
             onupdated={(updated) => (rg.group = updated)}
             onerror={(message) => (rg.error = message)}
         />
@@ -58,6 +58,8 @@
             registries={rg.registries}
             functions={rg.functions}
             gateways={rg.gateways}
+            clusters={rg.clusters}
+            databases={rg.databases}
             {nodeNames}
             owners={rg.creators}
             onChanged={rg.load}

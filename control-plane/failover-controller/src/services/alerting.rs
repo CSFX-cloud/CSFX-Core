@@ -10,7 +10,7 @@ use crate::db::agent_metrics::{self, SustainedFloor};
 use crate::db::agents as agent_db;
 use crate::db::events::{self, OpenEvents};
 use crate::services::eviction::{EvictionService, Pressure};
-use crate::services::{hardware_alerts, status_alerts};
+use crate::services::{hardware_alerts, service_alerts, status_alerts};
 
 const ALERT_INTERVAL_SECS: u64 = 15;
 
@@ -57,7 +57,7 @@ pub async fn round(
     for agent in &agents {
         status_alerts::check_agent(db, agent, &open).await;
     }
-    Ok(())
+    service_alerts::check(db).await
 }
 
 async fn check_hardware(

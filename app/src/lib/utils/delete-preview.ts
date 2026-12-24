@@ -1,5 +1,7 @@
+import { listDatabases, type ManagedDatabase } from "$lib/api/databases";
 import { listFunctions, type ServerlessFunction } from "$lib/api/functions";
 import { listGateways, type Gateway } from "$lib/api/ingress";
+import { listClusters, type Cluster } from "$lib/api/kubernetes";
 import { listRegistries, type Registry } from "$lib/api/registries";
 import {
     deleteResourceGroup,
@@ -7,6 +9,7 @@ import {
     listResourceGroupVolumes,
     listResourceGroupWorkloads,
     stopWorkload,
+    userOwned,
     type ResourceGroup,
     type Volume,
     type Workload,
@@ -28,6 +31,8 @@ export interface GroupInventory extends ResourceInventory {
     registries: Registry[];
     functions: ServerlessFunction[];
     gateways: Gateway[];
+    clusters: Cluster[];
+    databases: ManagedDatabase[];
 }
 
 export interface DeleteEntry {
@@ -53,7 +58,7 @@ export function displayName(workload: Workload): string {
 }
 
 export async function loadGroupInventory(groupId: string): Promise<GroupInventory> {
-    const [workloads, volumes, buckets, vaults, sites, registries, functions, gateways] = await Promise.all([
+    const [workloads, volumes, buckets, vaults, sites, registries, functions, gateways, clusters, databases] = await Promise.all([
         listResourceGroupWorkloads(groupId),
         listResourceGroupVolumes(groupId),
         listResourceGroupBuckets(groupId),
@@ -62,8 +67,10 @@ export async function loadGroupInventory(groupId: string): Promise<GroupInventor
         listRegistries(groupId).catch((): Registry[] => []),
         listFunctions(groupId).catch((): ServerlessFunction[] => []),
         listGateways(groupId),
+        listClusters(groupId).catch((): Cluster[] => []),
+        listDatabases(groupId).catch((): ManagedDatabase[] => []),
     ]);
-    return { workloads, volumes, buckets, vaults, sites, registries, functions, gateways };
+    return { workloads: userOwned(workloads), volumes: userOwned(volumes), buckets, vaults, sites, registries, functions, gateways, clusters, databases };
 }
 
 function workloadEntry(workload: Workload): DeleteEntry {
@@ -79,6 +86,8 @@ function inventoryEntries(inventory: GroupInventory): DeleteEntry[] {
         ...inventory.sites.map((site): DeleteEntry => ({ type: "Web app", name: site.name, status: site.latest?.status ?? "no deployment" })),
         ...inventory.registries.map((registry): DeleteEntry => ({ type: "Registry", name: registry.name, status: "active" })),
         ...inventory.functions.map((fn): DeleteEntry => ({ type: "Function", name: fn.name, status: fn.current_version_id ? "active" : "no version" })),
+        ...inventory.clusters.map((cluster): DeleteEntry => ({ type: "Kubernetes cluster", name: cluster.name, status: cluster.status })),
+        ...inventory.databases.map((database): DeleteEntry => ({ type: "PostgreSQL database", name: database.name, status: database.status })),
         ...inventory.gateways.map((gateway): DeleteEntry => ({ type: "Gateway", name: gateway.name, status: gateway.status ?? "unknown" })),
     ];
 }
@@ -107,7 +116,7 @@ export function groupDeletePreview(inventory: GroupInventory, cidr: string): Del
             ...gatewayDependencies(inventory.gateways, inventory.workloads),
             `Private network ${cidr} is shared by ${entries.length} ${entries.length === 1 ? "resource" : "resources"}`,
         ],
-        running: inventory.workloads.filter(isActive),
+        running: inventory.workloads.filter((workload) => isActive(workload) && !workload.managed_service_id),
         vmCount: inventory.workloads.filter((workload) => workload.runtime_class === "vm").length,
         volumeCount: inventory.volumes.length,
     };

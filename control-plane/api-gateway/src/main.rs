@@ -133,6 +133,7 @@ async fn main() {
     gateway_reconciler::spawn(state.clone());
     functions::spawn_warmer(state.clone());
     functions::jobs::spawn(state.clone());
+    api_gateway::managed_services::spawn(state.clone());
     api_gateway::secret_rotation::spawn(state.clone());
     api_gateway::audit_forward::spawn(state.db_conn.clone());
 

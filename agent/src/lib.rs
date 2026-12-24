@@ -35,6 +35,7 @@ pub mod rg_dns_process;
 pub mod rg_ipam;
 pub mod rg_mesh;
 pub mod rg_network;
+pub mod rg_services;
 pub mod runtime;
 pub mod server;
 pub mod spec;

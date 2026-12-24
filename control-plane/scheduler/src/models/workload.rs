@@ -158,6 +158,8 @@ pub struct CreateWorkloadRequest {
     pub bucket_bindings: Option<Vec<BucketBinding>>,
     pub resource_group_id: Option<Uuid>,
     #[serde(default)]
+    pub managed_service_id: Option<Uuid>,
+    #[serde(default)]
     pub stack_id: Option<Uuid>,
     #[serde(default)]
     pub service_name: Option<String>,
@@ -283,6 +285,7 @@ pub struct CreateWorkloadResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkloadResponse {
     pub id: Uuid,
+    pub managed_service_id: Option<Uuid>,
     pub name: String,
     pub image: String,
     pub cpu_millicores: i32,

@@ -15,6 +15,13 @@ pub async fn read_cpu_usage_percent(
     previous_sample: &Mutex<Option<(std::time::Instant, u64)>>,
 ) -> Option<f64> {
     let usage_usec = read_cgroup_u64(cgroup_path, "cpu.stat", "usage_usec").await?;
+    percent_since_previous(usage_usec, previous_sample).await
+}
+
+async fn percent_since_previous(
+    usage_usec: u64,
+    previous_sample: &Mutex<Option<(std::time::Instant, u64)>>,
+) -> Option<f64> {
     let now = std::time::Instant::now();
 
     let mut previous = previous_sample.lock().await;
@@ -33,6 +40,41 @@ pub async fn read_cpu_usage_percent(
 
     *previous = Some((now, usage_usec));
     percent
+}
+
+const MICROS_PER_CLOCK_TICK: u64 = 10_000;
+
+fn cpu_micros(stat: &str) -> Option<u64> {
+    let (_, after_name) = stat.rsplit_once(')')?;
+    let mut ticks = after_name.split_whitespace().skip(11);
+    let user: u64 = ticks.next()?.parse().ok()?;
+    let system: u64 = ticks.next()?.parse().ok()?;
+    Some((user + system) * MICROS_PER_CLOCK_TICK)
+}
+
+fn resident_bytes(status: &str) -> Option<i64> {
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))?;
+    let kibibytes: i64 = line.split_whitespace().next()?.parse().ok()?;
+    kibibytes.checked_mul(1024)
+}
+
+pub async fn read_process_cpu_usage_percent(
+    pid: u32,
+    previous_sample: &Mutex<Option<(std::time::Instant, u64)>>,
+) -> Option<f64> {
+    let stat = tokio::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .await
+        .ok()?;
+    percent_since_previous(cpu_micros(&stat)?, previous_sample).await
+}
+
+pub async fn read_process_memory_bytes(pid: u32) -> Option<i64> {
+    let status = tokio::fs::read_to_string(format!("/proc/{pid}/status"))
+        .await
+        .ok()?;
+    resident_bytes(&status)
 }
 
 pub async fn read_memory_usage_bytes(cgroup_path: &Path) -> Option<i64> {
@@ -77,6 +119,14 @@ pub async fn read_memory_working_set_bytes(cgroup_path: &Path) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn process_usage_is_read_from_proc_files() {
+        let stat = "7 (fc vm) S 1 1 1 0 -1 0 0 0 0 0 30 12 0 0";
+
+        assert_eq!(cpu_micros(stat), Some(420_000));
+        assert_eq!(resident_bytes("Name:\tfc\nVmRSS:\t  12 kB\n"), Some(12288));
+    }
 
     #[tokio::test]
     async fn working_set_excludes_inactive_page_cache() {

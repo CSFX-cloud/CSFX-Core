@@ -201,6 +201,7 @@ mod tests {
             resource_group_id: None,
             stack_id: None,
             service_name: None,
+            managed_service_id: None,
             restart_policy: "always".to_string(),
             max_restarts: None,
             restart_count: 0,

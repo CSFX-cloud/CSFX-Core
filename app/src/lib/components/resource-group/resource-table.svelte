@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Box, Cpu, ExternalLink, HardDrive, KeyRound, Plus, RefreshCw, Search, ShieldCheck, Square } from "@lucide/svelte";
+    import { Box, Cpu, Database, ExternalLink, HardDrive, KeyRound, Plus, RefreshCw, Search, ShieldCheck, Square } from "@lucide/svelte";
     import type { Component } from "svelte";
     import EmptyState from "$lib/components/design-system/empty-state.svelte";
     import { deleteFunction, type ServerlessFunction } from "$lib/api/functions";
@@ -19,6 +19,9 @@
     } from "$lib/api/resource-groups";
     import { deleteRegistry, type Registry } from "$lib/api/registries";
     import { deleteSite, redeploySite, type SiteSummary } from "$lib/api/sites";
+    import { deleteCluster, type Cluster } from "$lib/api/kubernetes";
+    import { deleteDatabase, type ManagedDatabase } from "$lib/api/databases";
+    import { statusTone } from "$lib/utils/tone";
     import { deleteVault, type Vault } from "$lib/api/vaults";
     import { ROLLOUT_STEPS, rolloutStep } from "$lib/utils/rollout";
     import { buildResourceItems, filterResources, itemStatus, searchResources, workloadHref, type ResourceItem, type ResourceTab } from "$lib/utils/resource-items";
@@ -51,6 +54,7 @@
         { value: "all", label: "All" },
         { value: "compute", label: "Compute", icon: Cpu },
         { value: "containers", label: "Containers", icon: Box },
+        { value: "databases", label: "Databases", icon: Database },
         { value: "storage", label: "Storage", icon: HardDrive },
         { value: "security", label: "Security", icon: ShieldCheck },
     ];
@@ -58,6 +62,7 @@
         { value: "vm", label: "Virtual machine", service: "virtual-machines" },
         { value: "container", label: "Container", service: "docker-containers" },
         { value: "stack", label: "Stack", service: "docker-compose" },
+        { value: "database", label: "PostgreSQL database", service: "sql-database" },
         { value: "volume", label: "Volume", service: "block-storage" },
         { value: "bucket", label: "Bucket", service: "object-storage" },
         { value: "vault", label: "Key vault", service: "key-vault" },
@@ -78,6 +83,8 @@
         sites: SiteSummary[];
         registries: Registry[];
         functions: ServerlessFunction[];
+        clusters: Cluster[];
+        databases: ManagedDatabase[];
         gateways: Gateway[];
         nodeNames: Map<string, string>;
         owners: Map<string, string>;
@@ -85,7 +92,7 @@
         onError: (message: string) => void;
     };
 
-    let { groupId, groupName, base, workloads, volumes, buckets, vaults, sites, registries, functions, gateways, nodeNames, owners, onChanged, onError }: Props = $props();
+    let { groupId, groupName, base, workloads, volumes, buckets, vaults, sites, registries, functions, gateways, clusters, databases, nodeNames, owners, onChanged, onError }: Props = $props();
 
     let view = $state("");
     let kindFilter = $state("");
@@ -98,7 +105,7 @@
     let deleteDialog = $state<DeleteDialog | null>(null);
     let scopeBackup = $state<ScopeBackup | null>(null);
 
-    const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries, functions));
+    const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries, functions, clusters, databases));
     const viewTab = $derived<ResourceTab>(view === "" ? "all" : (view as ResourceTab));
     const statuses = $derived(statusOptions(allResources.map(itemStatus)));
     const visible = $derived(
@@ -145,7 +152,7 @@
     }
 
     function inventory(): GroupInventory {
-        return { workloads, volumes, buckets, vaults, sites, registries, functions, gateways };
+        return { workloads, volumes, buckets, vaults, sites, registries, functions, gateways, clusters, databases };
     }
 
     function requestDelete(name: string, preview: DeletePreview, remove: () => Promise<unknown>) {
@@ -309,6 +316,45 @@
                                 detail="Soft delete {item.data.soft_delete_days} days"
                                 createdAt={item.data.created_at}
                                 onDelete={() => requestSimpleDelete({ type: "Vault", name: item.data.name, status: item.data.sealed ? "sealed" : "active" }, () => deleteVault(item.data.resource_group_id, item.data.id))}
+                            />
+                        {:else if item.kind === "cluster"}
+                            <SimpleResourceRow
+                                name={item.data.name}
+                                kind="Kubernetes cluster"
+                                service="kubernetes"
+                                openIcon={ExternalLink}
+                                href="{base}/kubernetes/{item.data.id}"
+                                tone={statusTone(item.data.status) || "warning"}
+                                badgeLabel={item.data.status}
+                                id={item.data.id}
+                                owner={owners.get(item.data.id)}
+                                selected={selection.has(itemKey(item))}
+                                onSelect={() => toggleItem(item)}
+                                detail="{item.data.mode} \u00b7 {item.data.version}"
+                                createdAt={item.data.created_at}
+                                onDelete={() => requestSimpleDelete({ type: "Kubernetes cluster", name: item.data.name, status: item.data.status }, () => deleteCluster(groupId, item.data.id))}
+                            />
+                        {:else if item.kind === "database"}
+                            <SimpleResourceRow
+                                name={item.data.name}
+                                kind="PostgreSQL database"
+                                service="sql-database"
+                                openIcon={ExternalLink}
+                                href="{base}/databases/{item.data.id}"
+                                tone={statusTone(item.data.status) || "warning"}
+                                badgeLabel={item.data.status}
+                                id={item.data.id}
+                                owner={owners.get(item.data.id)}
+                                selected={selection.has(itemKey(item))}
+                                onSelect={() => toggleItem(item)}
+                                detail="PostgreSQL {item.data.version} \u00b7 {item.data.tier === 'ha' ? `${item.data.replicas} replicas` : 'single node'}"
+                                createdAt={item.data.created_at}
+                                onDelete={() =>
+                                    requestDelete(
+                                        item.data.name,
+                                        singleDeletePreview({ type: "PostgreSQL database", name: item.data.name, status: item.data.status }, ["All backups are deleted too. To keep them, delete the database from its own page."]),
+                                        () => deleteDatabase(groupId, item.data.id),
+                                    )}
                             />
                         {:else if item.kind === "registry"}
                             <SimpleResourceRow

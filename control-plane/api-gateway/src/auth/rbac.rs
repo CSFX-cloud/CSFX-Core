@@ -22,6 +22,10 @@ pub struct CanManageNetworks(pub Claims);
 pub struct CanManageSystem(pub Claims);
 pub struct CanViewResourceGroups(pub Claims);
 pub struct CanManageResourceGroups(pub Claims);
+pub struct CanViewKubernetes(pub Claims);
+pub struct CanManageKubernetes(pub Claims);
+pub struct CanViewDatabases(pub Claims);
+pub struct CanManageDatabases(pub Claims);
 pub struct CanViewLogs(pub Claims);
 pub struct CanManageLogs(pub Claims);
 pub struct CanViewBuckets(pub Claims);
@@ -69,6 +73,7 @@ async fn check(
         return Err(StatusCode::FORBIDDEN);
     }
     ensure_group_in_scope(parts, state, &rbac, &claims).await?;
+    group_scope::ensure_not_managed(parts, state).await?;
     Ok(claims)
 }
 
@@ -116,6 +121,10 @@ impl_extractor!(CanManageNetworks, "networks", "manage");
 impl_extractor!(CanManageSystem, "system", "manage");
 impl_extractor!(CanViewResourceGroups, "resource_groups", "view");
 impl_extractor!(CanManageResourceGroups, "resource_groups", "manage");
+impl_extractor!(CanViewKubernetes, "kubernetes", "view");
+impl_extractor!(CanManageKubernetes, "kubernetes", "manage");
+impl_extractor!(CanViewDatabases, "databases", "view");
+impl_extractor!(CanManageDatabases, "databases", "manage");
 impl_extractor!(CanViewLogs, "logs", "view");
 impl_extractor!(CanManageLogs, "logs", "manage");
 impl_extractor!(CanViewBuckets, "buckets", "view");

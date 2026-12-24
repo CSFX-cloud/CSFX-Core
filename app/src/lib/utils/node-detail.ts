@@ -1,6 +1,6 @@
 import type { DiskInfo } from "$lib/api/nodes";
 import type { HistoryPoint } from "$lib/components/nodes/detail/node-live.svelte";
-import type { Tone } from "$lib/utils/dashboard";
+import { roundCeiling, type Tone } from "$lib/utils/dashboard";
 
 export type TrafficPoint = Pick<HistoryPoint, "rxBps" | "txBps">;
 
@@ -45,9 +45,7 @@ export function diskUsage(disk: DiskInfo): number {
 
 export function trafficCeiling(points: TrafficPoint[]): number {
     const peak = Math.max(0, ...points.map((point) => Math.max(point.rxBps, point.txBps)));
-    if (peak <= MIN_TRAFFIC_CEILING) return MIN_TRAFFIC_CEILING;
-    const magnitude = 10 ** Math.floor(Math.log10(peak));
-    return Math.ceil(peak / magnitude) * magnitude;
+    return roundCeiling(peak, MIN_TRAFFIC_CEILING);
 }
 
 function trafficLine(values: number[], ceiling: number): string {

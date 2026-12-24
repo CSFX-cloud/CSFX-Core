@@ -16,6 +16,7 @@ pub struct Model {
     pub mapped_device: Option<String>,
     pub organization_id: Option<Uuid>,
     pub resource_group_id: Option<Uuid>,
+    pub managed_service_id: Option<Uuid>,
     pub created_at: chrono::NaiveDateTime,
     pub updated_at: Option<chrono::NaiveDateTime>,
     pub site_id: String,

@@ -583,6 +583,7 @@ fn replacement_request(
         ports: update.ports.clone().or_else(|| typed_ports(old)),
         volume_mounts: None,
         bucket_bindings: None,
+        managed_service_id: old.managed_service_id,
         resource_group_id: old.resource_group_id,
         stack_id: old.stack_id,
         service_name: None,

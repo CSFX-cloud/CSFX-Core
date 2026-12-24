@@ -1,0 +1,8 @@
+#!/usr/bin/python3
+import sys
+
+sys.path.insert(0, "/usr/local/lib/csfx")
+
+from csfx_database.cli import main
+
+main(sys.argv[1:])

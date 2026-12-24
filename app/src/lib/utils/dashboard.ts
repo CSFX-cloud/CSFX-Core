@@ -78,6 +78,12 @@ export function chartCeiling(samples: UsageHistoryPoint[], keys: ("cpu" | "memor
     return Math.min(MAX_PERCENT, Math.max(Y_AXIS_STEP, Math.ceil(peak / Y_AXIS_STEP) * Y_AXIS_STEP));
 }
 
+export function roundCeiling(peak: number, minimum = 1): number {
+    if (peak <= minimum) return minimum;
+    const magnitude = 10 ** Math.floor(Math.log10(peak));
+    return Math.ceil(peak / magnitude) * magnitude;
+}
+
 export function alertTone(event: AlertEvent): Tone | "muted" {
     if (event.status === "resolved") return "muted";
     if (event.severity === "critical") return "danger";

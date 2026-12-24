@@ -7,6 +7,7 @@ use tokio::io::unix::AsyncFd;
 use tracing::warn;
 
 use crate::network::write_container_etc_hosts;
+use crate::profile::{grant_node_privileges, is_node};
 use crate::pty::set_nonblocking;
 
 pub(crate) const CONTAINER_ID: &str = "workload";
@@ -19,32 +20,41 @@ pub(crate) fn apply_extra_env(extra_env: &std::collections::HashMap<String, Stri
         return Ok(());
     }
 
-    edit_process(|process| {
+    edit_spec(|spec| {
+        let process = process_of(spec)?;
         let mut env = process.env().clone().unwrap_or_default();
         for (key, value) in extra_env {
             env.push(format!("{}={}", key, value));
         }
         process.set_env(Some(env));
+        if is_node(extra_env) {
+            grant_node_privileges(spec)?;
+        }
+        Ok(())
     })
 }
 
 pub(crate) fn set_process(args: Vec<String>, cwd: &str) -> Result<()> {
-    edit_process(|process| {
+    edit_spec(|spec| {
+        let process = process_of(spec)?;
         process.set_args(Some(args));
         process.set_cwd(cwd.into());
+        Ok(())
     })
 }
 
-fn edit_process(edit: impl FnOnce(&mut oci_spec::runtime::Process)) -> Result<()> {
+fn process_of(spec: &mut oci_spec::runtime::Spec) -> Result<&mut oci_spec::runtime::Process> {
+    spec.process_mut()
+        .as_mut()
+        .context("Runtime config has no process section")
+}
+
+fn edit_spec(edit: impl FnOnce(&mut oci_spec::runtime::Spec) -> Result<()>) -> Result<()> {
     let config_path = std::path::Path::new(CONTAINER_BUNDLE_PATH).join("config.json");
     let mut spec = oci_spec::runtime::Spec::load(&config_path)
         .context("Failed to load runtime config.json")?;
 
-    edit(
-        spec.process_mut()
-            .as_mut()
-            .context("Runtime config has no process section")?,
-    );
+    edit(&mut spec)?;
 
     spec.save(&config_path)
         .context("Failed to save runtime config.json")
@@ -103,14 +113,6 @@ pub(crate) async fn start_container(
 }
 
 pub(crate) fn dump_failure_diagnostics() {
-    let config_path = std::path::Path::new(CONTAINER_BUNDLE_PATH).join("config.json");
-    match std::fs::read_to_string(&config_path) {
-        Ok(contents) => warn!(config = %contents, "debug: container config.json on failure"),
-        Err(e) => {
-            warn!(error = ?e, path = ?config_path, "debug: failed to read config.json on failure")
-        }
-    }
-
     match std::fs::read_to_string("/proc/self/mountinfo") {
         Ok(contents) => warn!(mountinfo = %contents, "debug: guest mountinfo on failure"),
         Err(e) => warn!(error = ?e, "debug: failed to read mountinfo on failure"),

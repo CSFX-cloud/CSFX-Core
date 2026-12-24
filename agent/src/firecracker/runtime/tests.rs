@@ -4,7 +4,7 @@ use super::vsock::{
     query_volume_usage, request_guest_shutdown, vsock_uds_path, GUEST_USAGE_MAX_BYTES,
 };
 use super::*;
-use crate::cgroup_stats::read_cgroup_u64;
+use crate::cgroup_stats::{read_cgroup_u64, read_memory_usage_bytes};
 use crate::runtime::Runtime;
 use crate::vmm_unit::LaunchManifest;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -74,7 +74,6 @@ fn handle(workload_id: &str, cid: u32, dir: &Path) -> VmHandle {
         tap_device: "fctap1".to_string(),
         vsock_cid: cid,
         resource_group_id: None,
-        cgroup_path: dir.join("cgroup"),
         metrics_path: dir.join("metrics.fifo"),
         previous_cpu_sample: Arc::default(),
     }
@@ -89,17 +88,8 @@ fn identifiers_are_derived_from_the_workload_id() {
     );
     assert_eq!(jailer_id_for(workload_id).len(), 32);
     assert_eq!(legacy_jailer_id(workload_id), "12345678");
-    assert_eq!(
-        jailer_unit_name("12345678"),
-        "csfx-vmm-firecracker@12345678"
-    );
     assert_eq!(guest_device_letter(0), "/dev/vdb");
     assert_eq!(guest_device_letter(2), "/dev/vdd");
-    let path = cgroup_path_for(&jailer_id_for(workload_id));
-    assert!(path.ends_with(format!(
-        "system.slice/csfx-vmm-firecracker@{}.service",
-        jailer_id_for(workload_id)
-    )));
 }
 
 #[test]
@@ -168,12 +158,9 @@ async fn status_follows_the_tracked_handles() {
 }
 
 #[tokio::test]
-async fn stats_read_cgroup_and_metrics_files() {
+async fn stats_read_process_and_metrics_files() {
     let runtime = runtime();
     let dir = temp_dir();
-    std::fs::create_dir_all(dir.join("cgroup")).unwrap();
-    std::fs::write(dir.join("cgroup/memory.current"), "2048\n").unwrap();
-    std::fs::write(dir.join("cgroup/cpu.stat"), "usage_usec 100\nuser_usec 5\n").unwrap();
     std::fs::write(
         dir.join("metrics.fifo"),
         "{\"net\":{\"rx_bytes_count\":1,\"tx_bytes_count\":2}}\n{\"net\":{\"rx_bytes_count\":10,\"tx_bytes_count\":20}}\n",
@@ -186,15 +173,14 @@ async fn stats_read_cgroup_and_metrics_files() {
         .insert("w".to_string(), handle("w", 1, &dir));
 
     let first = runtime.stats("w").await.unwrap();
-    assert_eq!(first.memory_usage_bytes, Some(2048));
+    assert!(first.memory_usage_bytes.unwrap() > 0);
     assert_eq!(first.network_rx_bytes, Some(10));
     assert_eq!(first.network_tx_bytes, Some(20));
     assert!(first.cpu_usage_percent.is_none());
 
-    std::fs::write(dir.join("cgroup/cpu.stat"), "usage_usec 200\n").unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     let second = runtime.stats("w").await.unwrap();
-    assert!(second.cpu_usage_percent.unwrap() > 0.0);
+    assert!(second.cpu_usage_percent.is_some());
 
     let unknown = runtime.stats("missing").await.unwrap();
     assert!(unknown.memory_usage_bytes.is_none());

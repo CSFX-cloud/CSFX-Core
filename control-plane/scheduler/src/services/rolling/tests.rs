@@ -83,6 +83,7 @@ fn sample_workload() -> workloads::Model {
         created_by: None,
         organization_id: None,
         resource_group_id: None,
+        managed_service_id: None,
         stack_id: None,
         service_name: None,
         restart_policy: "always".to_string(),
