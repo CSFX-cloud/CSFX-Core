@@ -3,6 +3,7 @@ set -euo pipefail
 
 if [ "${1:-}" = "--external" ]; then
   export LIMA_HOME="${CSFX_LIMA_EXTERNAL:-/Volumes/CedricExterne/lima}"
+  export CSFX_LIMA_STATE="${CSFX_LIMA_STATE:-$(dirname "$LIMA_HOME")/csfx-$(basename "$LIMA_HOME")-state}"
   shift
 fi
 
