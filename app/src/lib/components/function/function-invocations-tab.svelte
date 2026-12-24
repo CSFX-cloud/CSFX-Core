@@ -42,10 +42,7 @@
 <div class="cx-sections">
     <div class="cx-toolbar">
         <label class="cx-check"><input type="checkbox" bind:checked={failedOnly} /> Failed only</label>
-        <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={loading} onclick={() => load(failedOnly)}>
-            <RefreshCw class="cx-i" aria-hidden="true" />
-            Refresh
-        </button>
+        <button class="cx-icon-btn cx-toolbar__icon" type="button" disabled={loading} aria-label="Refresh" title="Refresh" onclick={() => load(failedOnly)}><RefreshCw class="cx-i" aria-hidden="true" /></button>
     </div>
     {#if error}<p class="cx-hint cx-hint--error" role="alert">{error}</p>{/if}
     <div class="cx-table-frame">
@@ -78,10 +75,11 @@
                 {/each}
             </tbody>
         </table>
+        {#if more}
+            <div class="cx-pager">
+                <span>{rows.length} calls</span>
+                <div class="cx-pager__controls"><button type="button" disabled={loading} onclick={() => load(failedOnly, rows.at(-1)?.started_at)}>Load older calls</button></div>
+            </div>
+        {/if}
     </div>
-    {#if more}
-        <div>
-            <button class="cx-btn cx-btn--secondary cx-btn--sm" type="button" disabled={loading} onclick={() => load(failedOnly, rows.at(-1)?.started_at)}>Load older calls</button>
-        </div>
-    {/if}
 </div>
