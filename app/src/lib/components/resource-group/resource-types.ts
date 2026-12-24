@@ -11,6 +11,7 @@ export type ResourceCategory = (typeof RESOURCE_CATEGORIES)[number]["id"];
 export const RESOURCE_TYPES = [
     { key: "vm", service: "virtual-machines", category: "compute", label: "Virtual Machines", description: "Boot a full VM from an ISO image." },
     { key: "web-app", service: "web-apps", category: "compute", label: "Web Apps", description: "Build and host a site or app from a Git repository." },
+    { key: "function", service: "functions", category: "compute", label: "Functions", description: "Run code on demand without managing a server." },
     { key: "docker-container", service: "docker-containers", category: "containers", label: "Docker Containers", description: "Deploy a single container." },
     { key: "container-registry", service: "container-registry", category: "containers", label: "Container Registry", description: "Store and share container images for your deployments." },
     { key: "docker-compose", service: "docker-compose", category: "containers", label: "Docker Compose", description: "Deploy related containers as one stack." },
