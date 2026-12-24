@@ -7,6 +7,7 @@ use tracing::{debug, error, info, warn};
 
 mod container;
 mod exec;
+mod function;
 mod lifecycle;
 mod logs;
 mod mmds;
@@ -122,6 +123,13 @@ async fn run() -> Result<()> {
         exec_port = EXEC_PORT,
         "vsock listeners bound"
     );
+
+    if let Some(function) = &mmds_data.function {
+        debug!(stage = "prepare_function", "Preparing function runtime");
+        function::prepare(function)
+            .await
+            .context("Failed to prepare the function")?;
+    }
 
     debug!(
         stage = "start_container",

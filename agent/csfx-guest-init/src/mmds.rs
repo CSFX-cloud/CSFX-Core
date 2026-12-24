@@ -4,6 +4,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{Duration, timeout};
 
+use crate::function::MmdsFunction;
+
 pub(crate) const MMDS_BOOTSTRAP_NETMASK: std::net::Ipv4Addr =
     std::net::Ipv4Addr::new(255, 255, 0, 0);
 pub(crate) const MMDS_BOOTSTRAP_IP: std::net::Ipv4Addr = std::net::Ipv4Addr::new(169, 254, 169, 2);
@@ -32,6 +34,7 @@ pub(crate) struct MmdsData {
     pub(crate) network: Option<MmdsNetwork>,
     #[serde(default)]
     pub(crate) env: std::collections::HashMap<String, String>,
+    pub(crate) function: Option<MmdsFunction>,
 }
 
 pub(crate) async fn fetch_mmds_data() -> Result<MmdsData> {

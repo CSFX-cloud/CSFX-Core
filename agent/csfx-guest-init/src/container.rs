@@ -28,6 +28,13 @@ pub(crate) fn apply_extra_env(extra_env: &std::collections::HashMap<String, Stri
     })
 }
 
+pub(crate) fn set_process(args: Vec<String>, cwd: &str) -> Result<()> {
+    edit_process(|process| {
+        process.set_args(Some(args));
+        process.set_cwd(cwd.into());
+    })
+}
+
 fn edit_process(edit: impl FnOnce(&mut oci_spec::runtime::Process)) -> Result<()> {
     let config_path = std::path::Path::new(CONTAINER_BUNDLE_PATH).join("config.json");
     let mut spec = oci_spec::runtime::Spec::load(&config_path)
