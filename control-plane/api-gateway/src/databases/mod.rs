@@ -1,5 +1,6 @@
 pub mod backup_storage;
 pub mod certificate;
+pub mod guest;
 pub mod plan;
 pub mod secrets;
 pub mod spec;
