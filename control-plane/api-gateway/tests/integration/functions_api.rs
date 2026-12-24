@@ -16,16 +16,16 @@ use crate::support_b::resource_group;
 
 const CODE: &[u8] = b"PK\x03\x04code";
 
-async fn online_node(harness: &Harness) {
+pub async fn online_node(harness: &Harness) {
     let agent = insert_agent(&harness.db, "worker", "Online").await;
     update_agent(&harness.db, agent, |active| active.kvm_capable = Set(true)).await;
 }
 
-fn base(group: Uuid) -> String {
+pub fn base(group: Uuid) -> String {
     format!("/api/resource-groups/{group}/functions")
 }
 
-async fn create(harness: &Harness, group: Uuid, extra: Value) -> (Uuid, String) {
+pub async fn create(harness: &Harness, group: Uuid, extra: Value) -> (Uuid, String) {
     let mut body = json!({ "name": "api", "runtime": "nodejs", "handler": "index.handler" });
     for (name, value) in extra.as_object().unwrap() {
         body[name] = value.clone();
@@ -36,14 +36,14 @@ async fn create(harness: &Harness, group: Uuid, extra: Value) -> (Uuid, String) 
     (id, format!("{}/{id}", base(group)))
 }
 
-async fn deploy(harness: &Harness, function: &str) -> Value {
+pub async fn deploy(harness: &Harness, function: &str) -> Value {
     let code = json!({ "code_base64": STANDARD.encode(CODE) });
     let (status, deployed) = harness.post(&format!("{function}/versions"), code).await;
     assert_eq!(status, StatusCode::CREATED, "{deployed}");
     deployed["current_version_id"].clone()
 }
 
-async fn stored(harness: &Harness, id: Uuid) -> functions::Model {
+pub async fn stored(harness: &Harness, id: Uuid) -> functions::Model {
     functions::Entity::find_by_id(id)
         .one(&harness.db)
         .await

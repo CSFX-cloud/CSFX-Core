@@ -12,6 +12,7 @@ mod exports_data_api;
 mod exports_sink_api;
 mod fake_functions;
 mod fake_s3;
+mod function_operations_api;
 mod functions_api;
 mod idp_api;
 mod ingress_api;
