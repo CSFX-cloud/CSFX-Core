@@ -17,7 +17,7 @@ use tokio::time::{interval, sleep};
 use uuid::Uuid;
 
 use crate::resource_group_teardown::{remove_contained, Owner};
-use crate::{kubernetes, vault_service, AppState};
+use crate::{databases, kubernetes, vault_service, AppState};
 
 const LEADER_KEY: &str = "/csfx/leaders/managed-services";
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(5);
@@ -124,6 +124,7 @@ async fn drive(state: &AppState, service: &managed_services::Model) -> anyhow::R
     let group = group_of(state, service).await?;
     match service.kind.as_str() {
         kubernetes::KIND => kubernetes::reconcile::run(state, &group, service).await,
+        databases::KIND => databases::reconcile::run(state, &group, service).await,
         other => anyhow::bail!("unknown managed service kind {other}"),
     }
 }
@@ -135,7 +136,7 @@ async fn finish(
 ) -> Result<(), DbErr> {
     let now = Utc::now().naive_utc();
     let attempts = service.attempts;
-    let terminal = service.status == status::DELETING;
+    let terminal = [status::DELETING, status::ARCHIVED].contains(&service.status.as_str());
     let (id, version, owner) = (service.id, service.version, service.lock_owner);
     let mut active = <managed_services::ActiveModel as sea_orm::ActiveModelTrait>::default();
     active.locked_until = Set(None);
@@ -143,7 +144,7 @@ async fn finish(
     active.updated_at = Set(Some(now));
     let delay = match result {
         Ok(outcome) => {
-            let steady = outcome.status == status::RUNNING;
+            let steady = [status::RUNNING, status::ARCHIVED].contains(&outcome.status);
             active.status = Set(outcome.status.to_string());
             active.status_reason = Set(outcome.reason);
             active.attempts = Set(0);
