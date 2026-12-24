@@ -2,6 +2,7 @@ mod host;
 pub(crate) mod network;
 mod payload;
 mod pool;
+pub mod routes;
 
 use std::sync::Arc;
 

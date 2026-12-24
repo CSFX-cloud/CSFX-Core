@@ -85,7 +85,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
     let workloads = WorkloadTable::default();
     let functions = crate::functions::start(runtimes.firecracker.clone());
 
-    spawn_inbound_server(&runtimes, &workloads, &api_client, agent_id);
+    spawn_inbound_server(&runtimes, &functions, &workloads, &api_client, agent_id);
     journal::spawn(api_client.clone());
     let assignment_signal = agent_stream::spawn(gateway_url, api_key.clone(), agent_id);
 
@@ -173,6 +173,7 @@ fn build_runtimes(
 
 fn spawn_inbound_server(
     runtimes: &Runtimes,
+    functions: &Arc<crate::functions::NodeFunctions>,
     workloads: &WorkloadTable,
     api_client: &Arc<client::ApiClient>,
     agent_id: uuid::Uuid,
@@ -195,6 +196,7 @@ fn spawn_inbound_server(
         agent_id,
         api_client: api_client.clone(),
         ticket_trust,
+        functions: functions.clone(),
     };
     let management = management_address();
     tokio::spawn(async move {

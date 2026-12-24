@@ -35,6 +35,7 @@ pub struct ServerState {
     pub agent_id: uuid::Uuid,
     pub api_client: Arc<crate::client::ApiClient>,
     pub ticket_trust: Arc<TicketTrust>,
+    pub functions: Arc<crate::functions::NodeFunctions>,
 }
 
 fn management_router(state: ServerState) -> Router {
@@ -50,6 +51,7 @@ fn management_router(state: ServerState) -> Router {
             "/export/{workload_id}/boot",
             get(export_boot_handler).put(import_boot_handler),
         )
+        .merge(crate::functions::routes::router())
         .with_state(state)
 }
 
@@ -76,7 +78,7 @@ pub(crate) async fn serve(listener: tokio::net::TcpListener, app: Router) -> Res
     .context("Agent inbound server stopped unexpectedly")
 }
 
-fn authorize(
+pub(crate) fn authorize(
     state: &ServerState,
     headers: &HeaderMap,
     scope: &str,
@@ -451,13 +453,15 @@ pub(super) mod tests {
         let local_state = Arc::new(crate::local_state::LocalState::open(
             std::env::temp_dir().join(format!("csfx-ls-{}.json", uuid::Uuid::new_v4())),
         ));
+        let firecracker = Arc::new(crate::firecracker::runtime::FirecrackerRuntime::new(
+            "key".to_string(),
+            local_state.clone(),
+            registry.clone(),
+            None,
+        ));
         ServerState {
-            firecracker: Arc::new(crate::firecracker::runtime::FirecrackerRuntime::new(
-                "key".to_string(),
-                local_state.clone(),
-                registry.clone(),
-                None,
-            )),
+            functions: crate::functions::unstarted(firecracker.clone()),
+            firecracker,
             qemu: Arc::new(crate::qemu::runtime::QemuRuntime::new(
                 "key".to_string(),
                 local_state,
