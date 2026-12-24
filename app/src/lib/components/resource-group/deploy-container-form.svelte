@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { parseEnvText } from "$lib/utils/env-vars";
     import { NumberInput } from "$lib/components/ui/number-input";
     import {
         createWorkload,
@@ -38,17 +39,6 @@
         formMode === "burst" &&
             (parseInt(formCpuLimit) < parseInt(formCpu) || parseInt(formMemoryLimit) < parseInt(formMemory)),
     );
-
-    function parseEnvVars(raw: string): Record<string, string> | null {
-        if (!raw.trim()) return null;
-        const result: Record<string, string> = {};
-        for (const line of raw.trim().split("\n")) {
-            const eq = line.indexOf("=");
-            if (eq === -1) continue;
-            result[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
-        }
-        return Object.keys(result).length ? result : null;
-    }
 
     function addPortRow() {
         formPortRows = [...formPortRows, { containerPort: "", rgPort: "", nodePort: "", protocol: "tcp" }];
@@ -105,7 +95,7 @@
                 memory_limit_bytes: formMode === "burst" ? parseInt(formMemoryLimit) * 1024 * 1024 : undefined,
                 auto_resources: formMode === "auto",
                 replicas: parseInt(formReplicas) > 1 ? parseInt(formReplicas) : undefined,
-                env_vars: parseEnvVars(formEnv),
+                env_vars: formEnv.trim() ? parseEnvText(formEnv) : null,
                 ports: buildPortMappings(),
                 volume_mounts: parseVolumeMounts(formVolumeMounts),
                 resource_group_id: rgId,
