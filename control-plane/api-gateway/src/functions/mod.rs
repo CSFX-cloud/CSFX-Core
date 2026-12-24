@@ -1,6 +1,9 @@
 pub mod dispatch;
 mod nodes;
 mod spec;
+mod warm;
+
+pub use warm::spawn as spawn_warmer;
 
 const INVOKER_VARIABLE: &str = "CSFX_FUNCTION_INVOKER_URL";
 

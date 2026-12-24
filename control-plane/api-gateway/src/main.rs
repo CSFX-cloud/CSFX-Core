@@ -1,7 +1,7 @@
 use api_gateway::{
-    cache_sync, client_certificate, db, gateway_reconciler, idempotency, ingress_sync, init,
-    openbao, prune, recovery, routes, service_client, site_client, telemetry, tls, vault_service,
-    AppState,
+    cache_sync, client_certificate, db, functions, gateway_reconciler, idempotency, ingress_sync,
+    init, openbao, prune, recovery, routes, service_client, site_client, telemetry, tls,
+    vault_service, AppState,
 };
 use std::net::SocketAddr;
 #[cfg(debug_assertions)]
@@ -130,6 +130,7 @@ async fn main() {
     tracing::info!("starting ingress synchronization");
     ingress_sync::spawn(state.db_conn.clone());
     gateway_reconciler::spawn(state.clone());
+    functions::spawn_warmer(state.clone());
     api_gateway::secret_rotation::spawn(state.clone());
     api_gateway::audit_forward::spawn(state.db_conn.clone());
 
