@@ -9,6 +9,7 @@
     import PageHeader from "$lib/components/design-system/page-header.svelte";
     import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
+    import FunctionCodeTab from "$lib/components/function/function-code-tab.svelte";
     import FunctionInvocationsTab from "$lib/components/function/function-invocations-tab.svelte";
     import FunctionOverviewTab from "$lib/components/function/function-overview-tab.svelte";
     import FunctionQueuePanel from "$lib/components/function/function-queue-panel.svelte";
@@ -22,10 +23,11 @@
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import { deploymentState, runtimeLabel } from "$lib/utils/functions";
 
-    type Tab = "overview" | "test" | "logs" | "versions" | "triggers" | "settings";
+    type Tab = "overview" | "code" | "test" | "logs" | "versions" | "triggers" | "settings";
 
     const TABS: { id: Tab; label: string }[] = [
         { id: "overview", label: "Overview" },
+        { id: "code", label: "Code" },
         { id: "test", label: "Test" },
         { id: "logs", label: "Logs" },
         { id: "versions", label: "Versions" },
@@ -41,6 +43,8 @@
     let fn = $state<ServerlessFunction | null>(null);
     let tab = $state<Tab>(TABS.find((candidate) => candidate.id === requestedTab)?.id ?? "overview");
     let loading = $state(true);
+    let codeOpened = $state(requestedTab === "code");
+    const tabs = $derived(fn?.runtime === "image" ? TABS.filter(({ id }) => id !== "code") : TABS);
     let busy = $state(false);
     let error = $state<string | null>(null);
 
@@ -53,6 +57,11 @@
         } finally {
             loading = false;
         }
+    }
+
+    function open(id: Tab) {
+        tab = id;
+        codeOpened ||= id === "code";
     }
 
     async function changed() {
@@ -105,11 +114,14 @@
                     <Trash2 class="cx-i" aria-hidden="true" />
                 </button>
             {/snippet}
-            <PageTabs tabs={TABS} active={tab} label="Function sections" onselect={(id) => (tab = id)} />
+            <PageTabs {tabs} active={tab} label="Function sections" onselect={open} />
         </PageHeader>
 
         {#if error}<p class="cx-hint cx-hint--error" role="alert">{error}</p>{/if}
 
+        {#if codeOpened && fn.runtime !== "image"}
+            <div hidden={tab !== "code"}><FunctionCodeTab rgId={rg.rgId} {fn} onChanged={changed} /></div>
+        {/if}
         {#if tab === "overview"}
             <FunctionOverviewTab rgId={rg.rgId} {functionId} />
         {:else if tab === "test"}
@@ -124,7 +136,7 @@
                 <FunctionSchedulesPanel rgId={rg.rgId} {functionId} />
                 <FunctionQueuePanel rgId={rg.rgId} {functionId} />
             </div>
-        {:else}
+        {:else if tab === "settings"}
             <section class="cx-section" aria-labelledby="fn-settings">
                 <div class="cx-section__head"><div><h2 id="fn-settings">Settings</h2><p>New settings apply to new instances, running calls finish first.</p></div></div>
                 {#key fn.updated_at}
