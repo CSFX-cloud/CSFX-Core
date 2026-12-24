@@ -33,6 +33,7 @@ fn spec(memory_mib: i64, limit_mib: i64) -> WorkloadSpec {
         resource_group_id: None,
         resource_group_cidr: None,
         guest_ip: None,
+        function: None,
         vm_spec: None,
     }
 }

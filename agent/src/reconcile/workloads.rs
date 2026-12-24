@@ -371,5 +371,6 @@ fn build_spec(
         resource_group_cidr: workload.resource_group_cidr,
         guest_ip: workload.guest_ip,
         vm_spec,
+        function: None,
     }
 }

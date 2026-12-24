@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::net::UnixStream;
 use tokio::sync::Mutex;
@@ -68,7 +68,10 @@ fn next_free_cid_on_host() -> u32 {
     let max_cid = stdout
         .lines()
         .filter_map(|line| line.split(':').next())
-        .filter_map(|name| name.strip_prefix(TAP_PREFIX))
+        .filter_map(|name| {
+            name.strip_prefix(TAP_PREFIX)
+                .or_else(|| name.strip_prefix(crate::functions::network::TAP_PREFIX))
+        })
         .filter_map(|cid| cid.parse::<u32>().ok())
         .max();
 
@@ -135,12 +138,12 @@ struct VmHandle {
     previous_cpu_sample: Arc<Mutex<Option<(std::time::Instant, u64)>>>,
 }
 
-struct GuestNetwork {
-    ip: String,
-    prefix: String,
-    gateway: Option<String>,
-    dns: Option<String>,
-    search: String,
+pub(crate) struct GuestNetwork {
+    pub(crate) ip: String,
+    pub(crate) prefix: String,
+    pub(crate) gateway: Option<String>,
+    pub(crate) dns: Option<String>,
+    pub(crate) search: String,
 }
 
 pub struct FirecrackerRuntime {
@@ -151,6 +154,7 @@ pub struct FirecrackerRuntime {
     handles: Mutex<HashMap<String, VmHandle>>,
     next_cid: Mutex<u32>,
     reconciled: AtomicBool,
+    adopted: AtomicBool,
     site_registry: Option<SiteRegistry>,
 }
 
@@ -169,12 +173,19 @@ impl FirecrackerRuntime {
             handles: Mutex::new(HashMap::new()),
             next_cid: Mutex::new(next_free_cid_on_host()),
             reconciled: AtomicBool::new(false),
+            adopted: AtomicBool::new(false),
             site_registry,
         }
     }
 
     pub async fn reconcile_once(&self) -> Vec<(String, String)> {
-        vm_host::recover_once(self, &self.reconciled, "microvm").await
+        let recovered = vm_host::recover_once(self, &self.reconciled, "microvm").await;
+        self.adopted.store(true, Ordering::SeqCst);
+        recovered
+    }
+
+    pub fn has_adopted_running_vms(&self) -> bool {
+        self.adopted.load(Ordering::SeqCst)
     }
 
     pub async fn connect_guest(&self, workload_handle: &str, port: u32) -> Result<UnixStream> {
@@ -265,7 +276,10 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
         let jailer_uid = vmm_unit::claim_vm_uid(&chroot_dir).await?;
 
         let vsock_cid = self.allocate_cid().await;
-        let tap_device = format!("{TAP_PREFIX}{vsock_cid}");
+        let tap_device = match spec.function {
+            Some(_) => crate::functions::network::tap_name(vsock_cid),
+            None => format!("{TAP_PREFIX}{vsock_cid}"),
+        };
         let vm_root_dir = jailer_vm_root_dir(&chroot_dir, &jailer_id);
         let api_socket_host_path = vm_root_dir
             .join(API_SOCKET_NAME)
@@ -314,6 +328,9 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
                     dns,
                     search: crate::rg_dns::zone_name(resource_group_id),
                 })
+            }
+            _ if spec.function.is_some() => {
+                Some(crate::functions::network::guest_network(vsock_cid).await)
             }
             _ => None,
         };

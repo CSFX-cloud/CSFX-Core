@@ -357,6 +357,7 @@ fn spec_with_ports(ports: Option<Vec<PortMapping>>, cidr: Option<&str>) -> Workl
         resource_group_cidr: cidr.map(str::to_string),
         guest_ip: None,
         vm_spec: None,
+        function: None,
     }
 }
 

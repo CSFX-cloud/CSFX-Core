@@ -2,7 +2,6 @@ use crate::guest_guard::GuestSource;
 use crate::rg_dhcp::mac_address_for_workload;
 use anyhow::{Context, Result};
 use serde_json::json;
-use std::collections::HashMap;
 use std::path::Path;
 use tokio::process::Command;
 use tracing::{debug, warn};
@@ -141,6 +140,10 @@ async fn configure_and_boot_vm(
         Some(&source),
     )
     .await?;
+    if spec.function.is_some() {
+        crate::functions::network::attach_tap(&boot_config.tap_device, boot_config.vsock_cid)
+            .await?;
+    }
 
     let client = FirecrackerApiClient::new(boot_config.api_socket.clone());
 
@@ -239,13 +242,7 @@ async fn configure_and_boot_vm(
         .await?;
 
     debug!(stage = "mmds_config", "Configuring mmds");
-    configure_mmds(
-        &client,
-        &mounted_volumes,
-        guest_network,
-        spec.env_vars.as_ref(),
-    )
-    .await?;
+    configure_mmds(&client, &mounted_volumes, guest_network, spec).await?;
 
     debug!(stage = "instance_start", "Sending InstanceStart action");
     client
@@ -344,7 +341,7 @@ async fn configure_mmds(
     client: &FirecrackerApiClient,
     volumes: &[MountedVolume],
     guest_network: Option<&GuestNetwork>,
-    env_vars: Option<&HashMap<String, String>>,
+    spec: &WorkloadSpec,
 ) -> Result<()> {
     client
         .put(
@@ -383,7 +380,8 @@ async fn configure_mmds(
             &json!({
                 "volumes": volumes_payload,
                 "network": network_payload,
-                "env": env_vars.cloned().unwrap_or_default(),
+                "env": spec.env_vars.clone().unwrap_or_default(),
+                "function": spec.function,
             }),
         )
         .await
