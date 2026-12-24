@@ -2,6 +2,7 @@
     import { onMount } from "svelte";
     import { Upload } from "@lucide/svelte";
     import { createWorkloadStack, getStack, redeployStack } from "$lib/api/resource-groups";
+    import CodeEditor from "$lib/components/design-system/code-editor.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import { parseComposePreview } from "$lib/utils/compose-preview";
     import { knownWorkloadIcon } from "$lib/utils/image-icon";
@@ -24,14 +25,9 @@
     let error = $state<string | null>(null);
     let stackName = $state("");
     let yaml = $state("");
-    let gutter = $state<HTMLDivElement | null>(null);
-    let textarea = $state<HTMLTextAreaElement | null>(null);
-    let layer = $state<HTMLPreElement | null>(null);
 
     const editing = $derived(stackId !== null);
     const preview = $derived(parseComposePreview(yaml));
-    const lineCount = $derived(Math.max(yaml.split("\n").length, 1));
-    const highlighted = $derived(highlightYaml(yaml));
     const publishedPorts = $derived(preview.services.reduce((sum, service) => sum + service.ports.filter(isPublic).length, 0));
     const nameValid = $derived(editing || STACK_NAME_PATTERN.test(stackName));
     const valid = $derived(yaml.trim() !== "" && preview.error === null && preview.services.length > 0);
@@ -43,15 +39,6 @@
     function portLabel(port: string): string {
         const [host, container] = port.split(":");
         return `Public · ${host} → ${container}`;
-    }
-
-    function syncScroll() {
-        if (!textarea) return;
-        if (gutter) gutter.scrollTop = textarea.scrollTop;
-        if (layer) {
-            layer.scrollTop = textarea.scrollTop;
-            layer.scrollLeft = textarea.scrollLeft;
-        }
     }
 
     async function loadStack(id: string) {
@@ -103,7 +90,7 @@
     {/if}
 
     <div class="cp-grid">
-        <section class="cx-panel cp-editor" aria-labelledby="cp-file">
+        <section class="cx-surface cp-editor" aria-labelledby="cp-file">
             <div class="cp-editor__bar">
                 <b id="cp-file">docker-compose.yml</b>
                 <div class="db-actions">
@@ -117,13 +104,7 @@
                 </label>
                 </div>
             </div>
-            <div class="cp-code">
-                <div class="cp-code__nums" bind:this={gutter} aria-hidden="true">
-                    {#each { length: lineCount } as _, index (index)}<div>{index + 1}</div>{/each}
-                </div>
-                <pre class="cp-code__layer" bind:this={layer}>{@html highlighted}</pre>
-                <textarea class="cp-code__input" aria-label="Compose file" spellcheck="false" placeholder="Paste a docker-compose.yml or upload a file" bind:this={textarea} onscroll={syncScroll} bind:value={yaml}></textarea>
-            </div>
+            <CodeEditor bind:value={yaml} label="Compose file" highlight={highlightYaml} placeholder="Paste a docker-compose.yml or upload a file" indent="  " />
         </section>
 
         <section class="cx-panel" aria-labelledby="cp-prev">
