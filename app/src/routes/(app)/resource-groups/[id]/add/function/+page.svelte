@@ -17,7 +17,7 @@
     async function create(settings: FunctionSettings) {
         const created = await createFunction(rg.rgId, { name: name.trim(), runtime, ...settings });
         await rg.load();
-        await goto(`/resource-groups/${rg.rgId}/function/${created.id}?tab=versions`);
+        await goto(`/resource-groups/${rg.rgId}/function/${created.id}?tab=${runtime === "image" ? "versions" : "code"}`);
     }
 </script>
 
@@ -28,7 +28,7 @@
             <div class="cx-form__fields"><input class="cx-control" id="fn-name" placeholder="send-invoice" autocomplete="off" bind:value={name} /></div>
         </div>
         <div class="cx-form__row">
-            <div><label for="fn-runtime">Runtime</label><p>Cannot be changed later. You upload the code in the next step.</p></div>
+            <div><label for="fn-runtime">Runtime</label><p>Cannot be changed later. You add the code in the next step.</p></div>
             <div class="cx-form__fields"><Select class="cx-control" id="fn-runtime" bind:value={runtime} options={RUNTIMES} /></div>
         </div>
     </div>
