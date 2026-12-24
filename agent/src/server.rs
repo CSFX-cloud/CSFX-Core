@@ -19,6 +19,7 @@ use crate::runtime::Runtime;
 use crate::system::LiveMetricsCollector;
 
 mod cluster;
+mod guest_script;
 mod listeners;
 
 pub use listeners::run;
