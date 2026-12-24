@@ -68,3 +68,10 @@ impl Drop for FakeTools {
         std::fs::remove_dir_all(&self.directory).ok();
     }
 }
+
+pub(crate) fn refusing_socket() -> (tokio::net::TcpSocket, std::net::SocketAddr) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let address = socket.local_addr().unwrap();
+    (socket, address)
+}
