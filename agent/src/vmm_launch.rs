@@ -7,6 +7,7 @@ use std::process::Command;
 
 use crate::firecracker::runtime::{
     jailer_args, jailer_chroot_base_dir, jailer_vm_root_dir, API_SOCKET_NAME, STAGED_BOOT_FILES,
+    STAGED_RESTORE_FILES, STATE_FILE_NAME,
 };
 use crate::vmm_unit::{
     grant_agent_access, grant_agent_search, is_valid_instance, is_vm_uid, staged_volume_path,
@@ -147,6 +148,14 @@ fn remove_jail(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn staged_files(dir: &Path) -> &'static [&'static str] {
+    if dir.join(STATE_FILE_NAME).exists() {
+        &STAGED_RESTORE_FILES
+    } else {
+        &STAGED_BOOT_FILES
+    }
+}
+
 fn prepare_jail(launch: &Launch) -> Result<PathBuf> {
     remove_jail(&launch.dir)?;
     let root = jailer_vm_root_dir(&launch.dir, &launch.instance);
@@ -156,7 +165,7 @@ fn prepare_jail(launch: &Launch) -> Result<PathBuf> {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(JAIL_DIR_MODE))
             .with_context(|| format!("Failed to open {dir:?} to the agent"))?;
     }
-    for name in STAGED_BOOT_FILES {
+    for name in staged_files(&launch.dir) {
         std::fs::rename(launch.dir.join(name), root.join(name))
             .with_context(|| format!("Failed to move {name} into the jail"))?;
     }

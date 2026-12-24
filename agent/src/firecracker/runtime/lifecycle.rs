@@ -7,17 +7,23 @@ use super::boot::{boot_vm, stage_boot_files, VmBootConfig};
 use super::jailer::{
     abort_failed_jailer, remove_chroot_dir, shutdown_guest, spawn_jailer, stop_jailer,
 };
+use super::snapshot::{restore_vm, stage_restore_files};
 use super::{
-    cgroup_path_for, jailer_id_for, jailer_id_in, jailer_vm_root_dir, FirecrackerRuntime,
-    GuestNetwork, VmHandle, VmSidecarMetadata, API_SOCKET_NAME, JAILER_BASE_DIR, METRICS_FILE_NAME,
-    TAP_PREFIX,
+    cgroup_path_for, chroot_dir_for, jailer_id_for, jailer_id_in, jailer_vm_root_dir,
+    FirecrackerRuntime, GuestNetwork, VmHandle, VmSidecarMetadata, API_SOCKET_NAME,
+    JAILER_BASE_DIR, METRICS_FILE_NAME, TAP_PREFIX,
 };
 use crate::spec::WorkloadSpec;
 use crate::vm_host;
 use crate::vmm_unit;
 
 impl FirecrackerRuntime {
-    pub async fn launch(&self, spec: &WorkloadSpec, rootfs_path: &Path) -> Result<String> {
+    pub async fn launch(
+        &self,
+        spec: &WorkloadSpec,
+        rootfs_path: &Path,
+        snapshot: Option<&Path>,
+    ) -> Result<String> {
         debug!(workload_id = %spec.workload_id, image = %spec.image, path = ?rootfs_path, stage = "launch", "Starting workload deploy");
 
         let jailer_id = jailer_id_for(&spec.workload_id);
@@ -93,7 +99,10 @@ impl FirecrackerRuntime {
             "Guest network configuration resolved"
         );
 
-        stage_boot_files(&chroot_dir, rootfs_path, jailer_uid).await?;
+        match snapshot {
+            Some(snapshot) => stage_restore_files(snapshot, &chroot_dir, jailer_uid).await?,
+            None => stage_boot_files(&chroot_dir, rootfs_path, jailer_uid).await?,
+        }
         let jailer_pid = spawn_jailer(&jailer_id, &chroot_dir, spec).await?;
         debug!(
             workload_id = %spec.workload_id,
@@ -109,14 +118,20 @@ impl FirecrackerRuntime {
             tap_device: tap_device.clone(),
             vsock_cid,
         };
-        let boot_result = boot_vm(
-            &boot_config,
-            bridge_iface.as_deref(),
-            spec,
-            guest_network.as_ref(),
-            jailer_uid,
-        )
-        .await;
+        let bridge = bridge_iface.as_deref();
+        let boot_result = match snapshot {
+            Some(_) => restore_vm(&boot_config, spec, jailer_uid).await,
+            None => {
+                boot_vm(
+                    &boot_config,
+                    bridge,
+                    spec,
+                    guest_network.as_ref(),
+                    jailer_uid,
+                )
+                .await
+            }
+        };
 
         let metrics_path = if let Err(e) = boot_result {
             debug!(workload_id = %spec.workload_id, error = %e, stage = "boot_vm_failed", "Firecracker boot failed, aborting jailer");
@@ -168,14 +183,25 @@ impl FirecrackerRuntime {
         Ok(spec.workload_id.clone())
     }
 
-    pub async fn remove(&self, workload_handle: &str) -> Result<()> {
+    pub async fn clean_up_failed_launch(&self, workload_id: &str) {
+        if !stop_jailer(&jailer_id_for(workload_id)).await {
+            return;
+        }
+        if let Err(e) = remove_chroot_dir(&chroot_dir_for(workload_id)).await {
+            warn!(workload_id = %workload_id, error = %e, "Failed to clean up after a failed launch");
+        }
+    }
+
+    pub async fn remove(&self, workload_handle: &str, graceful: bool) -> Result<()> {
         let removed = self.handles.lock().await.remove(workload_handle);
         let Some(handle) = removed else {
             return Ok(());
         };
 
-        if let Err(e) = shutdown_guest(&handle).await {
-            warn!(workload_id = %handle.workload_id, error = %e, "Graceful guest shutdown failed, forcing stop");
+        if graceful {
+            if let Err(e) = shutdown_guest(&handle).await {
+                warn!(workload_id = %handle.workload_id, error = %e, "Graceful guest shutdown failed, forcing stop");
+            }
         }
 
         let stopped = stop_jailer(&jailer_id_in(&handle.chroot_dir)).await;

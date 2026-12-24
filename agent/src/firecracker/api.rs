@@ -2,6 +2,8 @@ use anyhow::{Context, Result};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
+const RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub struct FirecrackerApiClient {
     socket_path: String,
 }
@@ -12,10 +14,20 @@ impl FirecrackerApiClient {
     }
 
     pub async fn put(&self, path: &str, body: &serde_json::Value) -> Result<()> {
+        self.send("PUT", path, body, RESPONSE_TIMEOUT).await
+    }
+
+    pub async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: &serde_json::Value,
+        limit: std::time::Duration,
+    ) -> Result<()> {
         let payload = serde_json::to_vec(body).context("Failed to serialize request body")?;
 
         let request = format!(
-            "PUT {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n",
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n",
             path = path,
             len = payload.len(),
         );
@@ -31,12 +43,9 @@ impl FirecrackerApiClient {
             .await
             .context("Failed to write HTTP request body")?;
 
-        let response = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            read_http_response(&mut stream),
-        )
-        .await
-        .context("Timed out waiting for Firecracker API response")??;
+        let response = tokio::time::timeout(limit, read_http_response(&mut stream))
+            .await
+            .context("Timed out waiting for Firecracker API response")??;
 
         let response_text = String::from_utf8_lossy(&response);
         let status_line = response_text

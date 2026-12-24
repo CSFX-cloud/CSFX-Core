@@ -14,13 +14,16 @@ use crate::runtime::{ExecSession, LogStream};
 use crate::spec::{WorkloadSpec, CPU_PERIOD_MICROS};
 use crate::vm_host;
 use jailer::{find_live_jailer_pid, jailer_unit_name, remove_chroot_dir};
+use snapshot::capture;
 use vsock::{connect_guest_vsock, read_volume_usage, vsock_log_stream};
 
 pub(crate) use jailer::jailer_args;
+pub(crate) use snapshot::STATE_FILE_NAME;
 
 mod boot;
 mod jailer;
 mod lifecycle;
+mod snapshot;
 mod vsock;
 
 pub(crate) const JAILER_BASE_DIR: &str = "/var/lib/csfx-agent/firecracker";
@@ -39,6 +42,12 @@ const JAIL_KERNEL_NAME: &str = "vmlinux";
 const JAIL_ROOTFS_NAME: &str = "rootfs.ext4";
 pub(crate) const STAGED_BOOT_FILES: [&str; 3] =
     [JAIL_KERNEL_NAME, JAIL_ROOTFS_NAME, METRICS_FILE_NAME];
+pub(crate) const STAGED_RESTORE_FILES: [&str; 4] = [
+    STATE_FILE_NAME,
+    snapshot::MEMORY_FILE_NAME,
+    JAIL_ROOTFS_NAME,
+    METRICS_FILE_NAME,
+];
 const GRACEFUL_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(40);
 const JAILER_APPEAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 const JAILER_POLL_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(20);
@@ -133,6 +142,7 @@ struct VmHandle {
     previous_cpu_sample: Arc<Mutex<Option<(std::time::Instant, u64)>>>,
 }
 
+#[derive(serde::Serialize)]
 pub(crate) struct GuestNetwork {
     pub(crate) ip: String,
     pub(crate) prefix: String,
@@ -201,6 +211,18 @@ impl FirecrackerRuntime {
         .with_context(|| format!("Timed out connecting to guest vsock port {port}"))?
     }
 
+    pub async fn guest_cid(&self, workload_handle: &str) -> Result<u32> {
+        let handles = self.handles.lock().await;
+        let handle = handles
+            .get(workload_handle)
+            .context("workload not running here")?;
+        Ok(handle.vsock_cid)
+    }
+
+    pub async fn capture(&self, workload_handle: &str, target: &Path) -> Result<()> {
+        capture(&chroot_dir_for(workload_handle), target).await
+    }
+
     async fn ensure_rg_network(
         &self,
         resource_group_id: &str,
@@ -264,7 +286,7 @@ impl FirecrackerRuntime {
 impl crate::runtime::Runtime for FirecrackerRuntime {
     async fn start_workload(&self, spec: &WorkloadSpec) -> Result<String> {
         let rootfs_path = self.rootfs(&spec.image).await?;
-        self.launch(spec, &rootfs_path).await
+        self.launch(spec, &rootfs_path, None).await
     }
 
     async fn inspect_status(&self, workload_handle: &str) -> Result<String> {
@@ -302,7 +324,7 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
     }
 
     async fn stop_workload(&self, workload_handle: &str) -> Result<()> {
-        self.remove(workload_handle).await
+        self.remove(workload_handle, true).await
     }
 
     async fn stats(&self, workload_handle: &str) -> Result<crate::runtime::ContainerStats> {
