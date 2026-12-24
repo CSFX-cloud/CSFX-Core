@@ -17,6 +17,7 @@ pub struct Model {
     pub master_key_secret_encrypted: Option<Vec<u8>>,
     pub organization_id: Option<Uuid>,
     pub resource_group_id: Option<Uuid>,
+    pub managed_service_id: Option<Uuid>,
     pub created_at: chrono::NaiveDateTime,
     pub updated_at: Option<chrono::NaiveDateTime>,
 }

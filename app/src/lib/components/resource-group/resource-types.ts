@@ -14,6 +14,7 @@ export const RESOURCE_TYPES = [
     { key: "docker-container", service: "docker-containers", category: "containers", label: "Docker Containers", description: "Deploy a single container." },
     { key: "container-registry", service: "container-registry", category: "containers", label: "Container Registry", description: "Store and share container images for your deployments." },
     { key: "docker-compose", service: "docker-compose", category: "containers", label: "Docker Compose", description: "Deploy related containers as one stack." },
+    { key: "kubernetes", service: "kubernetes", category: "containers", label: "Kubernetes", description: "Run an RKE2 cluster on isolated microVMs." },
     { key: "bucket", service: "object-storage", category: "storage", label: "Object Storage", description: "S3-compatible buckets for files and backups." },
     { key: "volume", service: "block-storage", category: "storage", label: "Block Storage", description: "Attach a volume to a VM or container." },
     { key: "key-vault", service: "key-vault", category: "security", label: "Key Vault", description: "Store secrets that resources read at start." },

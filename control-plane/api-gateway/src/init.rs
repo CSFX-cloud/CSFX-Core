@@ -140,6 +140,18 @@ pub async fn initialize_database(
             "manage",
             "Create, update, and delete resource groups",
         ),
+        (
+            "kubernetes.view",
+            "kubernetes",
+            "view",
+            "View kubernetes clusters",
+        ),
+        (
+            "kubernetes.manage",
+            "kubernetes",
+            "manage",
+            "Create, scale and delete kubernetes clusters",
+        ),
         ("logs.view", "logs", "view", "View system and service logs"),
         (
             "logs.manage",
@@ -333,6 +345,8 @@ pub async fn initialize_database(
             "secrets.manage",
             "vaults.create",
             "secrets.grant",
+            "kubernetes.view",
+            "kubernetes.manage",
         ];
         for perm_name in operator_perms {
             if let Some(perm_id) = permission_map.get(perm_name) {
@@ -381,6 +395,7 @@ pub async fn initialize_database(
             "logs.view",
             "buckets.view",
             "secrets.view",
+            "kubernetes.view",
         ];
         for perm_name in viewer_perms {
             if let Some(perm_id) = permission_map.get(perm_name) {

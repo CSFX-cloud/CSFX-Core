@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
-use crate::cgroup_stats::{read_cpu_usage_percent, read_memory_usage_bytes, service_cgroup_path};
+use crate::cgroup_stats::{read_process_cpu_usage_percent, read_process_memory_bytes};
 use crate::firecracker::rootfs::RootfsBuilder;
 use crate::firecracker::site_registry::SiteRegistry;
 use crate::rg_dns_process::RgDnsProcessSupervisor;
@@ -16,8 +16,8 @@ use crate::vm_host;
 use crate::vmm_unit;
 use boot::{boot_vm, stage_boot_files};
 use jailer::{
-    abort_failed_jailer, find_live_jailer_pid, jailer_unit_name, remove_chroot_dir, shutdown_guest,
-    spawn_jailer, stop_jailer,
+    abort_failed_jailer, find_live_jailer_pid, remove_chroot_dir, shutdown_guest, spawn_jailer,
+    stop_jailer,
 };
 use vsock::{connect_guest_vsock, read_volume_usage, vsock_log_stream};
 
@@ -126,7 +126,6 @@ struct VmHandle {
     tap_device: String,
     vsock_cid: u32,
     resource_group_id: Option<String>,
-    cgroup_path: PathBuf,
     metrics_path: PathBuf,
     previous_cpu_sample: Arc<Mutex<Option<(std::time::Instant, u64)>>>,
 }
@@ -358,7 +357,6 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
             VmHandle {
                 workload_id: spec.workload_id.clone(),
                 jailer_pid,
-                cgroup_path: cgroup_path_for(&jailer_id),
                 metrics_path,
                 chroot_dir,
                 tap_device,
@@ -457,20 +455,21 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
     }
 
     async fn stats(&self, workload_handle: &str) -> Result<crate::runtime::ContainerStats> {
-        let (cgroup_path, previous_cpu_sample, metrics_path, chroot_dir) = {
+        let (jailer_pid, previous_cpu_sample, metrics_path, chroot_dir) = {
             let handles = self.handles.lock().await;
             let Some(handle) = handles.get(workload_handle) else {
                 return Ok(crate::runtime::ContainerStats::default());
             };
             (
-                handle.cgroup_path.clone(),
+                handle.jailer_pid,
                 Arc::clone(&handle.previous_cpu_sample),
                 handle.metrics_path.clone(),
                 handle.chroot_dir.clone(),
             )
         };
-        let cpu_usage_percent = read_cpu_usage_percent(&cgroup_path, &previous_cpu_sample).await;
-        let memory_usage_bytes = read_memory_usage_bytes(&cgroup_path).await;
+        let cpu_usage_percent =
+            read_process_cpu_usage_percent(jailer_pid, &previous_cpu_sample).await;
+        let memory_usage_bytes = read_process_memory_bytes(jailer_pid).await;
 
         let (network_rx_bytes, network_tx_bytes) = read_network_bytes(&metrics_path).await.unzip();
         let volume_usage = read_volume_usage(&chroot_dir, workload_handle).await;
@@ -519,7 +518,6 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
             let handle = VmHandle {
                 workload_id: workload_id.clone(),
                 jailer_pid,
-                cgroup_path: cgroup_path_for(&jailer_id),
                 metrics_path,
                 chroot_dir,
                 tap_device: sidecar.tap_device,
@@ -576,10 +574,6 @@ async fn read_metrics_fifo_nonblocking(metrics_path: &Path) -> Option<String> {
     let mut content = String::new();
     file.read_to_string(&mut content).await.ok()?;
     Some(content)
-}
-
-fn cgroup_path_for(jailer_id: &str) -> PathBuf {
-    service_cgroup_path(&jailer_unit_name(jailer_id))
 }
 
 async fn apply_port_dnat(workload_id: &str, guest_ip: &str, spec: &WorkloadSpec) -> Result<()> {

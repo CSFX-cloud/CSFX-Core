@@ -242,6 +242,7 @@ pub async fn insert_volume(
         mapped_device: Set(None),
         organization_id: Set(None),
         resource_group_id: Set(None),
+        managed_service_id: Set(None),
         created_at: Set(chrono::Utc::now().naive_utc()),
         updated_at: Set(None),
         ..Default::default()
@@ -267,6 +268,7 @@ pub async fn insert_volume_in_group(db: &DatabaseConnection, group: Option<Uuid>
     entity::entities::volumes::ActiveModel {
         id: Set(id),
         resource_group_id: Set(group),
+        managed_service_id: Set(None),
         ..Default::default()
     }
     .update(db)
@@ -303,6 +305,7 @@ pub async fn insert_bucket_in_group(db: &DatabaseConnection, group: Option<Uuid>
         master_key_secret_encrypted: Set(None),
         organization_id: Set(None),
         resource_group_id: Set(group),
+        managed_service_id: Set(None),
         created_at: Set(chrono::Utc::now().naive_utc()),
         updated_at: Set(None),
     }

@@ -205,6 +205,7 @@ async fn stale_pending_buckets_are_reaped() {
         master_key_secret_encrypted: Set(None),
         organization_id: Set(None),
         resource_group_id: Set(None),
+        managed_service_id: Set(None),
         created_at: Set((Utc::now() - Duration::hours(1)).naive_utc()),
         updated_at: Set(None),
     }

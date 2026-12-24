@@ -349,5 +349,6 @@ async fn run_nft(args: &[&str]) -> Result<()> {
     Ok(())
 }
 
+pub mod services;
 #[cfg(test)]
 mod tests;

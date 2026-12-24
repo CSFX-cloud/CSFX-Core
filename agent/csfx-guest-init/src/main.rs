@@ -11,6 +11,7 @@ mod lifecycle;
 mod logs;
 mod mmds;
 mod network;
+mod profile;
 mod pty;
 mod usage;
 mod volumes;
@@ -62,6 +63,8 @@ async fn run() -> Result<()> {
         "Mounting pseudo filesystems"
     );
     mount_pseudo_filesystems();
+
+    bring_up_interface("lo").context("Failed to bring up the loopback interface")?;
 
     debug!(
         stage = "bring_up_interface",

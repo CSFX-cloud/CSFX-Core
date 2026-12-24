@@ -130,6 +130,7 @@ async fn main() {
     tracing::info!("starting ingress synchronization");
     ingress_sync::spawn(state.db_conn.clone());
     gateway_reconciler::spawn(state.clone());
+    api_gateway::managed_services::spawn(state.clone());
     api_gateway::secret_rotation::spawn(state.clone());
     api_gateway::audit_forward::spawn(state.db_conn.clone());
 

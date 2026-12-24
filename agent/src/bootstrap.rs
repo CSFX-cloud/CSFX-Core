@@ -86,6 +86,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
 
     spawn_inbound_server(&runtimes, &workloads, &api_client, agent_id);
     journal::spawn(api_client.clone());
+    crate::rg_services::spawn_health_checks();
     let assignment_signal = agent_stream::spawn(gateway_url, api_key.clone(), agent_id);
 
     let reconciler = Reconciler {

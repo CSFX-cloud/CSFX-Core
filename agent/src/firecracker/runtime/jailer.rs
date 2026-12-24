@@ -20,10 +20,6 @@ fn legacy_jailer_unit_name(jailer_id: &str) -> String {
     format!("csfx-jailer-{jailer_id}")
 }
 
-pub(super) fn jailer_unit_name(jailer_id: &str) -> String {
-    VmmKind::Firecracker.unit_name(jailer_id)
-}
-
 pub(super) async fn stop_jailer(jailer_id: &str) -> bool {
     let stopped = vmm_unit::stop(
         VmmKind::Firecracker,

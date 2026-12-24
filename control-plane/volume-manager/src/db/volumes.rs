@@ -50,6 +50,7 @@ pub async fn create(
         mapped_device: Set(None),
         organization_id: Set(None),
         resource_group_id: Set(req.resource_group_id),
+        managed_service_id: Set(req.managed_service_id),
         created_at: Set(Utc::now().naive_utc()),
         updated_at: Set(None),
         node_local: Set(node_local),
@@ -240,6 +241,7 @@ pub async fn list_snapshots(
 pub fn into_response(m: volumes::Model) -> VolumeResponse {
     VolumeResponse {
         id: m.id,
+        managed_service_id: m.managed_service_id,
         name: m.name,
         size_gb: m.size_gb,
         pool: m.pool,

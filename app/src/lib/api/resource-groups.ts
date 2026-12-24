@@ -60,6 +60,7 @@ export interface VolumeUsage {
 }
 
 export interface Volume {
+    managed_service_id?: string | null;
     id: string;
     name: string;
     size_gb: number;
@@ -119,6 +120,7 @@ export interface UpdateBucketRequest {
 }
 
 export interface Workload {
+    managed_service_id?: string | null;
     id: string;
     name: string;
     image: string;
@@ -318,6 +320,9 @@ export async function createVpnConfig(id: string): Promise<{ blob: Blob; filenam
     const filename = (response.headers.get('content-disposition') ?? '').match(/filename="([^"]+)"/)?.[1] ?? 'csfx-vpn.conf';
     return { blob: await response.blob(), filename };
 }
+
+export const userOwned = <T extends { managed_service_id?: string | null }>(items: T[]) =>
+    items.filter((item) => !item.managed_service_id);
 
 export const listResourceGroupWorkloads = (rgId: string) =>
     api<Workload[]>('GET', `/resource-groups/${rgId}/workloads`);

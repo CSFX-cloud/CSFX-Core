@@ -195,6 +195,7 @@ pub async fn import_volume(
         size_gb: query.size_gb,
         pool: query.pool,
         resource_group_id: query.resource_group_id,
+        managed_service_id: None,
     };
     match state
         .volume_service

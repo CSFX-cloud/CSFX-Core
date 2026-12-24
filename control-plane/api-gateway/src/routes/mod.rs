@@ -32,6 +32,8 @@ pub mod image_resolution;
 pub mod ingress;
 pub mod ingress_auth;
 pub mod ingress_gateways;
+pub mod kubernetes;
+pub mod kubernetes_nodes;
 pub mod logs;
 pub mod master_scheduling;
 pub mod masters;
@@ -48,6 +50,7 @@ pub mod resource_group_site_links;
 pub mod resource_groups;
 pub mod roles;
 pub mod s3_proxy;
+pub mod services;
 pub mod settings;
 pub mod setup;
 pub mod site_usage;
@@ -201,6 +204,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(ceph_storage::ceph_agent_routes())
         .merge(agent_logs::agent_logs_routes())
         .merge(resource_group_agent::resource_groups_agent_routes())
+        .merge(services::service_agent_routes())
         .merge(agent_stream::agent_stream_routes())
         .merge(traces::traces_agent_routes());
 
@@ -230,6 +234,9 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(events::events_routes())
         .merge(resource_groups::resource_groups_routes())
         .merge(resource_group_site_links::resource_group_site_link_routes())
+        .merge(services::service_routes())
+        .merge(kubernetes::kubernetes_routes())
+        .merge(kubernetes_nodes::kubernetes_node_routes())
         .merge(ingress::ingress_routes_router())
         .merge(ingress_gateways::ingress_gateways_router())
         .merge(dns_records::dns_records_router())

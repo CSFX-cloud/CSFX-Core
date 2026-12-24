@@ -1,4 +1,5 @@
 import type { Gateway } from "$lib/api/ingress";
+import type { Cluster } from "$lib/api/kubernetes";
 import type { Bucket, Volume, Workload } from "$lib/api/resource-groups";
 import { formatBytes } from "$lib/utils/format";
 import type { Registry } from "$lib/api/registries";
@@ -21,7 +22,8 @@ export type ResourceItem =
     | { kind: "bucket"; data: Bucket }
     | { kind: "vault"; data: Vault }
     | { kind: "site"; data: SiteSummary }
-    | { kind: "registry"; data: Registry };
+    | { kind: "registry"; data: Registry }
+    | { kind: "cluster"; data: Cluster };
 
 export function groupWorkloadsByStack(items: Workload[]): ResourceItem[] {
     const standalone: Workload[] = [];
@@ -57,6 +59,7 @@ export function buildResourceItems(
     vaults: Vault[],
     sites: SiteSummary[],
     registries: Registry[],
+    clusters: Cluster[] = [],
 ): ResourceItem[] {
     return [
         ...groupWorkloadsByStack(workloads),
@@ -65,6 +68,7 @@ export function buildResourceItems(
         ...vaults.map((data): ResourceItem => ({ kind: "vault", data })),
         ...sites.map((data): ResourceItem => ({ kind: "site", data })),
         ...registries.map((data): ResourceItem => ({ kind: "registry", data })),
+        ...clusters.map((data): ResourceItem => ({ kind: "cluster", data })),
     ];
 }
 
@@ -75,7 +79,7 @@ function matchesTab(item: ResourceItem, tab: ResourceTab): boolean {
         case "compute":
             return item.kind === "vm" || item.kind === "site";
         case "containers":
-            return item.kind === "container" || item.kind === "stack" || item.kind === "registry";
+            return item.kind === "container" || item.kind === "stack" || item.kind === "registry" || item.kind === "cluster";
         case "storage":
             return item.kind === "volume" || item.kind === "bucket";
         case "security":

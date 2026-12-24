@@ -23,6 +23,12 @@ pub const CONCURRENT_INDEXES: &[ConcurrentIndex] = &[
                      WHERE status = 'pending' AND assigned_agent_id IS NULL",
         unique: false,
     },
+    ConcurrentIndex {
+        name: "uq_workloads_managed_service_name",
+        definition: "ON workloads (managed_service_id, name) \
+                     WHERE managed_service_id IS NOT NULL AND replaces_workload_id IS NULL",
+        unique: true,
+    },
 ];
 
 async fn is_invalid(db: &DatabaseConnection, name: &str) -> Result<bool, DbErr> {

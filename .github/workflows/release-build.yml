@@ -210,6 +210,32 @@ jobs:
             csfx-cp-${{ matrix.binary }}-${{ matrix.arch }}.sha256
           retention-days: 7
 
+  build-node-image:
+    name: Build Kubernetes node image
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: agent/rke2-node
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+          push: true
+          tags: ghcr.io/csfx-cloud/csfx-rke2-node:${{ needs.prepare.outputs.version }}
+
   sbom:
     name: SBOM
     needs: prepare
@@ -218,7 +244,7 @@ jobs:
   attach-binaries-release:
     name: Attach binaries to release
     runs-on: ubuntu-latest
-    needs: [prepare, build-binaries, build-cp-binaries, build-frontend, sbom]
+    needs: [prepare, build-binaries, build-cp-binaries, build-frontend, build-node-image, sbom]
     steps:
       - uses: actions/checkout@v7
 

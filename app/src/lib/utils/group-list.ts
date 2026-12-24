@@ -1,4 +1,4 @@
-import { listBuckets, listResourceGroups, listVolumes, listWorkloads, type ResourceGroup } from "$lib/api/resource-groups";
+import { listBuckets, listResourceGroups, listVolumes, listWorkloads, userOwned, type ResourceGroup } from "$lib/api/resource-groups";
 import { ATTENTION_OPTION } from "$lib/components/design-system/filter-select.svelte";
 import type { SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
 import { pluralize } from "$lib/utils/format";
@@ -45,7 +45,7 @@ export function groupRow(group: ResourceGroup, all: ResourceInventory): GroupLis
 }
 
 export async function loadGroupList(): Promise<GroupList> {
-    const [groups, lists] = await Promise.all([listResourceGroups(), Promise.allSettled([listWorkloads(), listVolumes(), listBuckets()])]);
+    const [groups, lists] = await Promise.all([listResourceGroups(), Promise.allSettled([listWorkloads().then(userOwned), listVolumes().then(userOwned), listBuckets()])]);
     const [workloads, volumes, buckets] = lists;
     const all = { workloads: settledList(workloads), volumes: settledList(volumes), buckets: settledList(buckets) };
     return { rows: groups.map((group) => groupRow(group, all)), complete: lists.every((result) => result.status === "fulfilled") };

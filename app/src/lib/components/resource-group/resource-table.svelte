@@ -18,6 +18,8 @@
     } from "$lib/api/resource-groups";
     import { deleteRegistry, type Registry } from "$lib/api/registries";
     import { deleteSite, redeploySite, type SiteSummary } from "$lib/api/sites";
+    import { deleteCluster, type Cluster } from "$lib/api/kubernetes";
+    import { statusTone } from "$lib/utils/tone";
     import { deleteVault, type Vault } from "$lib/api/vaults";
     import { ROLLOUT_STEPS, rolloutStep } from "$lib/utils/rollout";
     import { buildResourceItems, filterResources, itemStatus, searchResources, workloadHref, type ResourceItem, type ResourceTab } from "$lib/utils/resource-items";
@@ -74,6 +76,7 @@
         vaults: Vault[];
         sites: SiteSummary[];
         registries: Registry[];
+        clusters: Cluster[];
         gateways: Gateway[];
         nodeNames: Map<string, string>;
         owners: Map<string, string>;
@@ -81,7 +84,7 @@
         onError: (message: string) => void;
     };
 
-    let { groupId, groupName, base, workloads, volumes, buckets, vaults, sites, registries, gateways, nodeNames, owners, onChanged, onError }: Props = $props();
+    let { groupId, groupName, base, workloads, volumes, buckets, vaults, sites, registries, gateways, clusters, nodeNames, owners, onChanged, onError }: Props = $props();
 
     let view = $state("");
     let kindFilter = $state("");
@@ -94,7 +97,7 @@
     let deleteDialog = $state<DeleteDialog | null>(null);
     let scopeBackup = $state<ScopeBackup | null>(null);
 
-    const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries));
+    const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries, clusters));
     const viewTab = $derived<ResourceTab>(view === "" ? "all" : (view as ResourceTab));
     const statuses = $derived(statusOptions(allResources.map(itemStatus)));
     const visible = $derived(
@@ -141,7 +144,7 @@
     }
 
     function inventory(): GroupInventory {
-        return { workloads, volumes, buckets, vaults, sites, registries, gateways };
+        return { workloads, volumes, buckets, vaults, sites, registries, gateways, clusters };
     }
 
     function requestDelete(name: string, preview: DeletePreview, remove: () => Promise<unknown>) {
@@ -305,6 +308,23 @@
                                 detail="Soft delete {item.data.soft_delete_days} days"
                                 createdAt={item.data.created_at}
                                 onDelete={() => requestSimpleDelete({ type: "Vault", name: item.data.name, status: item.data.sealed ? "sealed" : "active" }, () => deleteVault(item.data.resource_group_id, item.data.id))}
+                            />
+                        {:else if item.kind === "cluster"}
+                            <SimpleResourceRow
+                                name={item.data.name}
+                                kind="Kubernetes cluster"
+                                service="kubernetes"
+                                openIcon={ExternalLink}
+                                href="{base}/kubernetes/{item.data.id}"
+                                tone={statusTone(item.data.status) || "warning"}
+                                badgeLabel={item.data.status}
+                                id={item.data.id}
+                                owner={owners.get(item.data.id)}
+                                selected={selection.has(itemKey(item))}
+                                onSelect={() => toggleItem(item)}
+                                detail="{item.data.mode} \u00b7 {item.data.version}"
+                                createdAt={item.data.created_at}
+                                onDelete={() => requestSimpleDelete({ type: "Kubernetes cluster", name: item.data.name, status: item.data.status }, () => deleteCluster(groupId, item.data.id))}
                             />
                         {:else if item.kind === "registry"}
                             <SimpleResourceRow

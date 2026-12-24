@@ -237,6 +237,7 @@ fn stack_service_request(
         ports: service.ports.clone(),
         volume_mounts: stack_volume_mounts(service, volume_ids),
         bucket_bindings: None,
+        managed_service_id: None,
         resource_group_id: Some(resource_group_id),
         stack_id: Some(stack_id),
         service_name: Some(service.service_name.clone()),

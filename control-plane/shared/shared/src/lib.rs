@@ -14,6 +14,7 @@ pub mod images;
 pub mod internal_auth;
 pub mod leader;
 pub mod log_writer;
+pub mod managed_service_status;
 pub mod master_scheduling;
 pub mod ntfy;
 pub mod observability;
