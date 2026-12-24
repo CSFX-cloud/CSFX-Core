@@ -18,11 +18,12 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use super::cluster::{error, internal, ApiError};
-use super::functions::{authorize_secrets, load, FunctionResponse};
+use super::functions::{authorize_secrets, bad_request, load, FunctionResponse};
 use super::image_resolution;
 use super::workloads::ensure_image_allowed;
 use crate::{
     auth::rbac::{CanManageResourceGroups, CanViewResourceGroups},
+    functions::source::{self, Source, SourceChanges, SourceError},
     AppState,
 };
 
@@ -37,6 +38,7 @@ const MAX_IMAGE_LENGTH: usize = 512;
 struct DeployRequest {
     code_base64: Option<String>,
     image: Option<String>,
+    source: Option<SourceChanges>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -64,19 +66,35 @@ struct VersionResponse {
     active: bool,
 }
 
-fn artifact(runtime: FunctionRuntime, request: DeployRequest) -> Result<Artifact, &'static str> {
-    let standard_image = match runtime {
-        FunctionRuntime::Nodejs => NODEJS_IMAGE,
-        FunctionRuntime::Python => PYTHON_IMAGE,
-        FunctionRuntime::Image => return custom_image(request),
-    };
-    if request.image.is_some() {
-        return Err("only image functions accept an image");
+enum Upload {
+    Code(Vec<u8>),
+    Image(String),
+}
+
+impl Upload {
+    fn parse(request: DeployRequest) -> Result<Self, &'static str> {
+        match (request.code_base64, request.image) {
+            (Some(code), None) => STANDARD
+                .decode(code)
+                .map(Self::Code)
+                .map_err(|_| "code_base64 is not valid base64"),
+            (None, Some(image)) => Ok(Self::Image(image)),
+            _ => Err("set either code_base64, source or image"),
+        }
     }
-    let code = request.code_base64.ok_or("code_base64 is required")?;
-    let code = STANDARD
-        .decode(code)
-        .map_err(|_| "code_base64 is not valid base64")?;
+}
+
+fn artifact(runtime: FunctionRuntime, upload: Upload) -> Result<Artifact, &'static str> {
+    match (runtime, upload) {
+        (FunctionRuntime::Nodejs, Upload::Code(code)) => zip_artifact(NODEJS_IMAGE, code),
+        (FunctionRuntime::Python, Upload::Code(code)) => zip_artifact(PYTHON_IMAGE, code),
+        (FunctionRuntime::Image, Upload::Image(image)) => custom_image(&image),
+        (FunctionRuntime::Image, Upload::Code(_)) => Err("image functions do not accept code"),
+        _ => Err("only image functions accept an image"),
+    }
+}
+
+fn zip_artifact(image: &str, code: Vec<u8>) -> Result<Artifact, &'static str> {
     if code.len() > MAX_CODE_BYTES {
         return Err("the function code exceeds 10 MiB");
     }
@@ -84,16 +102,12 @@ fn artifact(runtime: FunctionRuntime, request: DeployRequest) -> Result<Artifact
         return Err("the function code must be a zip file");
     }
     Ok(Artifact {
-        image: standard_image.to_string(),
+        image: image.to_string(),
         code: Some(code),
     })
 }
 
-fn custom_image(request: DeployRequest) -> Result<Artifact, &'static str> {
-    if request.code_base64.is_some() {
-        return Err("image functions do not accept code");
-    }
-    let image = request.image.ok_or("image is required")?;
+fn custom_image(image: &str) -> Result<Artifact, &'static str> {
     let image = image.trim();
     if image.is_empty() || image.len() > MAX_IMAGE_LENGTH || image.contains("://") {
         return Err("image is not a valid container image");
@@ -137,6 +151,64 @@ async fn list_versions(
             })
             .collect(),
     ))
+}
+
+fn source_error(failure: SourceError) -> ApiError {
+    match failure {
+        SourceError::Write(_) => internal(failure),
+        _ => bad_request(&failure.to_string()),
+    }
+}
+
+async fn on_worker<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SourceError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(internal)?
+        .map_err(source_error)
+}
+
+async fn stored_code(
+    state: &AppState,
+    function_id: Uuid,
+    version_id: Uuid,
+) -> Result<Vec<u8>, ApiError> {
+    function_versions::Entity::find_by_id(version_id)
+        .filter(function_versions::Column::FunctionId.eq(function_id))
+        .one(&state.db_conn)
+        .await
+        .map_err(internal)?
+        .and_then(|version| version.code)
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "the version has no code"))
+}
+
+async fn show_source(
+    CanManageResourceGroups(_claims): CanManageResourceGroups,
+    State(state): State<AppState>,
+    Path((group_id, function_id, version_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<Json<Source>, ApiError> {
+    load(&state, group_id, function_id).await?;
+    let code = stored_code(&state, function_id, version_id).await?;
+    on_worker(move || source::read(&code)).await.map(Json)
+}
+
+async fn apply_changes(
+    state: &AppState,
+    function: &functions::Model,
+    changes: SourceChanges,
+) -> Result<Vec<u8>, ApiError> {
+    if changes.base_version_id != function.current_version_id {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "another version became active in the meantime",
+        ));
+    }
+    let base = match changes.base_version_id {
+        Some(version_id) => Some(stored_code(state, function.id, version_id).await?),
+        None => None,
+    };
+    on_worker(move || source::build(base.as_deref(), &changes)).await
 }
 
 async fn next_number(db: &impl ConnectionTrait, function_id: Uuid) -> Result<i32, DbErr> {
@@ -210,8 +282,11 @@ async fn deploy_version(
     let function = load(&state, group_id, function_id).await?;
     let runtime = FunctionRuntime::parse(&function.runtime)
         .ok_or_else(|| internal("stored function runtime is unknown"))?;
-    let mut artifact =
-        artifact(runtime, request).map_err(|message| error(StatusCode::BAD_REQUEST, message))?;
+    let upload = match request.source {
+        Some(changes) => Upload::Code(apply_changes(&state, &function, changes).await?),
+        None => Upload::parse(request).map_err(bad_request)?,
+    };
+    let mut artifact = artifact(runtime, upload).map_err(bad_request)?;
     if runtime == FunctionRuntime::Image {
         ensure_image_allowed(&artifact.image, group_id)?;
         artifact.image = image_resolution::resolve(&state, group_id, &artifact.image).await;
@@ -261,39 +336,50 @@ pub(super) fn routes(function: &str) -> Router<AppState> {
             &format!("{function}/versions/{{version_id}}/promote"),
             post(promote_version),
         )
+        .route(
+            &format!("{function}/versions/{{version_id}}/source"),
+            get(show_source),
+        )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn request(code: Option<&[u8]>, image: Option<&str>) -> DeployRequest {
-        DeployRequest {
+    fn upload(code: Option<&[u8]>, image: Option<&str>) -> Result<Upload, &'static str> {
+        Upload::parse(DeployRequest {
             code_base64: code.map(|code| STANDARD.encode(code)),
             image: image.map(str::to_string),
-        }
+            source: None,
+        })
     }
 
     #[test]
     fn code_must_be_a_small_zip() {
-        let node = FunctionRuntime::Nodejs;
-        let stored = artifact(node, request(Some(b"PK\x03\x04rest"), None)).unwrap();
-        assert_eq!(stored.image, NODEJS_IMAGE);
-        assert!(artifact(node, request(Some(b"plain"), None)).is_err());
-        assert!(artifact(node, request(None, None)).is_err());
-        assert!(artifact(node, request(Some(ZIP_MAGIC), Some("x"))).is_err());
+        let deploy = |code: &[u8]| artifact(FunctionRuntime::Nodejs, Upload::Code(code.to_vec()));
+        assert_eq!(deploy(b"PK\x03\x04rest").unwrap().image, NODEJS_IMAGE);
+        assert!(deploy(b"plain").is_err());
         let mut large = ZIP_MAGIC.to_vec();
         large.resize(MAX_CODE_BYTES + 1, 0);
-        assert!(artifact(node, request(Some(&large), None)).is_err());
+        assert!(deploy(&large).is_err());
+    }
+
+    #[test]
+    fn uploads_hold_either_code_or_an_image() {
+        assert!(upload(None, None).is_err());
+        assert!(upload(Some(ZIP_MAGIC), Some("x")).is_err());
+        let image = upload(None, Some("x")).unwrap();
+        assert!(artifact(FunctionRuntime::Python, image).is_err());
+        let code = upload(Some(ZIP_MAGIC), None).unwrap();
+        assert!(artifact(FunctionRuntime::Image, code).is_err());
     }
 
     #[test]
     fn image_functions_take_only_registry_images() {
-        let image = FunctionRuntime::Image;
-        assert!(artifact(image, request(None, Some("ghcr.io/a/b:1"))).is_ok());
+        let deploy = |image: &str| artifact(FunctionRuntime::Image, Upload::Image(image.into()));
+        assert!(deploy("ghcr.io/a/b:1").is_ok());
         for bad in ["", "bucket://x/y", "https://x/y"] {
-            assert!(artifact(image, request(None, Some(bad))).is_err(), "{bad}");
+            assert!(deploy(bad).is_err(), "{bad}");
         }
-        assert!(artifact(image, request(Some(ZIP_MAGIC), Some("x"))).is_err());
     }
 }

@@ -8,6 +8,7 @@ pub mod quota;
 pub mod request;
 pub mod rotation;
 pub mod schedules;
+pub mod source;
 mod spec;
 mod warm;
 
