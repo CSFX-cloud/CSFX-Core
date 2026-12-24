@@ -1,3 +1,4 @@
+import { listFunctions, type ServerlessFunction } from "$lib/api/functions";
 import { listGateways, type Gateway } from "$lib/api/ingress";
 import { listRegistries, type Registry } from "$lib/api/registries";
 import {
@@ -25,6 +26,7 @@ export interface GroupInventory extends ResourceInventory {
     vaults: Vault[];
     sites: SiteSummary[];
     registries: Registry[];
+    functions: ServerlessFunction[];
     gateways: Gateway[];
 }
 
@@ -51,16 +53,17 @@ export function displayName(workload: Workload): string {
 }
 
 export async function loadGroupInventory(groupId: string): Promise<GroupInventory> {
-    const [workloads, volumes, buckets, vaults, sites, registries, gateways] = await Promise.all([
+    const [workloads, volumes, buckets, vaults, sites, registries, functions, gateways] = await Promise.all([
         listResourceGroupWorkloads(groupId),
         listResourceGroupVolumes(groupId),
         listResourceGroupBuckets(groupId),
         listVaults(groupId).catch((): Vault[] => []),
         listSites(groupId).catch((): SiteSummary[] => []),
         listRegistries(groupId).catch((): Registry[] => []),
+        listFunctions(groupId).catch((): ServerlessFunction[] => []),
         listGateways(groupId),
     ]);
-    return { workloads, volumes, buckets, vaults, sites, registries, gateways };
+    return { workloads, volumes, buckets, vaults, sites, registries, functions, gateways };
 }
 
 function workloadEntry(workload: Workload): DeleteEntry {
@@ -75,6 +78,7 @@ function inventoryEntries(inventory: GroupInventory): DeleteEntry[] {
         ...inventory.vaults.map((vault): DeleteEntry => ({ type: "Vault", name: vault.name, status: vault.sealed ? "sealed" : "active" })),
         ...inventory.sites.map((site): DeleteEntry => ({ type: "Web app", name: site.name, status: site.latest?.status ?? "no deployment" })),
         ...inventory.registries.map((registry): DeleteEntry => ({ type: "Registry", name: registry.name, status: "active" })),
+        ...inventory.functions.map((fn): DeleteEntry => ({ type: "Function", name: fn.name, status: fn.current_version_id ? "active" : "no version" })),
         ...inventory.gateways.map((gateway): DeleteEntry => ({ type: "Gateway", name: gateway.name, status: gateway.status ?? "unknown" })),
     ];
 }

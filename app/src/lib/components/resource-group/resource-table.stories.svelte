@@ -24,6 +24,7 @@
 			buckets={withResources ? sampleBuckets : []}
 			vaults={[]}
 			sites={[]}
+			functions={[]}
 			registries={[]}
 			gateways={[]}
 			{nodeNames}

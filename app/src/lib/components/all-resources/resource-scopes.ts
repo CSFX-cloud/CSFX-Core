@@ -1,4 +1,4 @@
-import { Box, Cpu, Database, Globe, HardDrive, Route, AppWindow, type Icon } from "@lucide/svelte";
+import { Box, Cpu, Database, Globe, HardDrive, Route, AppWindow, Zap, type Icon } from "@lucide/svelte";
 import type { Component } from "svelte";
 
 export interface ResourceScope {
@@ -38,6 +38,15 @@ export const RESOURCE_SCOPES = {
         emptyTitle: "No web apps yet.",
         emptyText: "Web apps live inside a resource group and deploy from a Git repository.",
         addLabel: "Create web app",
+    },
+    functions: {
+        title: "Functions",
+        description: "Functions across all resource groups",
+        services: ["functions"],
+        icon: Zap,
+        emptyTitle: "No functions yet.",
+        emptyText: "Functions live inside a resource group and run only while they are called.",
+        addLabel: "Create function",
     },
     buckets: {
         title: "Buckets",

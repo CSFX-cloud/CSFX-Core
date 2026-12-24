@@ -1,4 +1,5 @@
 import { getContext, setContext } from "svelte";
+import type { ServerlessFunction } from "$lib/api/functions";
 import type { Gateway } from "$lib/api/ingress";
 import { getResourceGroup, type Bucket, type ResourceGroup, type Volume, type Workload } from "$lib/api/resource-groups";
 import type { Registry } from "$lib/api/registries";
@@ -22,6 +23,7 @@ export class ResourceGroupState {
     vaults = $state<Vault[]>([]);
     sites = $state<SiteSummary[]>([]);
     registries = $state<Registry[]>([]);
+    functions = $state<ServerlessFunction[]>([]);
     creators = $state(new Map<string, string>());
     users = $state<OrganizationUser[]>([]);
     loading = $state(true);
@@ -74,6 +76,7 @@ export class ResourceGroupState {
                 vaults: this.vaults,
                 sites: this.sites,
                 registries: this.registries,
+                functions: this.functions,
             } = inventory);
             return true;
         } catch (e) {

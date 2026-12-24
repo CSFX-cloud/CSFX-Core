@@ -1,3 +1,4 @@
+import type { ServerlessFunction } from "$lib/api/functions";
 import type { Gateway } from "$lib/api/ingress";
 import type { Bucket, Volume, Workload } from "$lib/api/resource-groups";
 import { formatBytes } from "$lib/utils/format";
@@ -21,7 +22,8 @@ export type ResourceItem =
     | { kind: "bucket"; data: Bucket }
     | { kind: "vault"; data: Vault }
     | { kind: "site"; data: SiteSummary }
-    | { kind: "registry"; data: Registry };
+    | { kind: "registry"; data: Registry }
+    | { kind: "function"; data: ServerlessFunction };
 
 export function groupWorkloadsByStack(items: Workload[]): ResourceItem[] {
     const standalone: Workload[] = [];
@@ -57,6 +59,7 @@ export function buildResourceItems(
     vaults: Vault[],
     sites: SiteSummary[],
     registries: Registry[],
+    functions: ServerlessFunction[],
 ): ResourceItem[] {
     return [
         ...groupWorkloadsByStack(workloads),
@@ -65,6 +68,7 @@ export function buildResourceItems(
         ...vaults.map((data): ResourceItem => ({ kind: "vault", data })),
         ...sites.map((data): ResourceItem => ({ kind: "site", data })),
         ...registries.map((data): ResourceItem => ({ kind: "registry", data })),
+        ...functions.map((data): ResourceItem => ({ kind: "function", data })),
     ];
 }
 
@@ -73,7 +77,7 @@ function matchesTab(item: ResourceItem, tab: ResourceTab): boolean {
         case "all":
             return true;
         case "compute":
-            return item.kind === "vm" || item.kind === "site";
+            return item.kind === "vm" || item.kind === "site" || item.kind === "function";
         case "containers":
             return item.kind === "container" || item.kind === "stack" || item.kind === "registry";
         case "storage":
@@ -97,6 +101,8 @@ export function itemStatus(item: ResourceItem): string {
             return item.data.latest?.status ?? "no deployment";
         case "registry":
             return "active";
+        case "function":
+            return item.data.current_version_id ? "active" : "no version";
         default:
             return item.data.status;
     }

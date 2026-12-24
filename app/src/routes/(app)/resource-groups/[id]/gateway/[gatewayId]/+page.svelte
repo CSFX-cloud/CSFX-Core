@@ -85,8 +85,9 @@
         }
     });
 
-    function workloadName(id: string): string {
-        return rg.workloads.find((workload) => workload.id === id)?.name ?? id;
+    function targetName({ workload_id, function_id }: IngressRoute): string {
+        const target = [...rg.workloads, ...rg.functions].find(({ id }) => id === (workload_id ?? function_id));
+        return target?.name ?? workload_id ?? function_id ?? "";
     }
 
     async function refresh() {
@@ -244,8 +245,8 @@
                                 {#each routes as route (route.id)}
                                     <tr>
                                         <td><code>{route.hostname}</code></td>
-                                        <td>{workloadName(route.workload_id)}</td>
-                                        <td class="cx-num">{route.container_port}</td>
+                                        <td>{targetName(route)}</td>
+                                        <td class="cx-num">{route.function_id ? "function" : route.container_port}</td>
                                         <td class="cx-soft">{route.tls ? "yes" : "no, unencrypted"}</td>
                                         <td class="cx-soft">{route.auth_required ? "required" : "public"}</td>
                                         <td>

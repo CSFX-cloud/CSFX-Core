@@ -1,6 +1,8 @@
+import { listFunctions } from "$lib/api/functions";
 import { listDnsRecords, listGateways, type Gateway } from "$lib/api/ingress";
 import { listBuckets, listVolumes, listWorkloads, type ResourceGroup, type Workload } from "$lib/api/resource-groups";
 import { listSites } from "$lib/api/sites";
+import { runtimeLabel } from "$lib/utils/functions";
 import { workloadDetails, workloadHref } from "$lib/utils/resource-items";
 import { formatBytes } from "$lib/utils/format";
 import { knownWorkloadIcon } from "$lib/utils/image-icon";
@@ -65,6 +67,19 @@ export const loadSites: OverviewLoader = async (groups) =>
         createdAt: site.created_at,
     }));
 
+export const loadFunctions: OverviewLoader = async (groups) =>
+    (await perGroup(groups, listFunctions)).map((fn) => ({
+        id: fn.id,
+        name: fn.name,
+        kind: "Function",
+        service: "functions",
+        status: fn.current_version_id ? "active" : null,
+        detail: `${runtimeLabel(fn.runtime)}, ${fn.memory_mib} MiB`,
+        groupId: fn.resource_group_id,
+        href: groupHref(fn.resource_group_id, `function/${fn.id}`),
+        createdAt: fn.created_at,
+    }));
+
 export const loadGateways: OverviewLoader = async (groups) => (await perGroup(groups, listGateways)).map(gatewayRow);
 
 export const loadDnsRecords: OverviewLoader = async (groups) =>
@@ -81,11 +96,12 @@ export const loadDnsRecords: OverviewLoader = async (groups) =>
     }));
 
 export const loadAllResources: OverviewLoader = async (groups) => {
-    const [workloads, volumes, buckets, sites, gateways, dnsRecords] = await Promise.all([
+    const [workloads, volumes, buckets, sites, functions, gateways, dnsRecords] = await Promise.all([
         listWorkloads(),
         listVolumes(),
         listBuckets(),
         loadSites(groups),
+        loadFunctions(groups),
         perGroup(groups, listGateways),
         loadDnsRecords(groups),
     ]);
@@ -117,6 +133,7 @@ export const loadAllResources: OverviewLoader = async (groups) => {
         ...volumeRows,
         ...bucketRows,
         ...sites,
+        ...functions,
         ...gateways.map(gatewayRow),
         ...dnsRecords.map((row) => ({ ...row, href: "/dns" })),
     ];
