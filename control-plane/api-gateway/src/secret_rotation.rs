@@ -1,5 +1,6 @@
 use crate::service_client::Service;
 use crate::{
+    functions::rotation,
     openbao::OpenBaoError,
     site_service::{source_vault, SiteError},
     vault_service::{self, VaultError},
@@ -106,6 +107,7 @@ async fn check_all(state: &AppState, leader: &LeaderLease) -> Result<(), DbErr> 
         .all(&state.db_conn)
         .await?;
     let mut run = Run::default();
+    rotation::check_all(state, &mut run.versions).await?;
     for workload in rows {
         if !leader.is_leader() {
             break;
@@ -178,7 +180,7 @@ async fn restart_rotated(
     Ok(())
 }
 
-async fn current_versions(
+pub async fn current_versions(
     state: &AppState,
     group_id: Uuid,
     references: &[VaultRef],

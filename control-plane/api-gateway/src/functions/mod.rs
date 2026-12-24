@@ -6,6 +6,7 @@ pub mod metrics;
 mod nodes;
 pub mod quota;
 pub mod request;
+pub mod rotation;
 pub mod schedules;
 mod spec;
 mod warm;

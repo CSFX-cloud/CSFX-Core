@@ -28,7 +28,7 @@ pub async fn load(
         &format!("function:{}", function.id),
         function.resource_group_id,
         stored.as_object().cloned().unwrap_or_default(),
-        false,
+        true,
     )
     .await
     .map_err(|error| DispatchError::Environment(error.to_string()))?;
