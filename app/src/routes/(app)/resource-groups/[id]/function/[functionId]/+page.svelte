@@ -11,6 +11,9 @@
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import FunctionInvocationsTab from "$lib/components/function/function-invocations-tab.svelte";
     import FunctionOverviewTab from "$lib/components/function/function-overview-tab.svelte";
+    import FunctionQueuePanel from "$lib/components/function/function-queue-panel.svelte";
+    import FunctionRoutesPanel from "$lib/components/function/function-routes-panel.svelte";
+    import FunctionSchedulesPanel from "$lib/components/function/function-schedules-panel.svelte";
     import FunctionSettingsForm from "$lib/components/function/function-settings-form.svelte";
     import FunctionTestTab from "$lib/components/function/function-test-tab.svelte";
     import FunctionVersionsTab from "$lib/components/function/function-versions-tab.svelte";
@@ -19,13 +22,14 @@
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import { deploymentState, runtimeLabel } from "$lib/utils/functions";
 
-    type Tab = "overview" | "test" | "logs" | "versions" | "settings";
+    type Tab = "overview" | "test" | "logs" | "versions" | "triggers" | "settings";
 
     const TABS: { id: Tab; label: string }[] = [
         { id: "overview", label: "Overview" },
         { id: "test", label: "Test" },
         { id: "logs", label: "Logs" },
         { id: "versions", label: "Versions" },
+        { id: "triggers", label: "Triggers" },
         { id: "settings", label: "Settings" },
     ];
 
@@ -114,6 +118,12 @@
             <FunctionInvocationsTab rgId={rg.rgId} {functionId} />
         {:else if tab === "versions"}
             <FunctionVersionsTab rgId={rg.rgId} {fn} onChanged={changed} />
+        {:else if tab === "triggers"}
+            <div class="cx-sections">
+                <FunctionRoutesPanel rgId={rg.rgId} {functionId} gateways={rg.gateways} />
+                <FunctionSchedulesPanel rgId={rg.rgId} {functionId} />
+                <FunctionQueuePanel rgId={rg.rgId} {functionId} />
+            </div>
         {:else}
             <section class="cx-section" aria-labelledby="fn-settings">
                 <div class="cx-section__head"><div><h2 id="fn-settings">Settings</h2><p>New settings apply to new instances, running calls finish first.</p></div></div>
