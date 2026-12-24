@@ -24,6 +24,7 @@ pub mod buckets;
 pub mod ceph_storage;
 pub mod cluster;
 pub mod cluster_vip;
+pub mod database_operations;
 pub mod databases;
 pub mod dns_records;
 pub mod events;
@@ -240,6 +241,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(kubernetes::kubernetes_routes())
         .merge(kubernetes_nodes::kubernetes_node_routes())
         .merge(databases::database_routes())
+        .merge(database_operations::database_operation_routes())
         .merge(ingress::ingress_routes_router())
         .merge(ingress_gateways::ingress_gateways_router())
         .merge(dns_records::dns_records_router())
