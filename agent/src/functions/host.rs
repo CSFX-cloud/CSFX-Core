@@ -5,21 +5,31 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use csfx_agent_api::functions::{FunctionSpec, MAX_PAYLOAD_BYTES};
 use futures_util::StreamExt;
 use hyper_util::rt::TokioIo;
+use ring::rand::{SecureRandom, SystemRandom};
+use serde_json::json;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
-use tokio::time::Instant;
-use tracing::warn;
+use tokio::time::{timeout, Instant};
+use tracing::{debug, info, warn};
 
+use super::network;
 use super::payload::{client_facing, guest_facing, Invocation, Reply};
 use super::pool::{InstanceHost, StartFailure};
-use crate::firecracker::runtime::FirecrackerRuntime;
+use super::templates::{Build, Templates};
+use crate::firecracker::runtime::{FirecrackerRuntime, GuestNetwork};
 use crate::runtime::Runtime;
 use crate::spec::{FunctionBoot, WorkloadSpec};
 
-const CODE_PORT: u32 = 10005;
+const SETUP_PORT: u32 = 10005;
+const RESTORE_TIMEOUT: Duration = Duration::from_secs(5);
+const GREETING_TIMEOUT: Duration = Duration::from_millis(500);
+const SETUP_TIMEOUT: Duration = Duration::from_secs(20);
+const ENTROPY_BYTES: usize = 32;
+const TEMPLATE_MEMORY_HEADROOM: u64 = 3;
 const INVOKE_PORT: u32 = 10006;
 const HANDLER_PORT: u16 = 8080;
 const GUEST_BOOT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -37,6 +47,7 @@ type LogTail = Arc<Mutex<Vec<u8>>>;
 pub struct MicrovmHost {
     firecracker: Arc<FirecrackerRuntime>,
     logs: Mutex<HashMap<String, LogTail>>,
+    templates: Templates,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -59,8 +70,6 @@ fn cpu_millicores(memory_mib: u32) -> i32 {
 fn workload_spec(instance: &str, spec: &FunctionSpec) -> WorkloadSpec {
     let cpu_millicores = cpu_millicores(spec.memory_mib);
     let memory_bytes = i64::from(spec.memory_mib) * BYTES_PER_MIB;
-    let mut env = spec.env.clone();
-    env.insert("PORT".to_string(), HANDLER_PORT.to_string());
     WorkloadSpec {
         workload_id: instance.to_string(),
         image: spec.image.clone(),
@@ -68,7 +77,7 @@ fn workload_spec(instance: &str, spec: &FunctionSpec) -> WorkloadSpec {
         cpu_limit_millicores: cpu_millicores.max(MILLICORES_PER_CORE as i32),
         memory_bytes,
         memory_limit_bytes: memory_bytes,
-        env_vars: Some(env),
+        env_vars: None,
         ports: None,
         volume_mounts: None,
         resource_group_id: None,
@@ -87,7 +96,15 @@ impl MicrovmHost {
         Self {
             firecracker,
             logs: Mutex::default(),
+            templates: Templates::new(),
         }
+    }
+
+    async fn is_running(&self, instance: &str) -> bool {
+        matches!(
+            self.firecracker.inspect_status(instance).await.as_deref(),
+            Ok("running")
+        )
     }
 
     async fn connect(&self, instance: &str, port: u32) -> Result<UnixStream> {
@@ -95,7 +112,7 @@ impl MicrovmHost {
         loop {
             match self.firecracker.connect_guest(instance, port).await {
                 Ok(stream) => return Ok(stream),
-                Err(e) if Instant::now() >= deadline || !self.is_alive(instance).await => {
+                Err(e) if Instant::now() >= deadline || !self.is_running(instance).await => {
                     return Err(e).context("Function guest is not reachable")
                 }
                 Err(_) => tokio::time::sleep(GUEST_POLL_INTERVAL).await,
@@ -103,21 +120,44 @@ impl MicrovmHost {
         }
     }
 
-    async fn deliver_code(&self, instance: &str, archive: &[u8]) -> Result<()> {
-        let mut stream = self.connect(instance, CODE_PORT).await?;
-        stream
-            .write_u64(archive.len() as u64)
+    async fn configure(&self, instance: &str, spec: &FunctionSpec, archive: &[u8]) -> Result<()> {
+        let cid = self.firecracker.guest_cid(instance).await?;
+        let network = network::guest_network(cid).await;
+        loop {
+            let setup = guest_setup(spec, &network)?;
+            match self.send_setup(instance, &setup, archive).await {
+                Ok(()) => return Ok(()),
+                Err(e) if !self.is_running(instance).await => return Err(e),
+                Err(e) => {
+                    debug!(instance = %instance, error = %format!("{e:#}"), "Repeating the function setup")
+                }
+            }
+        }
+    }
+
+    async fn send_setup(&self, instance: &str, setup: &[u8], archive: &[u8]) -> Result<()> {
+        let mut stream = self.greeted(instance).await?;
+        let exchange = async {
+            stream.write_u32(u32::try_from(setup.len())?).await?;
+            stream.write_all(setup).await?;
+            stream.write_u64(archive.len() as u64).await?;
+            stream.write_all(archive).await?;
+            stream.read_u8().await?;
+            anyhow::Ok(())
+        };
+        timeout(SETUP_TIMEOUT, exchange)
             .await
-            .context("Failed to send code size")?;
-        stream
-            .write_all(archive)
+            .context("Timed out sending the function setup")?
+            .context("Guest rejected the function setup")
+    }
+
+    async fn greeted(&self, instance: &str) -> Result<UnixStream> {
+        let mut stream = self.connect(instance, SETUP_PORT).await?;
+        timeout(GREETING_TIMEOUT, stream.read_u8())
             .await
-            .context("Failed to send function code")?;
-        stream
-            .read_u8()
-            .await
-            .context("Guest rejected the function code")?;
-        Ok(())
+            .context("Guest did not greet in time")?
+            .context("Guest closed the setup connection")?;
+        Ok(stream)
     }
 
     fn follow_logs(&self, instance: &str) {
@@ -131,15 +171,134 @@ impl MicrovmHost {
         });
     }
 
-    async fn boot(&self, instance: &str, spec: &FunctionSpec, archive: &[u8]) -> Result<()> {
-        if spec.code_base64.is_some() {
-            self.deliver_code(instance, archive).await?;
-        }
+    async fn await_handler(&self, instance: &str) -> Result<()> {
         self.follow_logs(instance);
-        let probe = self.connect(instance, INVOKE_PORT).await?;
-        drop(probe);
-        Ok(())
+        self.connect(instance, INVOKE_PORT).await.map(drop)
     }
+
+    async fn start_guest(
+        &self,
+        workload: &WorkloadSpec,
+        rootfs: &Path,
+        snapshot: Option<&Path>,
+    ) -> Result<String> {
+        let launched = self.firecracker.launch(workload, rootfs, snapshot).await;
+        if launched.is_err() {
+            self.firecracker
+                .clean_up_failed_launch(&workload.workload_id)
+                .await;
+        }
+        launched
+    }
+
+    async fn launch(
+        &self,
+        spec: &FunctionSpec,
+        archive: &[u8],
+        rootfs: &Path,
+        snapshot: Option<&Path>,
+    ) -> Result<String> {
+        let instance = uuid::Uuid::new_v4().to_string();
+        let workload = workload_spec(&instance, spec);
+        let handle = self.start_guest(&workload, rootfs, snapshot).await?;
+        let limit = snapshot.map_or(GUEST_BOOT_TIMEOUT, |_| RESTORE_TIMEOUT);
+        let configured = timeout(limit, self.configure(&handle, spec, archive))
+            .await
+            .context("Guest was not set up in time")
+            .flatten();
+        if let Err(e) = configured {
+            self.discard(&handle).await;
+            return Err(e);
+        }
+        Ok(handle)
+    }
+
+    async fn launch_fastest(
+        self: &Arc<Self>,
+        spec: &FunctionSpec,
+        archive: &[u8],
+    ) -> Result<String> {
+        let rootfs = self.firecracker.rootfs(&spec.image).await?;
+        let key = template_key(&rootfs, spec);
+        if let Some(snapshot) = self.templates.find(&key) {
+            match self.launch(spec, archive, &rootfs, Some(&snapshot)).await {
+                Ok(handle) => return Ok(handle),
+                Err(e) => {
+                    warn!(snapshot = %key, error = %format!("{e:#}"), "Function snapshot is unusable, booting instead");
+                    self.templates.discard(&key);
+                }
+            }
+        }
+        let handle = self.launch(spec, archive, &rootfs, None).await?;
+        self.build_template(spec, rootfs, key);
+        Ok(handle)
+    }
+
+    fn build_template(self: &Arc<Self>, spec: &FunctionSpec, rootfs: PathBuf, key: String) {
+        let needed = u64::from(spec.memory_mib) * TEMPLATE_MEMORY_HEADROOM * BYTES_PER_MIB as u64;
+        if crate::system::memory().available_memory() < needed {
+            return;
+        }
+        let workload = workload_spec(&uuid::Uuid::new_v4().to_string(), spec);
+        let host = self.clone();
+        tokio::spawn(async move {
+            let Some(build) = host.templates.begin(&key) else {
+                return;
+            };
+            match host.capture(&workload, &rootfs, build).await {
+                Ok(()) => info!(snapshot = %key, "Function snapshot created"),
+                Err(e) => {
+                    warn!(snapshot = %key, error = %format!("{e:#}"), "Failed to create function snapshot");
+                }
+            }
+        });
+    }
+
+    async fn capture(
+        &self,
+        workload: &WorkloadSpec,
+        rootfs: &Path,
+        build: Build<'_>,
+    ) -> Result<()> {
+        let directory = build.directory()?;
+        let handle = self.start_guest(workload, rootfs, None).await?;
+        let captured = async {
+            self.greeted(&handle).await.map(drop)?;
+            self.firecracker.capture(&handle, &directory).await
+        }
+        .await;
+        self.discard(&handle).await;
+        captured?;
+        build.finish()
+    }
+
+    async fn discard(&self, instance: &str) {
+        if let Err(e) = self.firecracker.remove(instance, false).await {
+            warn!(instance = %instance, error = %e, "Failed to discard function instance");
+        }
+    }
+}
+
+fn template_key(rootfs: &Path, spec: &FunctionSpec) -> String {
+    let image = rootfs.file_stem().unwrap_or_default().to_string_lossy();
+    format!("{image}-{}-{}", spec.runtime.as_str(), spec.memory_mib)
+}
+
+fn guest_setup(spec: &FunctionSpec, network: &GuestNetwork) -> Result<Vec<u8>> {
+    let mut entropy = [0u8; ENTROPY_BYTES];
+    SystemRandom::new()
+        .fill(&mut entropy)
+        .map_err(|_| anyhow::anyhow!("no entropy available for the guest"))?;
+    let mut env = spec.env.clone();
+    env.insert("PORT".to_string(), HANDLER_PORT.to_string());
+    let unix_time = SystemTime::now().duration_since(UNIX_EPOCH)?;
+    serde_json::to_vec(&json!({
+        "network": network,
+        "env": env,
+        "entropy": entropy,
+        "unix_time_ms": u64::try_from(unix_time.as_millis())?,
+    }))
+    .context("Failed to serialize the function setup")
 }
 
 async fn exchange(stream: UnixStream, invocation: Invocation) -> Result<Reply> {
@@ -176,7 +335,7 @@ async fn exchange(stream: UnixStream, invocation: Invocation) -> Result<Reply> {
 }
 
 #[async_trait::async_trait]
-impl InstanceHost for MicrovmHost {
+impl InstanceHost for Arc<MicrovmHost> {
     fn ready(&self) -> bool {
         self.firecracker.has_adopted_running_vms()
     }
@@ -185,12 +344,8 @@ impl InstanceHost for MicrovmHost {
         let archive = STANDARD
             .decode(spec.code_base64.as_deref().unwrap_or_default())
             .context("Function code is not valid base64")?;
-        let instance = uuid::Uuid::new_v4().to_string();
-        let handle = self
-            .firecracker
-            .start_workload(&workload_spec(&instance, spec))
-            .await?;
-        if let Err(error) = self.boot(&handle, spec, &archive).await {
+        let handle = self.launch_fastest(spec, &archive).await?;
+        if let Err(error) = self.await_handler(&handle).await {
             let log = self.take_log(&handle);
             self.stop(&handle).await;
             return Err(StartFailure { error, log });
@@ -199,10 +354,7 @@ impl InstanceHost for MicrovmHost {
     }
 
     async fn is_alive(&self, instance: &str) -> bool {
-        matches!(
-            self.firecracker.inspect_status(instance).await.as_deref(),
-            Ok("running")
-        )
+        self.is_running(instance).await
     }
 
     async fn invoke(&self, instance: &str, invocation: Invocation) -> Result<Reply> {
@@ -257,7 +409,34 @@ mod tests {
         let small = workload_spec("i", &spec(128));
         assert_eq!(small.cpu_millicores, 100);
         assert_eq!(small.cpu_limit_millicores, 1000);
-        assert_eq!(workload.env_vars.unwrap()["PORT"], "8080");
+        assert!(workload.env_vars.is_none());
+    }
+
+    #[test]
+    fn every_guest_gets_its_own_entropy_and_environment() {
+        let network = GuestNetwork {
+            ip: "100.64.0.2".to_string(),
+            prefix: "30".to_string(),
+            gateway: None,
+            dns: None,
+            search: ".".to_string(),
+        };
+        let setup = || -> serde_json::Value {
+            serde_json::from_slice(&guest_setup(&spec(128), &network).unwrap()).unwrap()
+        };
+        let (first, second) = (setup(), setup());
+        assert_ne!(first["entropy"], second["entropy"]);
+        assert_eq!(first["entropy"].as_array().unwrap().len(), ENTROPY_BYTES);
+        assert_eq!(first["env"]["PORT"], "8080");
+        assert_eq!(first["network"]["ip"], "100.64.0.2");
+    }
+
+    #[test]
+    fn snapshots_are_not_shared_between_sizes_or_images() {
+        let key = |path: &str, memory| template_key(Path::new(path), &spec(memory));
+        assert_eq!(key("/cache/abc.ext4", 128), "abc-nodejs-128");
+        assert_ne!(key("/cache/abc.ext4", 128), key("/cache/abc.ext4", 256));
+        assert_ne!(key("/cache/abc.ext4", 128), key("/cache/abd.ext4", 128));
     }
 
     #[test]

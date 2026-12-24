@@ -87,9 +87,6 @@ impl FirecrackerRuntime {
                     search: crate::rg_dns::zone_name(resource_group_id),
                 })
             }
-            _ if spec.function.is_some() => {
-                Some(crate::functions::network::guest_network(vsock_cid).await)
-            }
             _ => None,
         };
         debug!(
