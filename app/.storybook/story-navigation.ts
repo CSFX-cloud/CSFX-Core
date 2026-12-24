@@ -4,8 +4,10 @@ import { SELECT_STORY } from 'storybook/internal/core-events';
 const ROUTES: [RegExp, string][] = [
   [/^\/resource-groups\/[^/]+\/add\/?$/, 'pages-resources-add-resource--overview'],
   [/^\/resource-groups\/[^/]+\/add\/container\/?$/, 'pages-resources-add-container--default'],
+  [/^\/resource-groups\/[^/]+\/add\/function\/?$/, 'pages-resources-add-function--default'],
   [/^\/containers\/?$/, 'pages-resources-containers--overview'],
   [/^\/virtual-machines\/?$/, 'pages-resources-virtual-machines--overview'],
+  [/^\/functions\/?$/, 'pages-resources-functions--overview'],
   [/^\/web-apps\/?$/, 'pages-resources-web-apps--overview'],
   [/^\/buckets\/?$/, 'pages-resources-buckets--overview'],
   [/^\/volumes\/?$/, 'pages-resources-volumes--overview'],
@@ -39,6 +41,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/resource-groups\/[^/]+\/?$/, 'pages-resources-resource-group--overview'],
   [/^\/resource-groups\/[^/]+\/settings(\/.*)?$/, 'pages-resources-resource-group--settings'],
   [/^\/resource-groups\/[^/]+\/container\/[^/]+\/?$/, 'pages-resources-container--running'],
+  [/^\/resource-groups\/[^/]+\/function\/[^/]+\/?$/, 'pages-resources-function--overview'],
   [/^\/resource-groups\/[^/]+\/vm\/[^/]+\/?$/, 'pages-resources-virtual-machine--performance'],
   [/^\/resource-groups\/[^/]+\/gateway\/[^/]+\/?$/, 'pages-resources-api-gateway--routes'],
   [/^\/resource-groups\/[^/]+\/registry\/[^/]+\/?$/, 'pages-resources-container-registry--images'],
