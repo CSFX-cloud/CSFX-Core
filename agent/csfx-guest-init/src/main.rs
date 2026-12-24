@@ -83,7 +83,7 @@ async fn run() -> Result<()> {
     info!("mmds route added");
 
     debug!(stage = "fetch_mmds_data", "Fetching mmds data");
-    let mmds_data = fetch_mmds_data()
+    let mut mmds_data = fetch_mmds_data()
         .await
         .context("Failed to fetch mmds data")?;
     debug!(
@@ -126,7 +126,7 @@ async fn run() -> Result<()> {
 
     if let Some(function) = &mmds_data.function {
         debug!(stage = "prepare_function", "Preparing function runtime");
-        function::prepare(function)
+        mmds_data.env = function::prepare(function)
             .await
             .context("Failed to prepare the function")?;
     }
