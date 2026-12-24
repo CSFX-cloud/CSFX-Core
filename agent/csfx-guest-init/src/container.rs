@@ -19,19 +19,25 @@ pub(crate) fn apply_extra_env(extra_env: &std::collections::HashMap<String, Stri
         return Ok(());
     }
 
+    edit_process(|process| {
+        let mut env = process.env().clone().unwrap_or_default();
+        for (key, value) in extra_env {
+            env.push(format!("{}={}", key, value));
+        }
+        process.set_env(Some(env));
+    })
+}
+
+fn edit_process(edit: impl FnOnce(&mut oci_spec::runtime::Process)) -> Result<()> {
     let config_path = std::path::Path::new(CONTAINER_BUNDLE_PATH).join("config.json");
     let mut spec = oci_spec::runtime::Spec::load(&config_path)
         .context("Failed to load runtime config.json")?;
 
-    let process = spec
-        .process_mut()
-        .as_mut()
-        .context("Runtime config has no process section")?;
-    let mut env = process.env().clone().unwrap_or_default();
-    for (key, value) in extra_env {
-        env.push(format!("{}={}", key, value));
-    }
-    process.set_env(Some(env));
+    edit(
+        spec.process_mut()
+            .as_mut()
+            .context("Runtime config has no process section")?,
+    );
 
     spec.save(&config_path)
         .context("Failed to save runtime config.json")
