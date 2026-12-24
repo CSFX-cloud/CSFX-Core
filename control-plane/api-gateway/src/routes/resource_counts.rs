@@ -77,7 +77,7 @@ async fn visible_counts(
         .await?;
     }
     if may_view("buckets").await? {
-        let query = buckets::Entity::find();
+        let query = buckets::Entity::find().filter(buckets::Column::ManagedServiceId.is_null());
         counts.buckets = count(
             state,
             scoped(query, buckets::Column::ResourceGroupId, &access),
