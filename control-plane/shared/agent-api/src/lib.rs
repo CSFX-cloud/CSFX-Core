@@ -1,4 +1,5 @@
 pub mod ceph;
+pub mod functions;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
