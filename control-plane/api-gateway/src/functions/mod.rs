@@ -3,6 +3,7 @@ pub mod history;
 pub mod listener;
 pub mod metrics;
 mod nodes;
+pub mod quota;
 pub mod request;
 mod spec;
 mod warm;

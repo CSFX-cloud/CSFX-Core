@@ -10,7 +10,10 @@ use axum::{
 use chrono::Utc;
 use csfx_agent_api::functions::FunctionRuntime;
 use entity::entities::functions;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set, SqlErr};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
+    SqlErr, TransactionTrait,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use shared::{env_secrets, validate};
@@ -19,10 +22,11 @@ use uuid::Uuid;
 use super::cluster::{error, internal, ApiError};
 use super::ingress::ensure_group;
 use super::workloads::secret_ref_error;
-use super::{function_invocations, function_versions};
+use super::{function_invocations, function_quota, function_versions};
 use crate::{
     auth::jwt::Claims,
     auth::rbac::{CanManageResourceGroups, CanViewResourceGroups},
+    functions::quota::{self, Reservation},
     workload_secrets, AppState,
 };
 
@@ -47,6 +51,16 @@ pub struct FunctionSettings {
     pub max_instances: i32,
     #[serde(default)]
     pub env_vars: HashMap<String, String>,
+}
+
+impl FunctionSettings {
+    fn reservation(&self, function_id: Uuid) -> Reservation {
+        Reservation {
+            function_id,
+            memory_mib: self.memory_mib,
+            max_instances: self.max_instances,
+        }
+    }
 }
 
 fn default_memory() -> i32 {
@@ -222,6 +236,17 @@ fn seal(function_id: Uuid, env: &HashMap<String, String>) -> Result<Value, ApiEr
     env_secrets::seal_map(env, &env_secrets::function_env(function_id)).map_err(internal)
 }
 
+async fn ensure_quota(
+    db: &impl ConnectionTrait,
+    group_id: Uuid,
+    requested: Reservation,
+) -> Result<(), ApiError> {
+    quota::reserve(db, group_id, requested)
+        .await
+        .map_err(internal)?
+        .map_err(|message| error(StatusCode::CONFLICT, message))
+}
+
 async fn list_functions(
     CanViewResourceGroups(_claims): CanViewResourceGroups,
     State(state): State<AppState>,
@@ -253,6 +278,8 @@ async fn create_function(
     authorize_secrets(&state, &claims, group_id, &settings.env_vars, None).await?;
     let id = Uuid::new_v4();
     let now = Utc::now().naive_utc();
+    let transaction = state.db_conn.begin().await.map_err(internal)?;
+    ensure_quota(&transaction, group_id, settings.reservation(id)).await?;
     let function = functions::ActiveModel {
         id: Set(id),
         resource_group_id: Set(group_id),
@@ -270,7 +297,7 @@ async fn create_function(
         created_at: Set(now),
         updated_at: Set(now),
     }
-    .insert(&state.db_conn)
+    .insert(&transaction)
     .await
     .map_err(|failure| match failure.sql_err() {
         Some(SqlErr::UniqueConstraintViolation(_)) => {
@@ -278,6 +305,7 @@ async fn create_function(
         }
         _ => internal(failure),
     })?;
+    transaction.commit().await.map_err(internal)?;
     tracing::info!(user_id = %claims.user_id, function_id = %id, "function created");
     Ok((StatusCode::CREATED, Json(function.into())))
 }
@@ -313,6 +341,8 @@ async fn update_function(
         Some(&function),
     )
     .await?;
+    let transaction = state.db_conn.begin().await.map_err(internal)?;
+    ensure_quota(&transaction, group_id, settings.reservation(function_id)).await?;
     let updated = functions::ActiveModel {
         id: Set(function_id),
         handler: Set(settings.handler),
@@ -326,9 +356,10 @@ async fn update_function(
         updated_at: Set(Utc::now().naive_utc()),
         ..Default::default()
     }
-    .update(&state.db_conn)
+    .update(&transaction)
     .await
     .map_err(internal)?;
+    transaction.commit().await.map_err(internal)?;
     tracing::info!(user_id = %claims.user_id, function_id = %function_id, "function updated");
     Ok(Json(updated.into()))
 }
@@ -362,6 +393,7 @@ pub fn functions_routes() -> Router<AppState> {
         )
         .merge(function_versions::routes(function))
         .merge(function_invocations::routes(function))
+        .merge(function_quota::routes())
 }
 
 #[cfg(test)]
