@@ -10,15 +10,17 @@
     import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import FunctionSettingsForm from "$lib/components/function/function-settings-form.svelte";
+    import FunctionTestTab from "$lib/components/function/function-test-tab.svelte";
     import FunctionVersionsTab from "$lib/components/function/function-versions-tab.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
     import ServiceIcon from "$lib/components/shell/service-icon.svelte";
     import { deploymentState, runtimeLabel } from "$lib/utils/functions";
 
-    type Tab = "versions" | "settings";
+    type Tab = "test" | "versions" | "settings";
 
     const TABS: { id: Tab; label: string }[] = [
+        { id: "test", label: "Test" },
         { id: "versions", label: "Versions" },
         { id: "settings", label: "Settings" },
     ];
@@ -100,7 +102,9 @@
 
         {#if error}<p class="cx-hint cx-hint--error" role="alert">{error}</p>{/if}
 
-        {#if tab === "versions"}
+        {#if tab === "test"}
+            <FunctionTestTab rgId={rg.rgId} {functionId} deployed={fn.current_version_id !== null} />
+        {:else if tab === "versions"}
             <FunctionVersionsTab rgId={rg.rgId} {fn} onChanged={changed} />
         {:else}
             <section class="cx-section" aria-labelledby="fn-settings">
