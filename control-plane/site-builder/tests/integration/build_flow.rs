@@ -264,7 +264,7 @@ async fn container_builds_publish_the_trusted_image_and_routes() {
     assert!(stored.workload_id.is_some());
     let routes = routes_for(&harness.db, &hostname).await;
     assert_eq!(routes.len(), 1);
-    assert_eq!(Some(routes[0].workload_id), stored.workload_id);
+    assert_eq!(routes[0].workload_id, stored.workload_id);
     let created = harness.scheduler.created.lock().unwrap().clone();
     assert_eq!(created[1]["env_vars"]["API_URL"], "https://api.test");
     assert_eq!(created[1]["env_vars"]["PORT"], "3000");

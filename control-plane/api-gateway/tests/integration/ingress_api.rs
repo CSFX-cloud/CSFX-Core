@@ -54,7 +54,8 @@ async fn insert_route(
     ingress_routes::ActiveModel {
         id: Set(Uuid::new_v4()),
         resource_group_id: Set(group_id),
-        workload_id: Set(workload_id),
+        workload_id: Set(Some(workload_id)),
+        function_id: Set(None),
         gateway_id: Set(Some(gateway_id)),
         hostname: Set(hostname.to_string()),
         container_port: Set(8080),

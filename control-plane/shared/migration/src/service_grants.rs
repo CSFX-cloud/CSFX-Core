@@ -24,6 +24,8 @@ pub const SERVICE_ROLES: &[ServiceRole] = &[
             "bootstrap_tokens",
             "dns_records",
             "exports",
+            "function_versions",
+            "functions",
             "idempotency_keys",
             "identity_providers",
             "idp_group_mappings",

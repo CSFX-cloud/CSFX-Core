@@ -43,7 +43,8 @@ fn default_tls() -> bool {
 pub struct IngressResponse {
     pub id: Uuid,
     pub resource_group_id: Uuid,
-    pub workload_id: Uuid,
+    pub workload_id: Option<Uuid>,
+    pub function_id: Option<Uuid>,
     pub gateway_id: Option<Uuid>,
     pub hostname: String,
     pub container_port: i32,
@@ -59,6 +60,7 @@ impl From<ingress_routes::Model> for IngressResponse {
             id: route.id,
             resource_group_id: route.resource_group_id,
             workload_id: route.workload_id,
+            function_id: route.function_id,
             gateway_id: route.gateway_id,
             hostname: route.hostname,
             container_port: route.container_port,
@@ -148,7 +150,8 @@ pub async fn create_ingress(
     let route = ingress_routes::ActiveModel {
         id: Set(Uuid::new_v4()),
         resource_group_id: Set(group_id),
-        workload_id: Set(request.workload_id),
+        workload_id: Set(Some(request.workload_id)),
+        function_id: Set(None),
         gateway_id: Set(Some(request.gateway_id)),
         hostname: Set(hostname),
         container_port: Set(i32::from(request.container_port)),

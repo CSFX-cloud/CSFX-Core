@@ -14,6 +14,8 @@ pub mod certificate_revocations;
 pub mod dns_records;
 pub mod exports;
 pub mod failover_events;
+pub mod function_versions;
+pub mod functions;
 pub mod garage_nodes;
 pub mod idempotency_keys;
 pub mod identity_providers;

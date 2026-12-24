@@ -288,7 +288,10 @@ async fn workload_targets(
         return Ok(Vec::new());
     }
 
-    let workload_ids: Vec<Uuid> = routes.iter().map(|route| route.workload_id).collect();
+    let workload_ids: Vec<Uuid> = routes
+        .iter()
+        .filter_map(|route| route.workload_id)
+        .collect();
     let workloads: HashMap<Uuid, workloads::Model> = workloads::Entity::find()
         .filter(workloads::Column::Id.is_in(workload_ids))
         .filter(workloads::Column::Status.eq("running"))
@@ -322,7 +325,7 @@ fn resolve_target(
     workloads: &HashMap<Uuid, workloads::Model>,
     agents: &HashMap<Uuid, agents::Model>,
 ) -> Option<RouteTarget> {
-    let workload = workloads.get(&route.workload_id)?;
+    let workload = workloads.get(&route.workload_id?)?;
     let agent = agents.get(&workload.assigned_agent_id?)?;
     let tunnel_ip = agent.wg_tunnel_ip.as_deref()?;
     let container_port = u16::try_from(route.container_port).ok()?;

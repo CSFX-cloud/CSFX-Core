@@ -7,7 +7,8 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
     pub resource_group_id: Uuid,
-    pub workload_id: Uuid,
+    pub workload_id: Option<Uuid>,
+    pub function_id: Option<Uuid>,
     pub gateway_id: Option<Uuid>,
     pub hostname: String,
     pub container_port: i32,
@@ -32,6 +33,19 @@ pub enum Relation {
         on_delete = "Cascade"
     )]
     Workload,
+    #[sea_orm(
+        belongs_to = "super::functions::Entity",
+        from = "Column::FunctionId",
+        to = "super::functions::Column::Id",
+        on_delete = "Cascade"
+    )]
+    Function,
+}
+
+impl Related<super::functions::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Function.def()
+    }
 }
 
 impl ActiveModelBehavior for ActiveModel {}
