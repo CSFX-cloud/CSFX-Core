@@ -16,6 +16,7 @@ pub struct Model {
     pub env_vars: Json,
     pub current_version_id: Option<Uuid>,
     pub revision_id: Uuid,
+    pub secret_versions: Option<Json>,
     pub created_at: DateTime,
     pub updated_at: DateTime,
 }

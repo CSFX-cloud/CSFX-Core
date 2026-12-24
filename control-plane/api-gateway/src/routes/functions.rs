@@ -269,6 +269,7 @@ async fn create_function(
         env_vars: Set(seal(id, &settings.env_vars)?),
         current_version_id: Set(None),
         revision_id: Set(Uuid::new_v4()),
+        secret_versions: Set(None),
         created_at: Set(now),
         updated_at: Set(now),
     }
@@ -324,6 +325,7 @@ async fn update_function(
         max_instances: Set(settings.max_instances),
         env_vars: Set(seal(function_id, &settings.env_vars)?),
         revision_id: Set(Uuid::new_v4()),
+        secret_versions: Set(None),
         updated_at: Set(Utc::now().naive_utc()),
         ..Default::default()
     }
