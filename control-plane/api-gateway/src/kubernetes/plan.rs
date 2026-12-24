@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use super::spec::{ClusterSpec, NodeSize};
+use crate::managed_services::Progress;
 
 pub const SERVER_POOL: &str = "server";
 const RUNNING: &str = "running";
@@ -39,6 +40,17 @@ pub struct Plan {
     pub ready: usize,
     pub failed: usize,
     pub desired: usize,
+}
+
+impl Plan {
+    pub fn progress(&self) -> Progress {
+        Progress {
+            ready: self.ready,
+            desired: self.desired,
+            failed: self.failed,
+            surplus: self.remove.len(),
+        }
+    }
 }
 
 pub fn node_name(cluster: &str, pool: &str, index: u8) -> String {

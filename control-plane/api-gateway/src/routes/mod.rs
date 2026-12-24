@@ -35,6 +35,7 @@ pub mod ingress_gateways;
 pub mod kubernetes;
 pub mod kubernetes_nodes;
 pub mod logs;
+pub mod managed_services;
 pub mod master_scheduling;
 pub mod masters;
 pub mod networks;

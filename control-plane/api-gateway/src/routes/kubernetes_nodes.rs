@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::agent_proxy::{agent_call, agent_url, fetch_proxy_ticket, resolve_agent_target};
 use super::kubernetes::find_cluster;
+use super::managed_services::parse_spec;
 use super::resource_groups::{db_error, error, ApiError};
 use crate::auth::jwt::{create_ticket, EXEC_PURPOSE};
 use crate::auth::rbac::{CanManageKubernetes, CanViewKubernetes};
@@ -23,14 +24,7 @@ use crate::kubernetes::spec::{ClusterSpec, Mode};
 use crate::AppState;
 
 fn mode_of(cluster: &managed_services::Model) -> Result<Mode, ApiError> {
-    serde_json::from_value::<ClusterSpec>(cluster.spec.clone())
-        .map(|spec| spec.mode)
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "stored cluster spec is invalid",
-            )
-        })
+    parse_spec::<ClusterSpec>(cluster).map(|spec| spec.mode)
 }
 
 async fn running_nodes(
