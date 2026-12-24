@@ -16,7 +16,7 @@
     import Overview from "$lib/components/resource-group/kubernetes-overview.svelte";
     import { useResourceGroupState } from "$lib/components/resource-group/rg-state.svelte";
     import { breadcrumb } from "$lib/components/shell/breadcrumb.svelte";
-    import { totalUsage } from "$lib/utils/cluster-usage";
+    import { usagePoint } from "$lib/utils/cluster-usage";
     import { saveBlob } from "$lib/utils/download";
 
     type Tab = "overview" | "nodes" | "pods" | "services" | "shell";
@@ -66,10 +66,8 @@
     async function loadMachines() {
         const workloads = await listResourceGroupWorkloads(rg.rgId);
         machines = workloads.filter((workload) => workload.managed_service_id === clusterId);
-        const { cpuPercent, memoryBytes, memoryCapacity } = totalUsage(machines);
-        if (cpuPercent === null || memoryBytes === null) return;
-        const point = { bucket: new Date().toISOString(), cpu: cpuPercent, memory: (memoryBytes / memoryCapacity) * 100, disk: 0, rx_bps: 0, tx_bps: 0 };
-        history = [...history, point].slice(-SAMPLE_CAPACITY);
+        const point = usagePoint(machines);
+        if (point) history = [...history, point].slice(-SAMPLE_CAPACITY);
     }
 
     async function load() {
