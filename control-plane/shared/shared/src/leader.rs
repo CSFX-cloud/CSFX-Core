@@ -12,6 +12,7 @@ const RENEW_INTERVAL: Duration = Duration::from_secs(2);
 const RENEW_TIMEOUT: Duration = Duration::from_secs(2);
 const LEADER_VALIDITY: Duration = Duration::from_secs(6);
 const CAMPAIGN_INTERVAL: Duration = Duration::from_secs(5);
+const CONNECT_RETRY: Duration = Duration::from_secs(10);
 
 const _: () = assert!(LEADER_VALIDITY.as_secs() < LEASE_TTL_SECONDS as u64);
 const _: () =
@@ -70,6 +71,18 @@ impl LeaderLease {
             .await
             .context("failed to connect to etcd")?;
         Ok(Self::new(etcd, key, Uuid::new_v4().to_string()).spawn())
+    }
+
+    pub async fn connect_with_retry(key: &str) -> Self {
+        loop {
+            match Self::connect(key).await {
+                Ok(leader) => return leader,
+                Err(error) => {
+                    warn!(key, error = %error, "leader election waiting for etcd");
+                    sleep(CONNECT_RETRY).await;
+                }
+            }
+        }
     }
 
     pub fn is_leader(&self) -> bool {
