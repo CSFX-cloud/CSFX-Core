@@ -65,6 +65,7 @@ async fn function_routes_require_permissions() {
         (Method::DELETE, function.clone()),
         (Method::POST, format!("{function}/versions")),
         (Method::POST, format!("{function}/versions/{id}/promote")),
+        (Method::GET, format!("{function}/versions/{id}/source")),
         (Method::POST, format!("{function}/invoke")),
     ] {
         let (status, _) = harness
@@ -285,4 +286,47 @@ async fn published_functions_answer_on_their_hostname() {
     ] {
         assert_eq!(call(host, path).await.unwrap().status(), expected, "{path}");
     }
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn code_is_written_and_edited_in_place() {
+    let (harness, _) = scripted_full().await;
+    let group = resource_group(&harness).await;
+    let (_, function) = create(&harness, group, json!({})).await;
+    let versions = format!("{function}/versions");
+    let edit = |base: &Value, files: Value, removed: Value| json!({ "source": { "base_version_id": base, "files": files, "removed": removed } });
+    let file = |path: &str, content: &str| json!({ "path": path, "content": content });
+
+    let files = json!([file("index.js", "one"), file("lib/a.js", "helper")]);
+    let (status, first) = harness
+        .post(&versions, edit(&Value::Null, files, json!([])))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let first = first["current_version_id"].clone();
+    let change = edit(
+        &first,
+        json!([file("index.js", "two")]),
+        json!(["lib/a.js"]),
+    );
+    let (status, second) = harness.post(&versions, change.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let (status, _) = harness.post(&versions, change).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let shown = |version: Value| {
+        let uri = format!("{versions}/{}/source", version.as_str().unwrap());
+        let harness = &harness;
+        async move { harness.get(&uri).await }
+    };
+    let (status, source) = shown(second["current_version_id"].clone()).await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    assert_eq!(source["files"], json!([file("index.js", "two")]));
+    let (_, original) = shown(first).await;
+    assert_eq!(original["files"].as_array().unwrap().len(), 2);
+
+    let latest = second["current_version_id"].clone();
+    let unsafe_path = edit(&latest, json!([file("../x.js", "x")]), json!([]));
+    let (status, _) = harness.post(&versions, unsafe_path).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
