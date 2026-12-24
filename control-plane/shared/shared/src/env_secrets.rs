@@ -100,6 +100,10 @@ pub fn function_env(id: Uuid) -> String {
     format!("functions.env_vars:{id}")
 }
 
+pub fn function_request(id: Uuid) -> String {
+    format!("function_requests.request:{id}")
+}
+
 pub fn site_env(id: Uuid) -> String {
     format!("site_env_vars.value:{id}")
 }

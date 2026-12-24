@@ -1,6 +1,8 @@
 pub mod dispatch;
+pub mod history;
 pub mod listener;
 mod nodes;
+pub mod request;
 mod spec;
 mod warm;
 

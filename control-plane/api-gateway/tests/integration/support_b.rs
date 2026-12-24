@@ -330,6 +330,7 @@ pub fn full_state(harness: &Harness) -> AppState {
     builder_url();
     install_ca();
     AppState {
+        function_history: api_gateway::functions::history::History::start(harness.db.clone()),
         db_conn: harness.db.clone(),
         agent_db: harness.db.clone(),
         agent_log_db: harness.db.clone(),

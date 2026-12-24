@@ -104,6 +104,7 @@ async fn main() {
 
     let openbao = connect_openbao();
     let state = AppState {
+        function_history: functions::history::History::start(db_conn.clone()),
         db_conn: db_conn.clone(),
         agent_db,
         agent_log_db,

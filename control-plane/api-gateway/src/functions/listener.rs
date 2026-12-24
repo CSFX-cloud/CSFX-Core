@@ -16,7 +16,8 @@ use serde_json::json;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use uuid::Uuid;
 
-use super::dispatch::{self, forwardable, Call};
+use super::dispatch::{forwardable, Call};
+use super::history::{self, Source};
 use crate::{routes::ingress_auth::has_ingress_session, ttl_cache::TtlCache, AppState};
 
 const TARGET_TTL: Duration = Duration::from_secs(5);
@@ -144,7 +145,7 @@ async fn handle(state: &AppState, request: Request) -> Result<Response, Refusal>
 async fn invoke(state: &AppState, function: &functions::Model, call: &Call) -> Response {
     let request_id = Uuid::new_v4();
     let started = Instant::now();
-    let invoked = dispatch::invoke(state, function, call, request_id).await;
+    let invoked = history::invoke(state, function, call, request_id, Source::Http.into()).await;
     let cold_start = invoked
         .as_ref()
         .is_ok_and(|response| response.headers().contains_key(COLD_START_HEADER));

@@ -25,6 +25,12 @@ DELETE FROM ssh_certificate_requests WHERE ctid IN (
     WHERE created_at < ($1::timestamptz AT TIME ZONE 'UTC') LIMIT 10000
 )";
 
+const PRUNE_INVOCATIONS: &str = "
+DELETE FROM function_invocations WHERE ctid IN (
+    SELECT ctid FROM function_invocations
+    WHERE created_at < ($1::timestamptz AT TIME ZONE 'UTC') LIMIT 10000
+)";
+
 pub fn spawn_log_prune_job(state: AppState) {
     tokio::spawn(async move {
         let mut ticker = interval(PRUNE_INTERVAL);
@@ -44,7 +50,14 @@ fn audit_retention_days() -> i64 {
 
 async fn prune_once(state: &AppState) {
     match load_retention_days(state).await {
-        Ok(days) => report("logs", days, prune_logs(&state.db_conn, cutoff(days)).await),
+        Ok(days) => {
+            report("logs", days, prune_logs(&state.db_conn, cutoff(days)).await);
+            report(
+                "function_invocations",
+                days,
+                delete_batched(&state.db_conn, PRUNE_INVOCATIONS, cutoff(days)).await,
+            );
+        }
         Err(_) => tracing::warn!("skipping log prune, retention setting unavailable"),
     }
     let days = audit_retention_days();

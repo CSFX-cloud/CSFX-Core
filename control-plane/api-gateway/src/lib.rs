@@ -129,6 +129,7 @@ impl utoipa::Modify for SecurityAddon {
 
 #[derive(Clone)]
 pub struct AppState {
+    pub function_history: functions::history::History,
     pub db_conn: DbConn,
     pub agent_db: DbConn,
     pub agent_log_db: DbConn,

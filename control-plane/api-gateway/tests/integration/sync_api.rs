@@ -254,6 +254,7 @@ fn system_collector_reports_host_metrics() {
 
 fn state_for(harness: &Harness) -> AppState {
     AppState {
+        function_history: api_gateway::functions::history::History::start(harness.db.clone()),
         db_conn: harness.db.clone(),
         agent_db: harness.db.clone(),
         agent_log_db: harness.db.clone(),
