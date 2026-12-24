@@ -173,7 +173,7 @@ async fn reject_invalid_secret_refs(
         .map_err(secret_ref_error)
 }
 
-fn secret_ref_error(error: SiteError) -> (StatusCode, Json<Value>) {
+pub(super) fn secret_ref_error(error: SiteError) -> (StatusCode, Json<Value>) {
     let status = match error {
         SiteError::Invalid(_) | SiteError::NotFound => StatusCode::BAD_REQUEST,
         SiteError::Forbidden => StatusCode::FORBIDDEN,

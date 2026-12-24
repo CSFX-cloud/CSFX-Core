@@ -27,6 +27,7 @@ pub mod cluster_vip;
 pub mod dns_records;
 pub mod events;
 pub mod exports;
+pub mod functions;
 pub mod identity_providers;
 pub mod image_resolution;
 pub mod ingress;
@@ -230,6 +231,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(events::events_routes())
         .merge(resource_groups::resource_groups_routes())
         .merge(resource_group_site_links::resource_group_site_link_routes())
+        .merge(functions::functions_routes())
         .merge(ingress::ingress_routes_router())
         .merge(ingress_gateways::ingress_gateways_router())
         .merge(dns_records::dns_records_router())
