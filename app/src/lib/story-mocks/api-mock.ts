@@ -44,7 +44,7 @@ export function mockApi(routes: Record<string, unknown> = storyApiRoutes): () =>
         if (path === "/system/resource-counts") return Response.json(resourceCounts(routes));
         if (!(path in routes)) return Response.json({ error: `No story mock for ${path}` }, { status: 404 });
         const entry = routes[path];
-        const body = typeof entry === "function" ? entry(url) : filteredByAgent(entry, url);
+        const body = typeof entry === "function" ? entry(url, init) : filteredByAgent(entry, url);
         return typeof body === "string" ? new Response(body) : Response.json(body);
     };
     return () => {

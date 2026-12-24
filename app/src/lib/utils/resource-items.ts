@@ -1,3 +1,4 @@
+import type { ManagedDatabase } from "$lib/api/databases";
 import type { Gateway } from "$lib/api/ingress";
 import type { Cluster } from "$lib/api/kubernetes";
 import type { Bucket, Volume, Workload } from "$lib/api/resource-groups";
@@ -6,7 +7,7 @@ import type { Registry } from "$lib/api/registries";
 import type { SiteSummary } from "$lib/api/sites";
 import type { Vault } from "$lib/api/vaults";
 
-export type ResourceTab = "all" | "compute" | "containers" | "storage" | "security";
+export type ResourceTab = "all" | "compute" | "containers" | "databases" | "storage" | "security";
 
 export interface WorkloadStack {
     stack_id: string;
@@ -23,7 +24,8 @@ export type ResourceItem =
     | { kind: "vault"; data: Vault }
     | { kind: "site"; data: SiteSummary }
     | { kind: "registry"; data: Registry }
-    | { kind: "cluster"; data: Cluster };
+    | { kind: "cluster"; data: Cluster }
+    | { kind: "database"; data: ManagedDatabase };
 
 export function groupWorkloadsByStack(items: Workload[]): ResourceItem[] {
     const standalone: Workload[] = [];
@@ -60,6 +62,7 @@ export function buildResourceItems(
     sites: SiteSummary[],
     registries: Registry[],
     clusters: Cluster[] = [],
+    databases: ManagedDatabase[] = [],
 ): ResourceItem[] {
     return [
         ...groupWorkloadsByStack(workloads),
@@ -69,6 +72,7 @@ export function buildResourceItems(
         ...sites.map((data): ResourceItem => ({ kind: "site", data })),
         ...registries.map((data): ResourceItem => ({ kind: "registry", data })),
         ...clusters.map((data): ResourceItem => ({ kind: "cluster", data })),
+        ...databases.map((data): ResourceItem => ({ kind: "database", data })),
     ];
 }
 
@@ -80,6 +84,8 @@ function matchesTab(item: ResourceItem, tab: ResourceTab): boolean {
             return item.kind === "vm" || item.kind === "site";
         case "containers":
             return item.kind === "container" || item.kind === "stack" || item.kind === "registry" || item.kind === "cluster";
+        case "databases":
+            return item.kind === "database";
         case "storage":
             return item.kind === "volume" || item.kind === "bucket";
         case "security":

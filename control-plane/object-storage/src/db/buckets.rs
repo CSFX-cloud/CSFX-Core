@@ -121,7 +121,7 @@ pub async fn list(
     after: Option<Uuid>,
     params: &PageParams,
 ) -> Result<Vec<buckets::Model>> {
-    let mut query = buckets::Entity::find();
+    let mut query = buckets::Entity::find().filter(buckets::Column::ManagedServiceId.is_null());
 
     if let Some(rg_id) = resource_group_id {
         query = query.filter(buckets::Column::ResourceGroupId.eq(rg_id));

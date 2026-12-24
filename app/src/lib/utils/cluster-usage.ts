@@ -1,3 +1,4 @@
+import type { UsageHistoryPoint } from "$lib/api/nodes";
 import type { Workload } from "$lib/api/resource-groups";
 
 const MILLICORES_PER_CORE = 1000;
@@ -26,3 +27,9 @@ export function totalUsage(machines: Workload[]): ClusterUsage {
 }
 
 export const machineUsage = (machine: Workload) => totalUsage([machine]);
+
+export function usagePoint(machines: Workload[]): UsageHistoryPoint | null {
+    const { cpuPercent, memoryBytes, memoryCapacity } = totalUsage(machines);
+    if (cpuPercent === null || memoryBytes === null) return null;
+    return { bucket: new Date().toISOString(), cpu: cpuPercent, memory: (memoryBytes / memoryCapacity) * 100, disk: 0, rx_bps: 0, tx_bps: 0 };
+}

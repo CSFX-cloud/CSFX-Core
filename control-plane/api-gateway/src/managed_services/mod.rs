@@ -1,3 +1,4 @@
+pub mod children;
 pub mod quota;
 
 use chrono::{Duration as ChronoDuration, Utc};
@@ -16,7 +17,7 @@ use tokio::time::{interval, sleep};
 use uuid::Uuid;
 
 use crate::resource_group_teardown::{remove_contained, Owner};
-use crate::{kubernetes, vault_service, AppState};
+use crate::{databases, kubernetes, vault_service, AppState};
 
 const LEADER_KEY: &str = "/csfx/leaders/managed-services";
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(5);
@@ -43,6 +44,29 @@ const CLAIM: &str = "UPDATE managed_services SET locked_until = $1, lock_owner =
 pub struct Outcome {
     pub status: &'static str,
     pub reason: Option<String>,
+}
+
+pub struct Progress {
+    pub ready: usize,
+    pub desired: usize,
+    pub failed: usize,
+    pub surplus: usize,
+}
+
+pub fn outcome(previous: &str, progress: &Progress) -> Outcome {
+    let complete = progress.ready == progress.desired && progress.surplus == 0;
+    let settled = [status::RUNNING, status::DEGRADED, status::UPDATING].contains(&previous);
+    let state = match (complete, progress.failed > 0, settled) {
+        (true, _, _) => status::RUNNING,
+        (false, true, _) => status::DEGRADED,
+        (false, false, true) => status::UPDATING,
+        (false, false, false) => status::PROVISIONING,
+    };
+    Outcome {
+        status: state,
+        reason: (!complete)
+            .then(|| format!("{}/{} nodes running", progress.ready, progress.desired)),
+    }
 }
 
 pub fn backoff_seconds(attempts: i32) -> i64 {
@@ -100,6 +124,7 @@ async fn drive(state: &AppState, service: &managed_services::Model) -> anyhow::R
     let group = group_of(state, service).await?;
     match service.kind.as_str() {
         kubernetes::KIND => kubernetes::reconcile::run(state, &group, service).await,
+        databases::KIND => databases::reconcile::run(state, &group, service).await,
         other => anyhow::bail!("unknown managed service kind {other}"),
     }
 }
@@ -111,7 +136,7 @@ async fn finish(
 ) -> Result<(), DbErr> {
     let now = Utc::now().naive_utc();
     let attempts = service.attempts;
-    let deleting = service.status == status::DELETING;
+    let terminal = [status::DELETING, status::ARCHIVED].contains(&service.status.as_str());
     let (id, version, owner) = (service.id, service.version, service.lock_owner);
     let mut active = <managed_services::ActiveModel as sea_orm::ActiveModelTrait>::default();
     active.locked_until = Set(None);
@@ -119,7 +144,7 @@ async fn finish(
     active.updated_at = Set(Some(now));
     let delay = match result {
         Ok(outcome) => {
-            let steady = outcome.status == status::RUNNING;
+            let steady = [status::RUNNING, status::ARCHIVED].contains(&outcome.status);
             active.status = Set(outcome.status.to_string());
             active.status_reason = Set(outcome.reason);
             active.attempts = Set(0);
@@ -133,7 +158,7 @@ async fn finish(
             tracing::warn!(error = %error, "managed service reconcile failed");
             active.status_reason = Set(Some(error.to_string()));
             active.attempts = Set(attempts.saturating_add(1));
-            if !deleting {
+            if !terminal {
                 active.status = Set(status::DEGRADED.to_string());
             }
             backoff_seconds(attempts)
@@ -230,5 +255,22 @@ mod tests {
         assert_eq!(backoff_seconds(0), 10);
         assert_eq!(backoff_seconds(1), 20);
         assert_eq!(backoff_seconds(50), 600);
+    }
+
+    #[test]
+    fn status_follows_node_readiness_and_history() {
+        let nodes = |ready, desired, failed| Progress {
+            ready,
+            desired,
+            failed,
+            surplus: 0,
+        };
+        assert_eq!(
+            outcome("provisioning", &nodes(0, 3, 0)).status,
+            "provisioning"
+        );
+        assert_eq!(outcome("provisioning", &nodes(3, 3, 0)).status, "running");
+        assert_eq!(outcome("running", &nodes(2, 3, 0)).status, "updating");
+        assert_eq!(outcome("running", &nodes(2, 3, 1)).status, "degraded");
     }
 }

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use chrono::{DateTime, NaiveDateTime, Utc};
-use entity::entities::failover_events;
+use entity::entities::{failover_events, managed_services};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter,
@@ -54,8 +54,34 @@ pub async fn insert_with_severity(
         status: Set("open".to_string()),
         resolved_at: Set(None),
         message: Set(message),
+        managed_service_id: Set(None),
     };
+    announce(db, model).await
+}
 
+pub async fn insert_for_service(
+    db: &DatabaseConnection,
+    service: &managed_services::Model,
+    event_type: &str,
+    message: String,
+) -> Result<failover_events::Model> {
+    let model = failover_events::ActiveModel {
+        id: Set(Uuid::new_v4()),
+        event_type: Set(event_type.to_string()),
+        created_at: Set(Utc::now().naive_utc()),
+        severity: Set("warning".to_string()),
+        status: Set("open".to_string()),
+        message: Set(Some(message)),
+        managed_service_id: Set(Some(service.id)),
+        ..Default::default()
+    };
+    announce(db, model).await
+}
+
+async fn announce(
+    db: &DatabaseConnection,
+    model: failover_events::ActiveModel,
+) -> Result<failover_events::Model> {
     let inserted = model.insert(db).await?;
 
     let db = db.clone();
@@ -98,6 +124,21 @@ pub async fn open_by_agent(db: &DatabaseConnection) -> Result<OpenEvents> {
     Ok(rows
         .into_iter()
         .filter_map(|row| Some(((row.agent_id?, row.event_type.clone()), row)))
+        .collect())
+}
+
+pub async fn open_by_service(
+    db: &DatabaseConnection,
+) -> Result<HashMap<Uuid, failover_events::Model>> {
+    let rows = failover_events::Entity::find()
+        .filter(failover_events::Column::ManagedServiceId.is_not_null())
+        .filter(failover_events::Column::Status.eq("open"))
+        .all(db)
+        .await?;
+
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| Some((row.managed_service_id?, row)))
         .collect())
 }
 

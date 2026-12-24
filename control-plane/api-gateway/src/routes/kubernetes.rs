@@ -5,30 +5,26 @@ use axum::{
     routing::{get, post, put},
     Router,
 };
-use chrono::Utc;
 use entity::{
-    entities::{
-        managed_services, resource_group_quotas, resource_groups, services, vaults, workloads,
-    },
-    ManagedServices, ResourceGroupQuotas, Services, Vaults, Workloads,
+    entities::{managed_services, resource_group_quotas, resource_groups, services, workloads},
+    ResourceGroupQuotas, Services, Workloads,
 };
 use sea_orm::{
-    sea_query::OnConflict, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseTransaction,
-    EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, SqlErr, TransactionTrait,
+    sea_query::OnConflict, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder,
 };
 use serde::{Deserialize, Serialize};
-use shared::managed_service_status as status;
 use shared::validate::is_dns_label;
 use uuid::Uuid;
 
+use super::managed_services as store;
 use super::resource_group_network::parse_cidr;
 use super::resource_groups::{db_error, error, load_group, ApiError};
 use crate::auth::rbac::{CanManageKubernetes, CanManageSystem, CanViewKubernetes};
 use crate::kubernetes::{
     self, pki, pki::KubeconfigRequest, spec::ClusterSpec, spec::Mode, spec::NodePool,
 };
-use crate::managed_services::quota::{self, Resources};
-use crate::{vault_service, vault_store, AppState};
+use crate::managed_services::quota::Resources;
+use crate::AppState;
 
 const MAX_NAME_LENGTH: usize = 30;
 const KUBECONFIG_LIFETIME: time::Duration = time::Duration::hours(8);
@@ -88,24 +84,6 @@ fn overlaps_pod_network(cidr: &str) -> bool {
         .any(|range| range.overlaps(&requested))
 }
 
-async fn ensure_within_quota(
-    db: &DatabaseTransaction,
-    group_id: Uuid,
-    cluster_id: Option<Uuid>,
-    spec: &ClusterSpec,
-) -> Result<(), ApiError> {
-    quota::lock_group(db, group_id)
-        .await
-        .map_err(db_error("failed to lock quota"))?;
-    let violation = quota::violation(db, group_id, cluster_id, spec.resources())
-        .await
-        .map_err(db_error("failed to check quota"))?;
-    match violation {
-        Some(message) => Err(error(StatusCode::CONFLICT, message)),
-        None => Ok(()),
-    }
-}
-
 fn validate_new(
     group: &resource_groups::Model,
     request: &CreateClusterRequest,
@@ -144,14 +122,7 @@ pub(super) async fn find_cluster(
     group_id: Uuid,
     cluster_id: Uuid,
 ) -> Result<managed_services::Model, ApiError> {
-    load_group(state, group_id).await?;
-    ManagedServices::find_by_id(cluster_id)
-        .filter(managed_services::Column::ResourceGroupId.eq(group_id))
-        .filter(managed_services::Column::Kind.eq(kubernetes::KIND))
-        .one(&state.db_conn)
-        .await
-        .map_err(db_error("failed to find cluster"))?
-        .ok_or_else(|| error(StatusCode::NOT_FOUND, "cluster not found"))
+    store::find(state, group_id, kubernetes::KIND, cluster_id).await
 }
 
 async fn responses(
@@ -181,12 +152,7 @@ fn response(
     nodes: &[workloads::Model],
     endpoints: &[services::Model],
 ) -> Result<ClusterResponse, ApiError> {
-    let spec = serde_json::from_value(cluster.spec).map_err(|_| {
-        error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "stored cluster spec is invalid",
-        )
-    })?;
+    let spec = store::parse_spec(&cluster)?;
     Ok(ClusterResponse {
         endpoint: endpoints
             .iter()
@@ -236,14 +202,7 @@ async fn list_clusters(
     State(state): State<AppState>,
     Path(group_id): Path<Uuid>,
 ) -> Result<Json<Vec<ClusterResponse>>, ApiError> {
-    load_group(&state, group_id).await?;
-    let clusters = ManagedServices::find()
-        .filter(managed_services::Column::ResourceGroupId.eq(group_id))
-        .filter(managed_services::Column::Kind.eq(kubernetes::KIND))
-        .order_by_asc(managed_services::Column::Name)
-        .all(&state.db_conn)
-        .await
-        .map_err(db_error("failed to list clusters"))?;
+    let clusters = store::list(&state, group_id, kubernetes::KIND).await?;
     responses(&state, clusters).await.map(Json)
 }
 
@@ -255,44 +214,16 @@ async fn create_cluster(
 ) -> Result<(StatusCode, Json<ClusterResponse>), ApiError> {
     let group = load_group(&state, group_id).await?;
     validate_new(&group, &request)?;
-    let transaction = state
-        .db_conn
-        .begin()
-        .await
-        .map_err(db_error("failed to start transaction"))?;
-    ensure_within_quota(&transaction, group_id, None, &request.spec).await?;
-    let spec = serde_json::to_value(&request.spec)
-        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid cluster spec"))?;
-    let cluster = managed_services::ActiveModel {
-        id: Set(Uuid::new_v4()),
-        resource_group_id: Set(group_id),
-        kind: Set(kubernetes::KIND.to_string()),
-        name: Set(request.name),
-        spec: Set(spec),
-        status: Set(status::PROVISIONING.to_string()),
-        status_reason: Set(None),
-        version: Set(1),
-        observed: Set(None),
-        credential_hash: Set(None),
-        attempts: Set(0),
-        next_reconcile_at: Set(None),
-        locked_until: Set(None),
-        lock_owner: Set(None),
-        created_at: Set(Utc::now().naive_utc()),
-        updated_at: Set(None),
-    }
-    .insert(&transaction)
-    .await
-    .map_err(|cause| match cause.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => {
-            error(StatusCode::CONFLICT, "cluster name is already used")
-        }
-        _ => db_error("failed to store cluster")(cause),
-    })?;
-    transaction
-        .commit()
-        .await
-        .map_err(db_error("failed to commit cluster"))?;
+    let wanted = request.spec.resources();
+    let cluster = store::create(
+        &state,
+        group_id,
+        kubernetes::KIND,
+        request.name,
+        &request.spec,
+        wanted,
+    )
+    .await?;
     tracing::info!(user_id = %claims.user_id, cluster_id = %cluster.id, "cluster created");
     let body = single(&state, cluster).await?;
     Ok((StatusCode::CREATED, body))
@@ -307,15 +238,6 @@ async fn get_cluster(
     single(&state, cluster).await
 }
 
-fn changed(cluster: &managed_services::Model) -> managed_services::ActiveModel {
-    let version = cluster.version;
-    let mut active = cluster.clone().into_active_model();
-    active.version = Set(version.saturating_add(1));
-    active.next_reconcile_at = Set(None);
-    active.updated_at = Set(Some(Utc::now().naive_utc()));
-    active
-}
-
 async fn update_pools(
     CanManageKubernetes(claims): CanManageKubernetes,
     State(state): State<AppState>,
@@ -323,15 +245,7 @@ async fn update_pools(
     Json(request): Json<UpdatePoolsRequest>,
 ) -> Result<Json<ClusterResponse>, ApiError> {
     let cluster = find_cluster(&state, group_id, cluster_id).await?;
-    if cluster.status == status::DELETING {
-        return Err(error(StatusCode::CONFLICT, "cluster is being deleted"));
-    }
-    let mut spec: ClusterSpec = serde_json::from_value(cluster.spec.clone()).map_err(|_| {
-        error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "stored cluster spec is invalid",
-        )
-    })?;
+    let mut spec: ClusterSpec = store::parse_spec(&cluster)?;
     spec.pools = request.pools;
     spec.validate()
         .map_err(|message| error(StatusCode::BAD_REQUEST, message))?;
@@ -341,23 +255,7 @@ async fn update_pools(
             "node pools of an unmanaged cluster cannot be changed",
         ));
     }
-    let transaction = state
-        .db_conn
-        .begin()
-        .await
-        .map_err(db_error("failed to start transaction"))?;
-    ensure_within_quota(&transaction, group_id, Some(cluster.id), &spec).await?;
-    let mut active = changed(&cluster);
-    active.spec = Set(serde_json::to_value(&spec)
-        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid cluster spec"))?);
-    let updated = active
-        .update(&transaction)
-        .await
-        .map_err(db_error("failed to update cluster"))?;
-    transaction
-        .commit()
-        .await
-        .map_err(db_error("failed to commit cluster"))?;
+    let updated = store::update_spec(&state, &cluster, &spec, spec.resources()).await?;
     tracing::info!(user_id = %claims.user_id, cluster_id = %cluster_id, "cluster pools updated");
     single(&state, updated).await
 }
@@ -368,27 +266,9 @@ async fn delete_cluster(
     Path((group_id, cluster_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let cluster = find_cluster(&state, group_id, cluster_id).await?;
-    let mut active = changed(&cluster);
-    active.status = Set(status::DELETING.to_string());
-    active
-        .update(&state.db_conn)
-        .await
-        .map_err(db_error("failed to mark cluster for deletion"))?;
+    store::mark_deleting(&state, &cluster).await?;
     tracing::info!(user_id = %claims.user_id, cluster_id = %cluster_id, "cluster deletion requested");
     Ok(StatusCode::ACCEPTED)
-}
-
-async fn cluster_secret(
-    state: &AppState,
-    vault: &vaults::Model,
-    name: &str,
-) -> Result<String, ApiError> {
-    let unavailable = || error(StatusCode::SERVICE_UNAVAILABLE, "secret store unavailable");
-    let bao = vault_service::openbao(state).map_err(|_| unavailable())?;
-    vault_store::read_secret(bao, vault_service::scope_of(vault), name, None)
-        .await
-        .map(|secret| secret.value)
-        .map_err(|_| unavailable())
 }
 
 async fn create_kubeconfig(
@@ -398,11 +278,6 @@ async fn create_kubeconfig(
 ) -> Result<Json<KubeconfigResponse>, ApiError> {
     let cluster = find_cluster(&state, group_id, cluster_id).await?;
     let not_ready = || error(StatusCode::CONFLICT, "cluster is not provisioned yet");
-    let vault = Vaults::find_by_id(cluster.id)
-        .one(&state.db_conn)
-        .await
-        .map_err(db_error("failed to find cluster secrets"))?
-        .ok_or_else(not_ready)?;
     let endpoint = Services::find()
         .filter(services::Column::ManagedServiceId.eq(cluster.id))
         .one(&state.db_conn)
@@ -410,9 +285,9 @@ async fn create_kubeconfig(
         .map_err(db_error("failed to find cluster endpoint"))?
         .ok_or_else(not_ready)?;
     let access = pki::admin_kubeconfig(&KubeconfigRequest {
-        server_ca_pem: &cluster_secret(&state, &vault, pki::SERVER_CA).await?,
-        client_ca_pem: &cluster_secret(&state, &vault, pki::CLIENT_CA).await?,
-        client_ca_key_pem: &cluster_secret(&state, &vault, pki::CLIENT_CA_KEY).await?,
+        server_ca_pem: &store::read_secret(&state, cluster.id, pki::SERVER_CA).await?,
+        client_ca_pem: &store::read_secret(&state, cluster.id, pki::CLIENT_CA).await?,
+        client_ca_key_pem: &store::read_secret(&state, cluster.id, pki::CLIENT_CA_KEY).await?,
         cluster: &cluster.name,
         server_url: &format!("https://{}:{}", endpoint.vip, kubernetes::config::API_PORT),
         user: &claims.username,

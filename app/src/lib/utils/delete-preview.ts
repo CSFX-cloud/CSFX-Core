@@ -1,3 +1,4 @@
+import { listDatabases, type ManagedDatabase } from "$lib/api/databases";
 import { listGateways, type Gateway } from "$lib/api/ingress";
 import { listClusters, type Cluster } from "$lib/api/kubernetes";
 import { listRegistries, type Registry } from "$lib/api/registries";
@@ -29,6 +30,7 @@ export interface GroupInventory extends ResourceInventory {
     registries: Registry[];
     gateways: Gateway[];
     clusters: Cluster[];
+    databases: ManagedDatabase[];
 }
 
 export interface DeleteEntry {
@@ -54,7 +56,7 @@ export function displayName(workload: Workload): string {
 }
 
 export async function loadGroupInventory(groupId: string): Promise<GroupInventory> {
-    const [workloads, volumes, buckets, vaults, sites, registries, gateways, clusters] = await Promise.all([
+    const [workloads, volumes, buckets, vaults, sites, registries, gateways, clusters, databases] = await Promise.all([
         listResourceGroupWorkloads(groupId),
         listResourceGroupVolumes(groupId),
         listResourceGroupBuckets(groupId),
@@ -63,8 +65,9 @@ export async function loadGroupInventory(groupId: string): Promise<GroupInventor
         listRegistries(groupId).catch((): Registry[] => []),
         listGateways(groupId),
         listClusters(groupId).catch((): Cluster[] => []),
+        listDatabases(groupId).catch((): ManagedDatabase[] => []),
     ]);
-    return { workloads: userOwned(workloads), volumes: userOwned(volumes), buckets, vaults, sites, registries, gateways, clusters };
+    return { workloads: userOwned(workloads), volumes: userOwned(volumes), buckets, vaults, sites, registries, gateways, clusters, databases };
 }
 
 function workloadEntry(workload: Workload): DeleteEntry {
@@ -80,6 +83,7 @@ function inventoryEntries(inventory: GroupInventory): DeleteEntry[] {
         ...inventory.sites.map((site): DeleteEntry => ({ type: "Web app", name: site.name, status: site.latest?.status ?? "no deployment" })),
         ...inventory.registries.map((registry): DeleteEntry => ({ type: "Registry", name: registry.name, status: "active" })),
         ...inventory.clusters.map((cluster): DeleteEntry => ({ type: "Kubernetes cluster", name: cluster.name, status: cluster.status })),
+        ...inventory.databases.map((database): DeleteEntry => ({ type: "PostgreSQL database", name: database.name, status: database.status })),
         ...inventory.gateways.map((gateway): DeleteEntry => ({ type: "Gateway", name: gateway.name, status: gateway.status ?? "unknown" })),
     ];
 }

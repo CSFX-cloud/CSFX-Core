@@ -7,6 +7,7 @@ mod cluster_api;
 mod cluster_vip_api;
 mod common;
 mod core_b_api;
+mod databases_api;
 mod exports_api;
 mod exports_data_api;
 mod exports_sink_api;

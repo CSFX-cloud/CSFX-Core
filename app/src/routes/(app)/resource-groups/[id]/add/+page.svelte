@@ -47,6 +47,7 @@
         "docker-container": "/add/container",
         "docker-compose": "/add/compose",
         kubernetes: "/add/kubernetes",
+        database: "/add/database",
         vm: "/add/vm",
         "api-gateway": "/add/gateway",
         volume: "/add/volume",
