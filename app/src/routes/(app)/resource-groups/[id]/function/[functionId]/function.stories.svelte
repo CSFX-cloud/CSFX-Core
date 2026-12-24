@@ -22,6 +22,10 @@
 	<AppLayout><ResourceGroupContext><FunctionPage /></ResourceGroupContext></AppLayout>
 </Story>
 
+<Story name="Code" parameters={onTab("code")}>
+	<AppLayout><ResourceGroupContext><FunctionPage /></ResourceGroupContext></AppLayout>
+</Story>
+
 <Story name="Test" parameters={onTab("test")}>
 	<AppLayout><ResourceGroupContext><FunctionPage /></ResourceGroupContext></AppLayout>
 </Story>

@@ -4,6 +4,7 @@ import type {
     FunctionMetrics,
     FunctionQuota,
     FunctionSchedule,
+    FunctionSource,
     FunctionVersion,
     InvokeResult,
     ServerlessFunction,
@@ -81,6 +82,26 @@ const jobs: FunctionJob[] = [
     { id: "job-1", source: "async", status: "dead", attempts: 3, due_at: CREATED, last_error: "the function did not answer within 30 seconds", created_at: "2026-12-04T05:38:00Z" },
 ];
 
+export const sampleSource: FunctionSource = {
+    files: [
+        {
+            path: "index.mjs",
+            content: `import { sendMail } from "./lib/mail.mjs";
+
+export async function handler(event) {
+    const { invoice } = JSON.parse(event.body);
+    await sendMail(process.env.MAIL_FROM, invoice);
+    console.log(\`invoice \${invoice} sent\`);
+    return { sent: true };
+}
+`,
+        },
+        { path: "package.json", content: '{\n    "dependencies": { "nodemailer": "^7.0.0" }\n}\n' },
+        { path: "lib/mail.mjs", content: 'import nodemailer from "nodemailer";\n\nexport async function sendMail(from, invoice) {\n    return nodemailer.createTransport().sendMail({ from, subject: `Invoice ${invoice}` });\n}\n' },
+    ],
+    other_files: 214,
+};
+
 export const sampleInvokeResult: InvokeResult = {
     request_id: "request-1",
     status: 200,
@@ -103,6 +124,7 @@ export function functionRoutes(groupId: string): Record<string, unknown> {
         [`${group}/ingress`]: [],
         [path]: sampleFunction(groupId),
         [`${path}/versions`]: versions,
+        [`${path}/versions/version-2/source`]: sampleSource,
         [`${path}/metrics`]: metrics,
         [`${path}/invocations`]: invocations,
         [`${path}/schedules`]: schedules,
