@@ -23,7 +23,7 @@ fn ports() -> Value {
     json!([{"container_port": 8080, "protocol": "tcp", "node_port": 30001}])
 }
 
-async fn insert_gateway(
+pub async fn insert_gateway(
     db: &DatabaseConnection,
     group_id: Uuid,
     workload_id: Uuid,
