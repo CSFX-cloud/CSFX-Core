@@ -2270,5 +2270,30 @@
       "test-support": 97.6,
       "volume-manager": 70.16
     }
+  },
+  {
+    "sha": "fae3455",
+    "date": "2026-12-24",
+    "lines": 77.05,
+    "crates": {
+      "agent": 70.76,
+      "agent-api": 100,
+      "api-gateway": 85.06,
+      "csfx-guest-init": 22.38,
+      "csfx-migrate": 0,
+      "csfx-release-notes": 77.05,
+      "csfx-updater": 45.15,
+      "entity": 28.13,
+      "failover-controller": 79.82,
+      "migration": 69.63,
+      "object-storage": 64.87,
+      "registry": 73.58,
+      "scheduler": 81.58,
+      "sdn-controller": 65.72,
+      "shared": 79.85,
+      "site-builder": 90.5,
+      "test-support": 97.6,
+      "volume-manager": 70.16
+    }
   }
 ]
