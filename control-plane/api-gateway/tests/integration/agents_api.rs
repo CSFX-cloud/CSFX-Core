@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::common::{harness, recorded_requests, Harness};
 use crate::support_a::{
     insert_agent, insert_api_key, insert_group, insert_metrics, insert_volume, insert_workload,
-    keyed, serve, update_agent, WorkloadSpec,
+    keyed, plain_harness, serve, update_agent, WorkloadSpec,
 };
 
 async fn worker(harness: &Harness) -> agents::Model {
@@ -157,7 +157,7 @@ async fn drain_cordons_the_agent_and_reschedules() {
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn drain_without_volumes_skips_fencing() {
-    let harness = harness().await;
+    let harness = plain_harness().await;
     let agent = worker(&harness).await;
     let (status, _) = harness
         .admin(
@@ -176,7 +176,7 @@ async fn drain_without_volumes_skips_fencing() {
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn drain_fences_attached_volumes_before_rescheduling() {
-    let harness = harness().await;
+    let harness = plain_harness().await;
     let agent = worker(&harness).await;
     insert_volume(&harness.db, Some(agent.id), None).await;
     let (status, _) = harness

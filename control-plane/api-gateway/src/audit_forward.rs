@@ -5,7 +5,7 @@ use shared::settings_store;
 use std::time::Duration;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
+use tokio::time::{interval, timeout, MissedTickBehavior};
 
 const ADDRESS_VARIABLE: &str = "CSFX_AUDIT_SYSLOG_ADDR";
 const WAIT_FOR_INSERTS: &str =
@@ -13,7 +13,6 @@ const WAIT_FOR_INSERTS: &str =
 const LEADER_KEY: &str = "/csfx/leaders/audit-forward";
 const SOURCES: [&str; 2] = ["audit_log", "vault_audit"];
 const FORWARD_INTERVAL: Duration = Duration::from_secs(5);
-const CONNECT_RETRY: Duration = Duration::from_secs(10);
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const BATCH_ROWS: usize = 500;
 const PRIORITY_LOG_AUDIT_INFO: u8 = 110;
@@ -101,20 +100,8 @@ pub async fn forward_pending(db: &DbConn, address: &str) -> Result<(), ForwardEr
     Ok(())
 }
 
-async fn connect_with_retry() -> LeaderLease {
-    loop {
-        match LeaderLease::connect(LEADER_KEY).await {
-            Ok(leader) => return leader,
-            Err(error) => {
-                tracing::warn!(error = %error, "audit forwarding waiting for etcd");
-                sleep(CONNECT_RETRY).await;
-            }
-        }
-    }
-}
-
 async fn run(db: DbConn, address: String) {
-    let leader = connect_with_retry().await;
+    let leader = LeaderLease::connect_with_retry(LEADER_KEY).await;
     let mut tick = interval(FORWARD_INTERVAL);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {

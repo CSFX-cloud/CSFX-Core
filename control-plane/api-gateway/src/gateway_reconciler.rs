@@ -5,7 +5,7 @@ use serde_json::Value;
 use shared::env_secrets;
 use shared::leader::LeaderLease;
 use std::time::Duration;
-use tokio::time::{interval, sleep};
+use tokio::time::interval;
 use uuid::Uuid;
 
 use crate::routes::ingress_gateways::{
@@ -15,7 +15,6 @@ use crate::{zone_cert, AppState};
 
 const LEADER_KEY: &str = "/csfx/leaders/gateway-reconciler";
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(30);
-const CONNECT_RETRY: Duration = Duration::from_secs(10);
 const PENDING_GRACE_SECONDS: i64 = 300;
 const PROVIDER_ENDPOINT_VAR: &str = "TRAEFIK_PROVIDERS_HTTP_ENDPOINT";
 
@@ -128,7 +127,7 @@ pub fn spawn(state: AppState) {
 }
 
 async fn run(state: AppState) {
-    let leader = connect_with_retry().await;
+    let leader = LeaderLease::connect_with_retry(LEADER_KEY).await;
     let mut tick = interval(RECONCILE_INTERVAL);
     loop {
         tick.tick().await;
@@ -137,18 +136,6 @@ async fn run(state: AppState) {
         }
         if let Err(error) = reconcile_once(&state).await {
             tracing::error!(error = %error, "gateway reconciliation failed");
-        }
-    }
-}
-
-async fn connect_with_retry() -> LeaderLease {
-    loop {
-        match LeaderLease::connect(LEADER_KEY).await {
-            Ok(leader) => return leader,
-            Err(error) => {
-                tracing::warn!(error = %error, "gateway reconciler waiting for etcd");
-                sleep(CONNECT_RETRY).await;
-            }
         }
     }
 }

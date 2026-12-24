@@ -101,6 +101,7 @@ async fn state_with_upstreams(harness: &Harness, volume_url: &str, bucket_url: &
         }
     }
     AppState {
+        function_history: api_gateway::functions::history::History::start(harness.db.clone()),
         db_conn: harness.db.clone(),
         agent_db: harness.db.clone(),
         agent_log_db: harness.db.clone(),

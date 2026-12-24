@@ -79,7 +79,7 @@ async fn registry_listing(state: &AppState, prefix: &str) -> Option<Value> {
     }
 }
 
-async fn resolve(state: &AppState, group_id: Uuid, image: &str) -> String {
+pub(super) async fn resolve(state: &AppState, group_id: Uuid, image: &str) -> String {
     let Some(name) = unqualified_name(image) else {
         return image.to_string();
     };

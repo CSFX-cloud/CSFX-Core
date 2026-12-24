@@ -83,8 +83,9 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
     let local_state = Arc::new(local_state::LocalState::open(local_state::STATE_FILE));
     let runtimes = build_runtimes(&wg_identity, &local_state, &rg_dns, &gateway_url, &api_key);
     let workloads = WorkloadTable::default();
+    let functions = crate::functions::start(runtimes.firecracker.clone());
 
-    spawn_inbound_server(&runtimes, &workloads, &api_client, agent_id);
+    spawn_inbound_server(&runtimes, &functions, &workloads, &api_client, agent_id);
     journal::spawn(api_client.clone());
     crate::rg_services::spawn_health_checks();
     let assignment_signal = agent_stream::spawn(gateway_url, api_key.clone(), agent_id);
@@ -93,6 +94,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
         client: api_client,
         agent_id,
         runtimes,
+        functions,
         workloads,
         volumes: MountedVolumes::default(),
         volume_failures: VolumeFailures::default(),
@@ -172,6 +174,7 @@ fn build_runtimes(
 
 fn spawn_inbound_server(
     runtimes: &Runtimes,
+    functions: &Arc<crate::functions::NodeFunctions>,
     workloads: &WorkloadTable,
     api_client: &Arc<client::ApiClient>,
     agent_id: uuid::Uuid,
@@ -194,6 +197,7 @@ fn spawn_inbound_server(
         agent_id,
         api_client: api_client.clone(),
         ticket_trust,
+        functions: functions.clone(),
     };
     let management = management_address();
     tokio::spawn(async move {

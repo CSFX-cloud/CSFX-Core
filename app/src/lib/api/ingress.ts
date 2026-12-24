@@ -3,7 +3,8 @@ import { api } from './http';
 export interface IngressRoute {
     id: string;
     resource_group_id: string;
-    workload_id: string;
+    workload_id: string | null;
+    function_id: string | null;
     gateway_id: string | null;
     hostname: string;
     container_port: number;
@@ -15,8 +16,9 @@ export interface IngressRoute {
 export interface CreateIngressRequest {
     hostname: string;
     gateway_id: string;
-    workload_id: string;
-    container_port: number;
+    workload_id?: string;
+    function_id?: string;
+    container_port?: number;
     tls: boolean;
     auth_required: boolean;
 }

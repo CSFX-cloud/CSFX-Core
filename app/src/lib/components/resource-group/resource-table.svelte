@@ -2,6 +2,7 @@
     import { Box, Cpu, Database, ExternalLink, HardDrive, KeyRound, Plus, RefreshCw, Search, ShieldCheck, Square } from "@lucide/svelte";
     import type { Component } from "svelte";
     import EmptyState from "$lib/components/design-system/empty-state.svelte";
+    import { deleteFunction, type ServerlessFunction } from "$lib/api/functions";
     import type { Gateway } from "$lib/api/ingress";
     import {
         deleteBucket,
@@ -35,6 +36,7 @@
         type DeletePreview,
         type GroupInventory,
     } from "$lib/utils/delete-preview";
+    import { deploymentState, runtimeLabel } from "$lib/utils/functions";
     import BucketRow from "./bucket-row.svelte";
     import BulkBar from "$lib/components/design-system/bulk-bar.svelte";
     import FilterSelect, { statusOptions } from "$lib/components/design-system/filter-select.svelte";
@@ -65,6 +67,7 @@
         { value: "bucket", label: "Bucket", service: "object-storage" },
         { value: "vault", label: "Key vault", service: "key-vault" },
         { value: "site", label: "Web app", service: "web-apps" },
+        { value: "function", label: "Function", service: "functions" },
         { value: "registry", label: "Registry", service: "container-registry" },
     ];
     const NODE_ID_LENGTH = 8;
@@ -79,6 +82,7 @@
         vaults: Vault[];
         sites: SiteSummary[];
         registries: Registry[];
+        functions: ServerlessFunction[];
         clusters: Cluster[];
         databases: ManagedDatabase[];
         gateways: Gateway[];
@@ -88,7 +92,7 @@
         onError: (message: string) => void;
     };
 
-    let { groupId, groupName, base, workloads, volumes, buckets, vaults, sites, registries, gateways, clusters, databases, nodeNames, owners, onChanged, onError }: Props = $props();
+    let { groupId, groupName, base, workloads, volumes, buckets, vaults, sites, registries, functions, gateways, clusters, databases, nodeNames, owners, onChanged, onError }: Props = $props();
 
     let view = $state("");
     let kindFilter = $state("");
@@ -101,7 +105,7 @@
     let deleteDialog = $state<DeleteDialog | null>(null);
     let scopeBackup = $state<ScopeBackup | null>(null);
 
-    const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries, clusters, databases));
+    const allResources = $derived(buildResourceItems(workloads, volumes, buckets, vaults, sites, registries, functions, clusters, databases));
     const viewTab = $derived<ResourceTab>(view === "" ? "all" : (view as ResourceTab));
     const statuses = $derived(statusOptions(allResources.map(itemStatus)));
     const visible = $derived(
@@ -148,7 +152,7 @@
     }
 
     function inventory(): GroupInventory {
-        return { workloads, volumes, buckets, vaults, sites, registries, gateways, clusters, databases };
+        return { workloads, volumes, buckets, vaults, sites, registries, functions, gateways, clusters, databases };
     }
 
     function requestDelete(name: string, preview: DeletePreview, remove: () => Promise<unknown>) {
@@ -368,6 +372,24 @@
                                 detail={item.data.prefix}
                                 createdAt={item.data.created_at}
                                 onDelete={() => requestSimpleDelete({ type: "Registry", name: item.data.name, status: "active" }, () => deleteRegistry(item.data.resource_group_id, item.data.id))}
+                            />
+                        {:else if item.kind === "function"}
+                            {@const state = deploymentState(item.data.current_version_id)}
+                            <SimpleResourceRow
+                                name={item.data.name}
+                                kind="Function"
+                                service="functions"
+                                openIcon={ExternalLink}
+                                href="{base}/function/{item.data.id}"
+                                tone={state.tone}
+                                badgeLabel={state.label}
+                                id={item.data.id}
+                                owner={owners.get(item.data.id)}
+                                selected={selection.has(itemKey(item))}
+                                onSelect={() => toggleItem(item)}
+                                detail="{runtimeLabel(item.data.runtime)}, {item.data.memory_mib} MiB"
+                                createdAt={item.data.created_at}
+                                onDelete={() => requestSimpleDelete({ type: "Function", name: item.data.name, status: itemStatus(item) }, () => deleteFunction(item.data.resource_group_id, item.data.id))}
                             />
                         {:else if item.kind === "site"}
                             <SiteRow

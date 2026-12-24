@@ -56,6 +56,7 @@
             vaults={rg.vaults}
             sites={rg.sites}
             registries={rg.registries}
+            functions={rg.functions}
             gateways={rg.gateways}
             clusters={rg.clusters}
             databases={rg.databases}

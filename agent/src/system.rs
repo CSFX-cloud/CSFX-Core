@@ -9,6 +9,12 @@ pub struct SystemInfo {
     pub machine_id: Option<String>,
 }
 
+pub fn memory() -> System {
+    let mut sys = System::new();
+    sys.refresh_memory();
+    sys
+}
+
 fn fresh_system() -> System {
     let mut sys = System::new();
     sys.refresh_cpu_all();

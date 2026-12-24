@@ -1,5 +1,6 @@
 import { getContext, setContext } from "svelte";
 import type { ManagedDatabase } from "$lib/api/databases";
+import type { ServerlessFunction } from "$lib/api/functions";
 import type { Gateway } from "$lib/api/ingress";
 import type { Cluster } from "$lib/api/kubernetes";
 import { getResourceGroup, type Bucket, type ResourceGroup, type Volume, type Workload } from "$lib/api/resource-groups";
@@ -24,6 +25,7 @@ export class ResourceGroupState {
     vaults = $state<Vault[]>([]);
     sites = $state<SiteSummary[]>([]);
     registries = $state<Registry[]>([]);
+    functions = $state<ServerlessFunction[]>([]);
     clusters = $state<Cluster[]>([]);
     databases = $state<ManagedDatabase[]>([]);
     creators = $state(new Map<string, string>());
@@ -80,6 +82,7 @@ export class ResourceGroupState {
                 vaults: this.vaults,
                 sites: this.sites,
                 registries: this.registries,
+                functions: this.functions,
                 clusters: this.clusters,
                 databases: this.databases,
             } = inventory);

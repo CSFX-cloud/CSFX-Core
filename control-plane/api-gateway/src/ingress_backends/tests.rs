@@ -62,7 +62,8 @@ fn route() -> ingress_routes::Model {
     ingress_routes::Model {
         id: Uuid::from_u128(9),
         resource_group_id: Uuid::from_u128(1),
-        workload_id: Uuid::from_u128(1),
+        workload_id: Some(Uuid::from_u128(1)),
+        function_id: None,
         gateway_id: None,
         hostname: "web.example.com".into(),
         container_port: 80,

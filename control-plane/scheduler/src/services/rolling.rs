@@ -519,7 +519,7 @@ async fn hand_over_name(
 
 async fn repoint(transaction: &impl ConnectionTrait, from: Uuid, to: Uuid) -> Result<(), DbErr> {
     ingress_routes::Entity::update_many()
-        .col_expr(ingress_routes::Column::WorkloadId, Expr::value(to))
+        .col_expr(ingress_routes::Column::WorkloadId, Expr::value(Some(to)))
         .filter(ingress_routes::Column::WorkloadId.eq(from))
         .exec(transaction)
         .await?;

@@ -4,6 +4,7 @@ import type { LogEntry } from "$lib/api/logs";
 import type { SiteSummary } from "$lib/api/sites";
 import type { OverviewRow } from "$lib/utils/global-resources";
 import { storyApiRoutes } from "./api-mock";
+import { sampleFunction } from "./function-fixtures";
 import { GROUP_ID, bucket, sampleBuckets, sampleGroups, sampleUsers, sampleVolumes, sampleWorkloads, volume, workload } from "./resource-group-fixtures";
 
 const ANALYTICS_ID = sampleGroups[1].id;
@@ -70,7 +71,7 @@ export const created = (targetId: string, userIndex: number, action = "workload.
 export const groupRoutes = (resource: string, byGroup: Record<string, unknown[]> = {}, groups = sampleGroups) =>
     Object.fromEntries(groups.map((group) => [`/resource-groups/${group.id}/${resource}`, byGroup[group.id] ?? []]));
 
-const emptyGroupRoutes = { ...groupRoutes("sites"), ...groupRoutes("gateways"), ...groupRoutes("dns-records") };
+const emptyGroupRoutes = { ...groupRoutes("sites"), ...groupRoutes("functions"), ...groupRoutes("gateways"), ...groupRoutes("dns-records") };
 
 export const allResourcesApiRoutes: Record<string, unknown> = {
     ...storyApiRoutes,
@@ -78,6 +79,7 @@ export const allResourcesApiRoutes: Record<string, unknown> = {
     "/volumes": [...sampleVolumes, volume({ name: "warehouse", size_gb: 100, resource_group_id: ANALYTICS_ID })],
     "/buckets": [...sampleBuckets, bucket({ name: "raw-events", global_alias: "raw-events-c3d4", quota_max_size: 53_687_091_200, resource_group_id: ANALYTICS_ID })],
     ...groupRoutes("sites", { [GROUP_ID]: [site] }),
+    ...groupRoutes("functions", { [GROUP_ID]: [sampleFunction(GROUP_ID)] }),
     ...groupRoutes("gateways", { [GROUP_ID]: [gateway] }),
     ...groupRoutes("dns-records", { [GROUP_ID]: [dnsRecord("www", GROUP_ID, "10.42.0.12")], [ANALYTICS_ID]: [dnsRecord("metrics", ANALYTICS_ID, "10.43.0.8")] }),
     "/organization/users": sampleUsers,

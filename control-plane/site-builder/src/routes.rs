@@ -38,7 +38,7 @@ async fn drop_stale(
 ) -> Result<HashSet<String>, ServiceError> {
     let mut kept = HashSet::new();
     for route in existing {
-        let current = route.workload_id == workload_id && wanted.contains(&route.hostname);
+        let current = route.workload_id == Some(workload_id) && wanted.contains(&route.hostname);
         if current {
             kept.insert(route.hostname);
             continue;
@@ -72,7 +72,8 @@ pub async fn reconcile(
         ingress_routes::ActiveModel {
             id: Set(Uuid::new_v4()),
             resource_group_id: Set(site.resource_group_id),
-            workload_id: Set(workload_id),
+            workload_id: Set(Some(workload_id)),
+            function_id: Set(None),
             gateway_id: Set(site.gateway_id),
             hostname: Set(hostname.clone()),
             container_port: Set(port),

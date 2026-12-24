@@ -1,4 +1,5 @@
 use crate::cidr::Cidr;
+use csfx_agent_api::functions::FunctionRuntime;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -49,6 +50,13 @@ pub struct WorkloadSpec {
     pub resource_group_cidr: Option<String>,
     pub guest_ip: Option<String>,
     pub vm_spec: Option<VmSpec>,
+    pub function: Option<FunctionBoot>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FunctionBoot {
+    pub runtime: FunctionRuntime,
+    pub port: u16,
 }
 
 const MIN_CPU_MILLICORES: i32 = 100;
@@ -178,6 +186,7 @@ mod tests {
             resource_group_cidr: None,
             guest_ip: None,
             vm_spec: None,
+            function: None,
         }
     }
 

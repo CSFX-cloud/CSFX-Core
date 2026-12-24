@@ -24,6 +24,7 @@
             ...rg.vaults.map((item) => item.id),
             ...rg.sites.map((item) => item.id),
             ...rg.registries.map((item) => item.id),
+            ...rg.functions.map((item) => item.id),
             ...rg.gateways.map((item) => item.id),
         ]),
     );

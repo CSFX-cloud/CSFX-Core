@@ -220,21 +220,33 @@ pub async fn resolve_env(
     let group_id = workload
         .resource_group_id
         .ok_or_else(|| SiteError::Invalid("vault references need a resource group".to_string()))?;
-    let mut resolved = entries.clone();
-    for value in resolved.values_mut() {
+    let fresh = workload.restart_requested
+        || (workload.replaces_workload_id.is_some() && workload.status != "running");
+    let actor = format!("workload:{}", workload.id);
+    resolve_entries(state, &actor, group_id, entries.clone(), fresh)
+        .await
+        .map(|resolved| Some(Value::Object(resolved)))
+}
+
+pub async fn resolve_entries(
+    state: &AppState,
+    actor: &str,
+    group_id: Uuid,
+    mut entries: Map<String, Value>,
+    fresh: bool,
+) -> Result<Map<String, Value>, SiteError> {
+    for value in entries.values_mut() {
         let Some(reference) = value.as_str().and_then(parse_vault_ref) else {
             continue;
         };
-        let fresh = workload.restart_requested
-            || (workload.replaces_workload_id.is_some() && workload.status != "running");
-        *value = Value::String(resolve_one(state, workload.id, group_id, &reference, fresh).await?);
+        *value = Value::String(resolve_one(state, actor, group_id, &reference, fresh).await?);
     }
-    Ok(Some(Value::Object(resolved)))
+    Ok(entries)
 }
 
 async fn resolve_one(
     state: &AppState,
-    workload_id: Uuid,
+    actor: &str,
     group_id: Uuid,
     reference: &VaultRef,
     fresh: bool,
@@ -243,7 +255,7 @@ async fn resolve_one(
     if let Some(cached) = RESOLVED.get(&key).filter(|_| !fresh) {
         return Ok(cached);
     }
-    let source = source_of(group_id, reference, format!("workload:{workload_id}"));
+    let source = source_of(group_id, reference, actor.to_string());
     match fetch_secret(state, &source, &reference.secret).await {
         Ok(value) => {
             RESOLVED.insert(&key, value.clone());
@@ -252,7 +264,7 @@ async fn resolve_one(
         }
         Err(error) if is_transient(&error) => {
             last_resolved().get(&key).cloned().ok_or(error).inspect(|_| {
-                tracing::warn!(workload = %workload_id, secret = %reference.secret, "vault unavailable, using last resolved value");
+                tracing::warn!(actor = %actor, secret = %reference.secret, "vault unavailable, using last resolved value");
             })
         }
         Err(error) => {

@@ -214,9 +214,11 @@ async fn attach_volume_device(
 mod tests {
     use super::super::fixtures::{json_client, local_state, reconciler, workload};
     use super::*;
+    use crate::testing::FakeTools;
 
     #[tokio::test]
     async fn volumes_that_cannot_be_mapped_stay_unmounted() {
+        let _tools = FakeTools::install(&[("systemctl", "exit 1"), ("rbd", "exit 1")]);
         let client = json_client(&[(
             "/api/agents/self/volumes",
             serde_json::json!([{

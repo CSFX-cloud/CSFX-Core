@@ -27,7 +27,9 @@ const MAX_HOSTNAME_LENGTH: usize = 253;
 pub struct CreateIngressRequest {
     pub hostname: String,
     pub gateway_id: Uuid,
-    pub workload_id: Uuid,
+    pub workload_id: Option<Uuid>,
+    pub function_id: Option<Uuid>,
+    #[serde(default)]
     pub container_port: u16,
     #[serde(default = "default_tls")]
     pub tls: bool,
@@ -43,7 +45,8 @@ fn default_tls() -> bool {
 pub struct IngressResponse {
     pub id: Uuid,
     pub resource_group_id: Uuid,
-    pub workload_id: Uuid,
+    pub workload_id: Option<Uuid>,
+    pub function_id: Option<Uuid>,
     pub gateway_id: Option<Uuid>,
     pub hostname: String,
     pub container_port: i32,
@@ -59,6 +62,7 @@ impl From<ingress_routes::Model> for IngressResponse {
             id: route.id,
             resource_group_id: route.resource_group_id,
             workload_id: route.workload_id,
+            function_id: route.function_id,
             gateway_id: route.gateway_id,
             hostname: route.hostname,
             container_port: route.container_port,
@@ -142,13 +146,14 @@ pub async fn create_ingress(
         ));
     }
     ensure_gateway(&state, group_id, request.gateway_id).await?;
-    ensure_workload_port(&state, group_id, &request).await?;
+    ensure_target(&state, group_id, &request).await?;
     ensure_hostname_free(&state, &hostname).await?;
 
     let route = ingress_routes::ActiveModel {
         id: Set(Uuid::new_v4()),
         resource_group_id: Set(group_id),
         workload_id: Set(request.workload_id),
+        function_id: Set(request.function_id),
         gateway_id: Set(Some(request.gateway_id)),
         hostname: Set(hostname),
         container_port: Set(i32::from(request.container_port)),
@@ -191,12 +196,40 @@ async fn ensure_gateway(
         })
 }
 
-async fn ensure_workload_port(
+async fn ensure_target(
     state: &AppState,
     group_id: Uuid,
     request: &CreateIngressRequest,
 ) -> Result<(), ApiError> {
-    let workload = workloads::Entity::find_by_id(request.workload_id)
+    match (request.workload_id, request.function_id) {
+        (Some(workload_id), None) => {
+            ensure_workload_port(state, group_id, workload_id, request.container_port).await
+        }
+        (None, Some(function_id)) => {
+            if crate::functions::invoker_url().is_none() {
+                return Err(error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "the function invoker is not configured",
+                ));
+            }
+            super::functions::load(state, group_id, function_id)
+                .await
+                .map(|_| ())
+        }
+        _ => Err(error(
+            StatusCode::BAD_REQUEST,
+            "set either workload_id or function_id",
+        )),
+    }
+}
+
+async fn ensure_workload_port(
+    state: &AppState,
+    group_id: Uuid,
+    workload_id: Uuid,
+    container_port: u16,
+) -> Result<(), ApiError> {
+    let workload = workloads::Entity::find_by_id(workload_id)
         .filter(workloads::Column::ResourceGroupId.eq(group_id))
         .one(&state.db_conn)
         .await
@@ -207,7 +240,7 @@ async fn ensure_workload_port(
                 "workload not found in resource group",
             )
         })?;
-    if !port_is_declared(workload.ports.as_ref(), request.container_port) {
+    if !port_is_declared(workload.ports.as_ref(), container_port) {
         return Err(error(
             StatusCode::BAD_REQUEST,
             "container port is not declared by the workload",

@@ -1,5 +1,6 @@
 use crate::service_client::Service;
 use crate::{
+    functions::rotation,
     openbao::OpenBaoError,
     site_service::{source_vault, SiteError},
     vault_service::{self, VaultError},
@@ -16,12 +17,11 @@ use shared::leader::LeaderLease;
 use shared::rollout::abandoned_attempts;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
-use tokio::time::{interval, sleep, MissedTickBehavior};
+use tokio::time::{interval, MissedTickBehavior};
 use uuid::Uuid;
 
 const LEADER_KEY: &str = "/csfx/leaders/secret-rotation";
 const CHECK_INTERVAL: Duration = Duration::from_secs(60);
-const CONNECT_RETRY: Duration = Duration::from_secs(10);
 const TOGGLE_VARIABLE: &str = "CSFX_SECRET_ROTATION_RESTART";
 const STOPPED: &str = "stopped";
 
@@ -61,7 +61,7 @@ pub fn spawn(state: AppState) {
 }
 
 async fn run(state: AppState) {
-    let leader = connect_with_retry().await;
+    let leader = LeaderLease::connect_with_retry(LEADER_KEY).await;
     let mut tick = interval(CHECK_INTERVAL);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -71,18 +71,6 @@ async fn run(state: AppState) {
         }
         if let Err(error) = check_all(&state, &leader).await {
             tracing::error!(error = %error, "secret rotation check failed");
-        }
-    }
-}
-
-async fn connect_with_retry() -> LeaderLease {
-    loop {
-        match LeaderLease::connect(LEADER_KEY).await {
-            Ok(leader) => return leader,
-            Err(error) => {
-                tracing::warn!(error = %error, "secret rotation waiting for etcd");
-                sleep(CONNECT_RETRY).await;
-            }
         }
     }
 }
@@ -119,6 +107,7 @@ async fn check_all(state: &AppState, leader: &LeaderLease) -> Result<(), DbErr> 
         .all(&state.db_conn)
         .await?;
     let mut run = Run::default();
+    rotation::check_all(state, &mut run.versions).await?;
     for workload in rows {
         if !leader.is_leader() {
             break;
@@ -191,7 +180,7 @@ async fn restart_rotated(
     Ok(())
 }
 
-async fn current_versions(
+pub async fn current_versions(
     state: &AppState,
     group_id: Uuid,
     references: &[VaultRef],

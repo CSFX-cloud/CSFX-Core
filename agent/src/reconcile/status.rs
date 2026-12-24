@@ -167,10 +167,8 @@ mod tests {
     async fn readiness_accepts_any_listening_port_and_rejects_closed_ones() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let open = listener.local_addr().unwrap().port();
-        let closed = {
-            let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            probe.local_addr().unwrap().port()
-        };
+        let (_reserved, closed) = crate::testing::refusing_socket();
+        let closed = closed.port();
         assert!(accepts_connections("127.0.0.1", &[closed, open]).await);
         assert!(!accepts_connections("127.0.0.1", &[closed]).await);
         assert!(!probe_expired("fresh-workload"));

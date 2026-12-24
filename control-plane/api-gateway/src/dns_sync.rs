@@ -367,7 +367,8 @@ mod tests {
         ingress_routes::Model {
             id: Uuid::nil(),
             resource_group_id: Uuid::nil(),
-            workload_id: Uuid::nil(),
+            workload_id: Some(Uuid::nil()),
+            function_id: None,
             gateway_id,
             hostname: hostname.to_string(),
             container_port: 80,

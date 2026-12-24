@@ -23,6 +23,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::common::{harness, Harness};
+use crate::support_b::{full_harness, full_state};
+use api_gateway::{routes::create_router, AppState};
 
 pub const FAILING_PREFIX: u128 = 0xdead_0000;
 pub const MISSING_PREFIX: u128 = 0x404f_0000;
@@ -167,6 +169,7 @@ fn agent_router() -> Router {
             "/metrics/stream",
             get(|ws: WebSocketUpgrade| async { ws.on_upgrade(metrics_socket) }),
         )
+        .merge(crate::fake_functions::router())
 }
 
 fn start_agent_server() {
@@ -202,17 +205,30 @@ pub async fn plain_harness() -> Harness {
     harness().await
 }
 
+const SCRIPTED_SERVICES: [&str; 2] = ["REGISTRY_SERVICE_URL", "SCHEDULER_SERVICE_URL"];
+
 pub async fn scripted_harness() -> Harness {
     start_agent_server();
     drop(harness().await);
     let _guard = ENV_LOCK.lock().await;
-    let saved = swap_env(
-        &["REGISTRY_SERVICE_URL", "SCHEDULER_SERVICE_URL"],
-        scripted_url(),
-    );
+    let saved = swap_env(&SCRIPTED_SERVICES, scripted_url());
     let built = harness().await;
     restore_env(saved);
     built
+}
+
+pub async fn scripted_full() -> (Harness, AppState) {
+    start_agent_server();
+    let mut harness = full_harness().await;
+    let state = {
+        let _guard = ENV_LOCK.lock().await;
+        let saved = swap_env(&SCRIPTED_SERVICES, scripted_url());
+        let state = full_state(&harness);
+        restore_env(saved);
+        state
+    };
+    harness.app = create_router(state.clone()).with_state(state.clone());
+    (harness, state)
 }
 
 pub async fn serve(harness: &Harness) -> SocketAddr {
@@ -223,7 +239,8 @@ pub fn unique(prefix: &str) -> String {
     format!("{prefix}-{}", Uuid::new_v4().simple())
 }
 
-const CIDR_SPACE: u32 = 253 * 256;
+const RESERVED_OCTETS: [u32; 3] = [42, 43, 100];
+const CIDR_SPACE: u32 = (254 - RESERVED_OCTETS.len() as u32) * 256;
 const INSERT_ATTEMPTS: usize = 64;
 
 static NEXT_CIDR: OnceLock<AtomicU32> = OnceLock::new();
@@ -234,8 +251,11 @@ pub fn random_cidr() -> String {
         AtomicU32::new(seed % CIDR_SPACE)
     });
     let slot = counter.fetch_add(1, Ordering::Relaxed) % CIDR_SPACE;
-    let octet = 1 + slot / 256;
-    let octet = if octet >= 100 { octet + 1 } else { octet };
+    let octet = RESERVED_OCTETS
+        .iter()
+        .fold(1 + slot / 256, |octet, reserved| {
+            octet + u32::from(octet >= *reserved)
+        });
     format!("10.{}.{}.0/24", octet, slot % 256)
 }
 

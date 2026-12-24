@@ -203,6 +203,7 @@ pub async fn harness() -> Harness {
     let (admin_id, admin_name) = create_user(&db, org_id, role_id).await;
     let token = create_jwt(admin_id, admin_name.clone()).unwrap();
     let state = AppState {
+        function_history: api_gateway::functions::history::History::start(db.clone()),
         db_conn: db.clone(),
         agent_db: db.clone(),
         agent_log_db: db.clone(),

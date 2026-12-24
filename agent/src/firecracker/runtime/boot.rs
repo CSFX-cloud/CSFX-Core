@@ -2,7 +2,6 @@ use crate::guest_guard::GuestSource;
 use crate::rg_dhcp::mac_address_for_workload;
 use anyhow::{Context, Result};
 use serde_json::json;
-use std::collections::HashMap;
 use std::path::Path;
 use tokio::process::Command;
 use tracing::{debug, warn};
@@ -21,8 +20,7 @@ pub(super) async fn stage_boot_files(
     rootfs_path: &Path,
     jailer_uid: u32,
 ) -> Result<()> {
-    create_metrics_fifo(&staging_dir.join(METRICS_FILE_NAME))
-        .context("Failed to create metrics fifo")?;
+    create_metrics_fifo(&staging_dir.join(METRICS_FILE_NAME))?;
 
     debug!(path = ?rootfs_path, staging_dir = ?staging_dir, stage = "stage_kernel", "Staging kernel image for the jail");
     stage_kernel_into_jail(staging_dir)
@@ -38,32 +36,6 @@ pub(super) async fn stage_boot_files(
         vmm_unit::hand_over(&staging_dir.join(staged), jailer_uid)?;
     }
     Ok(())
-}
-
-pub(super) async fn boot_vm(
-    tap_device: &str,
-    vsock_cid: u32,
-    api_socket_host_path: &str,
-    bridge_iface: Option<&str>,
-    spec: &WorkloadSpec,
-    guest_network: Option<&GuestNetwork>,
-    jailer_uid: u32,
-) -> Result<()> {
-    let boot_config = VmBootConfig {
-        api_socket: api_socket_host_path.to_string(),
-        metrics_socket_name: METRICS_FILE_NAME.to_string(),
-        tap_device: tap_device.to_string(),
-        vsock_cid,
-    };
-    debug!(
-        api_socket = %boot_config.api_socket,
-        tap_device = %boot_config.tap_device,
-        vsock_cid = boot_config.vsock_cid,
-        stage = "boot_config_ready",
-        "Boot config assembled, calling Firecracker API"
-    );
-
-    configure_and_boot_vm(&boot_config, bridge_iface, spec, guest_network, jailer_uid).await
 }
 
 async fn stage_kernel_into_jail(vm_root_dir: &Path) -> Result<()> {
@@ -110,20 +82,20 @@ pub(super) fn create_metrics_fifo(path: &Path) -> Result<()> {
     Ok(())
 }
 
-struct VmBootConfig {
-    api_socket: String,
-    tap_device: String,
-    metrics_socket_name: String,
-    vsock_cid: u32,
+pub(super) struct VmBootConfig {
+    pub(super) api_socket: String,
+    pub(super) tap_device: String,
+    pub(super) metrics_socket_name: String,
+    pub(super) vsock_cid: u32,
 }
 
-async fn configure_and_boot_vm(
+pub(super) async fn prepare_tap(
     boot_config: &VmBootConfig,
     bridge_iface: Option<&str>,
     spec: &WorkloadSpec,
     guest_network: Option<&GuestNetwork>,
     jailer_uid: u32,
-) -> Result<()> {
+) -> Result<String> {
     debug!(
         tap_device = %boot_config.tap_device,
         bridge_iface = ?bridge_iface,
@@ -141,6 +113,22 @@ async fn configure_and_boot_vm(
         Some(&source),
     )
     .await?;
+    if spec.function.is_some() {
+        crate::functions::network::attach_tap(&boot_config.tap_device, boot_config.vsock_cid)
+            .await?;
+    }
+    Ok(source.mac_address)
+}
+
+pub(super) async fn boot_vm(
+    boot_config: &VmBootConfig,
+    bridge_iface: Option<&str>,
+    spec: &WorkloadSpec,
+    guest_network: Option<&GuestNetwork>,
+    jailer_uid: u32,
+) -> Result<()> {
+    let mac_address =
+        prepare_tap(boot_config, bridge_iface, spec, guest_network, jailer_uid).await?;
 
     let client = FirecrackerApiClient::new(boot_config.api_socket.clone());
 
@@ -165,16 +153,7 @@ async fn configure_and_boot_vm(
 
     configure_balloon(&client, spec, mem_size_mib).await?;
 
-    debug!(stage = "metrics_config", "Configuring metrics socket");
-    client
-        .put(
-            "/metrics",
-            &json!({
-                "metrics_path": boot_config.metrics_socket_name,
-            }),
-        )
-        .await
-        .context("Failed to configure metrics")?;
+    configure_metrics(&client, boot_config).await?;
 
     debug!(stage = "boot_source_config", "Configuring boot source");
     client
@@ -218,7 +197,7 @@ async fn configure_and_boot_vm(
             &json!({
                 "iface_id": "eth0",
                 "host_dev_name": boot_config.tap_device,
-                "guest_mac": source.mac_address,
+                "guest_mac": mac_address,
             }),
         )
         .await?;
@@ -239,13 +218,7 @@ async fn configure_and_boot_vm(
         .await?;
 
     debug!(stage = "mmds_config", "Configuring mmds");
-    configure_mmds(
-        &client,
-        &mounted_volumes,
-        guest_network,
-        spec.env_vars.as_ref(),
-    )
-    .await?;
+    configure_mmds(&client, &mounted_volumes, guest_network, spec).await?;
 
     debug!(stage = "instance_start", "Sending InstanceStart action");
     client
@@ -258,6 +231,22 @@ async fn configure_and_boot_vm(
     );
 
     Ok(())
+}
+
+pub(super) async fn configure_metrics(
+    client: &FirecrackerApiClient,
+    boot_config: &VmBootConfig,
+) -> Result<()> {
+    debug!(stage = "metrics_config", "Configuring metrics socket");
+    client
+        .put(
+            "/metrics",
+            &json!({
+                "metrics_path": boot_config.metrics_socket_name,
+            }),
+        )
+        .await
+        .context("Failed to configure metrics")
 }
 
 async fn configure_balloon(
@@ -344,7 +333,7 @@ async fn configure_mmds(
     client: &FirecrackerApiClient,
     volumes: &[MountedVolume],
     guest_network: Option<&GuestNetwork>,
-    env_vars: Option<&HashMap<String, String>>,
+    spec: &WorkloadSpec,
 ) -> Result<()> {
     client
         .put(
@@ -383,7 +372,8 @@ async fn configure_mmds(
             &json!({
                 "volumes": volumes_payload,
                 "network": network_payload,
-                "env": env_vars.cloned().unwrap_or_default(),
+                "env": spec.env_vars.clone().unwrap_or_default(),
+                "function": spec.function,
             }),
         )
         .await

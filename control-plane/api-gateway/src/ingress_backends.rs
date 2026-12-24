@@ -44,7 +44,8 @@ pub fn resolve_target(
     candidates: &[workloads::Model],
     agents: &HashMap<Uuid, agents::Model>,
 ) -> Option<RouteTarget> {
-    let target = candidates.iter().find(|row| row.id == route.workload_id)?;
+    let workload_id = route.workload_id?;
+    let target = candidates.iter().find(|row| row.id == workload_id)?;
     let container_port = u16::try_from(route.container_port).ok()?;
     let mut backends: Vec<String> = candidates
         .iter()
@@ -101,7 +102,10 @@ pub async fn workload_targets(
         return Ok(Vec::new());
     }
 
-    let workload_ids = routes.iter().map(|route| route.workload_id).collect();
+    let workload_ids = routes
+        .iter()
+        .filter_map(|route| route.workload_id)
+        .collect();
     let candidates = with_replicas(db, workload_ids).await?;
     let agent_ids: Vec<Uuid> = candidates
         .iter()

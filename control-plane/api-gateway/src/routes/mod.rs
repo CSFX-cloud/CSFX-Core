@@ -29,6 +29,12 @@ pub mod databases;
 pub mod dns_records;
 pub mod events;
 pub mod exports;
+mod function_invocations;
+mod function_jobs;
+mod function_quota;
+mod function_schedules;
+pub mod function_versions;
+pub mod functions;
 pub mod identity_providers;
 pub mod image_resolution;
 pub mod ingress;
@@ -237,6 +243,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(events::events_routes())
         .merge(resource_groups::resource_groups_routes())
         .merge(resource_group_site_links::resource_group_site_link_routes())
+        .merge(functions::functions_routes())
         .merge(services::service_routes())
         .merge(kubernetes::kubernetes_routes())
         .merge(kubernetes_nodes::kubernetes_node_routes())

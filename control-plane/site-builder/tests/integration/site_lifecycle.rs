@@ -131,7 +131,7 @@ async fn replacement_workloads_take_over_routes_and_retire_the_previous_one() {
             .iter()
             .map(|route| route.workload_id)
             .collect::<Vec<_>>(),
-        vec![replacement]
+        vec![Some(replacement)]
     );
 }
 
@@ -167,7 +167,8 @@ async fn reconcile_creates_and_removes_ingress_routes() {
     ingress_routes::ActiveModel {
         id: Set(Uuid::new_v4()),
         resource_group_id: Set(site.resource_group_id),
-        workload_id: Set(workload),
+        workload_id: Set(Some(workload)),
+        function_id: Set(None),
         gateway_id: Set(None),
         hostname: Set(format!("old-{hostname}")),
         container_port: Set(3000),

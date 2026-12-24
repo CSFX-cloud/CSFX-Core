@@ -3,6 +3,7 @@
     import { NumberInput } from "$lib/components/ui/number-input";
     import { untrack } from "svelte";
     import { RefreshCw } from "@lucide/svelte";
+    import { formatEnvText, parseEnvText } from "$lib/utils/env-vars";
     import { updateWorkload, type Workload } from "$lib/api/resource-groups";
 
     let { workload, onRedeployed }: { workload: Workload; onRedeployed: () => Promise<unknown> } = $props();
@@ -10,11 +11,7 @@
     const initial = untrack(() => workload);
 
     let image = $state(initial.image);
-    let envText = $state(
-        Object.entries(initial.env_vars ?? {})
-            .map(([key, value]) => `${key}=${value}`)
-            .join("\n"),
-    );
+    let envText = $state(formatEnvText(initial.env_vars));
     const RESTART_POLICIES: { value: "always" | "on-failure" | "never"; label: string }[] = [
         { value: "always", label: "Always" },
         { value: "on-failure", label: "On failure" },
@@ -25,18 +22,6 @@
     let maxRestarts = $state(initial.max_restarts !== null ? String(initial.max_restarts) : "");
     let error = $state<string | null>(null);
     let saving = $state(false);
-
-    function parseEnv(raw: string): Record<string, string> {
-        const result: Record<string, string> = {};
-        for (const line of raw.split("\n")) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            const separator = trimmed.indexOf("=");
-            if (separator === -1) throw new Error(`Invalid env var line: "${trimmed}" (expected KEY=VALUE)`);
-            result[trimmed.slice(0, separator)] = trimmed.slice(separator + 1);
-        }
-        return result;
-    }
 
     function parseMaxRestarts(raw: string): number | null {
         if (raw.trim() === "") return null;
@@ -52,7 +37,7 @@
             if (!image.trim()) throw new Error("Image cannot be empty");
             await updateWorkload(workload.id, {
                 image: image.trim(),
-                env_vars: parseEnv(envText),
+                env_vars: parseEnvText(envText),
                 restart_policy: restartPolicy,
                 max_restarts: parseMaxRestarts(maxRestarts),
             });

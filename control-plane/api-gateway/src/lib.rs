@@ -15,6 +15,7 @@ pub mod dns_sync;
 pub mod etcd_member_helper;
 pub mod etcd_members;
 pub mod export;
+pub mod functions;
 pub mod gateway_reconciler;
 pub mod hostname_policy;
 pub mod https_redirect;
@@ -132,6 +133,7 @@ impl utoipa::Modify for SecurityAddon {
 
 #[derive(Clone)]
 pub struct AppState {
+    pub function_history: functions::history::History,
     pub db_conn: DbConn,
     pub agent_db: DbConn,
     pub agent_log_db: DbConn,

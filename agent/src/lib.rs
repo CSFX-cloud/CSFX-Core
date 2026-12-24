@@ -13,6 +13,7 @@ pub mod disks;
 pub mod endpoint;
 pub mod fence;
 pub mod firecracker;
+pub mod functions;
 pub mod guest_guard;
 pub mod heartbeat;
 pub mod isolation;

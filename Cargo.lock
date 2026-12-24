@@ -159,6 +159,7 @@ dependencies = [
  "bcrypt",
  "chrono",
  "cookie",
+ "croner",
  "csfx-agent-api",
  "csfx-release-notes",
  "dotenvy",
@@ -209,6 +210,7 @@ dependencies = [
  "uuid",
  "x25519-dalek",
  "x509-parser",
+ "zip",
 ]
 
 [[package]]
@@ -978,6 +980,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "croner"
+version = "5.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a43a7a5e466026996d96573b8cdec6a2f634375d36c05353a78489409dd3d0f"
+dependencies = [
+ "chrono",
+]
+
+[[package]]
 name = "crossbeam-deque"
 version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1073,6 +1084,8 @@ dependencies = [
  "csfx-agent-api",
  "flate2",
  "futures-util",
+ "hyper",
+ "hyper-util",
  "libc",
  "oci-client",
  "oci-spec 0.9.0",
@@ -1121,6 +1134,7 @@ dependencies = [
  "tokio-vsock",
  "tracing",
  "tracing-subscriber",
+ "zip",
 ]
 
 [[package]]

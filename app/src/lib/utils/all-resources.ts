@@ -13,7 +13,7 @@ export interface RowFilters {
 }
 
 const WORKLOAD_SERVICES = new Set(["virtual-machines", "docker-containers"]);
-const COMPUTE_SERVICES = new Set([...WORKLOAD_SERVICES, "web-apps"]);
+const COMPUTE_SERVICES = new Set([...WORKLOAD_SERVICES, "web-apps", "functions"]);
 
 export const isWorkloadRow = (row: OverviewRow) => WORKLOAD_SERVICES.has(row.service);
 

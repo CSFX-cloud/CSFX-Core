@@ -95,6 +95,15 @@ fn reject_foreign_group_images(
     Ok(())
 }
 
+pub(super) fn ensure_image_allowed(
+    image: &str,
+    group_id: Uuid,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let body = Some(json!({ "image": image }));
+    reject_site_images(&body)?;
+    reject_foreign_group_images(&body, Some(group_id))
+}
+
 async fn workload_group(state: &AppState, id: Uuid) -> Option<Uuid> {
     entity::workloads::Entity::find_by_id(id)
         .one(&state.db_conn)
@@ -173,7 +182,7 @@ async fn reject_invalid_secret_refs(
         .map_err(secret_ref_error)
 }
 
-fn secret_ref_error(error: SiteError) -> (StatusCode, Json<Value>) {
+pub(super) fn secret_ref_error(error: SiteError) -> (StatusCode, Json<Value>) {
     let status = match error {
         SiteError::Invalid(_) | SiteError::NotFound => StatusCode::BAD_REQUEST,
         SiteError::Forbidden => StatusCode::FORBIDDEN,

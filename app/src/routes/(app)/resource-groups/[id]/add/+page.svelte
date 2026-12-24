@@ -46,6 +46,7 @@
     const ROUTES: Record<ResourceTypeKey, string> = {
         "docker-container": "/add/container",
         "docker-compose": "/add/compose",
+        function: "/add/function",
         kubernetes: "/add/kubernetes",
         database: "/add/database",
         vm: "/add/vm",

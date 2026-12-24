@@ -61,9 +61,7 @@ async fn http_probes_follow_the_status_code() {
 
 #[tokio::test]
 async fn closed_ports_are_unhealthy() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let target = listener.local_addr().unwrap();
-    drop(listener);
+    let (_reserved, target) = crate::testing::refusing_socket();
 
     assert!(!is_healthy(&Probe { target, path: None }).await);
 }

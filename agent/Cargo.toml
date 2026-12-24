@@ -39,3 +39,8 @@ tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 rustls-pemfile = { workspace = true }
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 libc = "0.2"
+hyper = { workspace = true, features = ["client"] }
+hyper-util = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

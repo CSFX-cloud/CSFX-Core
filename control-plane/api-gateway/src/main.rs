@@ -1,7 +1,7 @@
 use api_gateway::{
-    cache_sync, client_certificate, db, gateway_reconciler, idempotency, ingress_sync, init,
-    openbao, prune, recovery, routes, service_client, site_client, telemetry, tls, vault_service,
-    AppState,
+    cache_sync, client_certificate, db, functions, gateway_reconciler, idempotency, ingress_sync,
+    init, openbao, prune, recovery, routes, service_client, site_client, telemetry, tls,
+    vault_service, AppState,
 };
 use std::net::SocketAddr;
 #[cfg(debug_assertions)]
@@ -104,6 +104,7 @@ async fn main() {
 
     let openbao = connect_openbao();
     let state = AppState {
+        function_history: functions::history::History::start(db_conn.clone()),
         db_conn: db_conn.clone(),
         agent_db,
         agent_log_db,
@@ -130,9 +131,16 @@ async fn main() {
     tracing::info!("starting ingress synchronization");
     ingress_sync::spawn(state.db_conn.clone());
     gateway_reconciler::spawn(state.clone());
+    functions::spawn_warmer(state.clone());
+    functions::jobs::spawn(state.clone());
     api_gateway::managed_services::spawn(state.clone());
     api_gateway::secret_rotation::spawn(state.clone());
     api_gateway::audit_forward::spawn(state.db_conn.clone());
+
+    if let Err(error) = functions::listener::spawn(state.clone()).await {
+        tracing::error!(error = %error, "failed to start function invoker");
+        std::process::exit(1);
+    }
 
     let router = routes::create_router(state.clone());
     #[cfg(debug_assertions)]
