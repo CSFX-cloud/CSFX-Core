@@ -1,4 +1,5 @@
 use super::boot::{create_metrics_fifo, guest_device_letter, reflink_copy, stage_rootfs_into_jail};
+use super::lifecycle::apply_port_dnat;
 use super::vsock::{
     query_volume_usage, request_guest_shutdown, vsock_uds_path, GUEST_USAGE_MAX_BYTES,
 };
