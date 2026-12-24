@@ -8,7 +8,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use chrono::{Duration, NaiveDateTime, Utc};
-use entity::entities::{agent_metrics, agents, workloads};
+use entity::entities::{
+    agent_metrics, agents, managed_services, organization, resource_groups, workloads,
+};
 use failover_controller::server::{create_router, AppState};
 use failover_controller::services::eviction::EvictionService;
 use failover_controller::services::failover::FailoverService;
@@ -317,6 +319,69 @@ pub async fn insert_metric(
     .insert(db)
     .await
     .expect("metric must insert");
+}
+
+async fn insert_resource_group(db: &DatabaseConnection) -> Uuid {
+    let id = Uuid::new_v4();
+    let organization = organization::ActiveModel {
+        id: Set(Uuid::new_v4()),
+        name: Set(format!("org-{}", id.simple())),
+        description: Set(None),
+        created_at: Set(ago(0)),
+        updated_at: Set(ago(0)),
+    }
+    .insert(db)
+    .await
+    .expect("organization must insert");
+    resource_groups::ActiveModel {
+        id: Set(id),
+        organization_id: Set(organization.id),
+        name: Set(format!("rg-{}", id.simple())),
+        internal_cidr: Set(format!("cidr-{}", &id.simple().to_string()[..12])),
+        status: Set("active".to_string()),
+        icon: Set("box".to_string()),
+        color: Set("blue".to_string()),
+        pinned: Set(false),
+        created_at: Set(ago(0)),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .expect("resource group must insert")
+    .id
+}
+
+pub async fn insert_managed_service(
+    db: &DatabaseConnection,
+    status: &str,
+    reason: &str,
+) -> managed_services::Model {
+    let id = Uuid::new_v4();
+    managed_services::ActiveModel {
+        id: Set(id),
+        resource_group_id: Set(insert_resource_group(db).await),
+        kind: Set("database".to_string()),
+        name: Set(format!("db-{}", id.simple())),
+        spec: Set(json!({})),
+        status: Set(status.to_string()),
+        status_reason: Set(Some(reason.to_string())),
+        version: Set(1),
+        attempts: Set(0),
+        created_at: Set(ago(0)),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .expect("managed service must insert")
+}
+
+pub async fn set_service_status(db: &DatabaseConnection, id: Uuid, status: &str) {
+    managed_services::Entity::update_many()
+        .col_expr(managed_services::Column::Status, Expr::value(status))
+        .filter(managed_services::Column::Id.eq(id))
+        .exec(db)
+        .await
+        .expect("managed service must update");
 }
 
 pub async fn retire_fleet(db: &DatabaseConnection) {

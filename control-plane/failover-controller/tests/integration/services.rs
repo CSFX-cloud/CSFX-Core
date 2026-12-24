@@ -1,12 +1,13 @@
 use failover_controller::db::{agent_metrics, events};
 use failover_controller::services::eviction::{pick_victim, Pressure};
-use failover_controller::services::{hardware_alerts, status_alerts};
+use failover_controller::services::{hardware_alerts, service_alerts, status_alerts};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::common::{
-    database, eviction_service, failover_service, insert_agent, insert_metric, insert_workload,
-    recorded_calls, set_plan, Plan, WorkloadSpec,
+    database, eviction_service, failover_service, insert_agent, insert_managed_service,
+    insert_metric, insert_workload, recorded_calls, set_plan, set_service_status, Plan,
+    WorkloadSpec,
 };
 
 #[tokio::test]
@@ -271,4 +272,29 @@ async fn status_alerts_follow_agent_status() {
     assert!(recent.iter().any(|event| event.agent_id == Some(agent.id)
         && event.event_type == "online"
         && event.status == "resolved"));
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn degraded_managed_services_alert_once_and_resolve_on_recovery() {
+    let db = database().await;
+    let service =
+        insert_managed_service(&db, "degraded", "no backup finished within 26 hours").await;
+    service_alerts::check(&db).await.unwrap();
+    let first = events::open_by_service(&db).await.unwrap();
+    assert_eq!(
+        first[&service.id].message,
+        Some(format!(
+            "database {}: no backup finished within 26 hours",
+            service.name
+        ))
+    );
+    service_alerts::check(&db).await.unwrap();
+    let second = events::open_by_service(&db).await.unwrap();
+    assert_eq!(second[&service.id].id, first[&service.id].id);
+
+    set_service_status(&db, service.id, "running").await;
+    service_alerts::check(&db).await.unwrap();
+    let recovered = events::open_by_service(&db).await.unwrap();
+    assert!(!recovered.contains_key(&service.id));
 }

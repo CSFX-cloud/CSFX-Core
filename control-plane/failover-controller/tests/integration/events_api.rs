@@ -21,6 +21,7 @@ async fn insert_event_at(db: &DatabaseConnection, agent_id: Uuid, status: &str, 
         status: Set(status.to_string()),
         resolved_at: Set(None),
         message: Set(None),
+        managed_service_id: Set(None),
     }
     .insert(db)
     .await
@@ -141,6 +142,7 @@ async fn open_filter_is_applied_before_the_limit() {
             status: Set("resolved".to_string()),
             resolved_at: Set(None),
             message: Set(None),
+            managed_service_id: Set(None),
         })
         .collect();
     failover_events::Entity::insert_many(resolved)

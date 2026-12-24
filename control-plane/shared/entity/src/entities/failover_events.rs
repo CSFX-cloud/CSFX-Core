@@ -15,6 +15,7 @@ pub struct Model {
     pub status: String,
     pub resolved_at: Option<DateTime>,
     pub message: Option<String>,
+    pub managed_service_id: Option<Uuid>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
