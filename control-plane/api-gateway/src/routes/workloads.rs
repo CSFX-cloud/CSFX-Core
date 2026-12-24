@@ -95,6 +95,15 @@ fn reject_foreign_group_images(
     Ok(())
 }
 
+pub(super) fn ensure_image_allowed(
+    image: &str,
+    group_id: Uuid,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let body = Some(json!({ "image": image }));
+    reject_site_images(&body)?;
+    reject_foreign_group_images(&body, Some(group_id))
+}
+
 async fn workload_group(state: &AppState, id: Uuid) -> Option<Uuid> {
     entity::workloads::Entity::find_by_id(id)
         .one(&state.db_conn)

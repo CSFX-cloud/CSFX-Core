@@ -17,6 +17,7 @@ use shared::{env_secrets, validate};
 use uuid::Uuid;
 
 use super::cluster::{error, internal, ApiError};
+use super::function_versions;
 use super::ingress::ensure_group;
 use super::workloads::secret_ref_error;
 use crate::{
@@ -357,6 +358,7 @@ pub fn functions_routes() -> Router<AppState> {
                 .put(update_function)
                 .delete(delete_function),
         )
+        .merge(function_versions::routes(function))
 }
 
 #[cfg(test)]

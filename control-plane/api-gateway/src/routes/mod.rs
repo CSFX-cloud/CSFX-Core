@@ -27,6 +27,7 @@ pub mod cluster_vip;
 pub mod dns_records;
 pub mod events;
 pub mod exports;
+pub mod function_versions;
 pub mod functions;
 pub mod identity_providers;
 pub mod image_resolution;
