@@ -214,6 +214,7 @@ pub async fn load_targets(
     gateway_id: Uuid,
 ) -> Result<Vec<RouteTarget>, DbErr> {
     let mut targets = workload_targets(db, gateway_id).await?;
+    targets.extend(function_targets(db, gateway_id).await?);
     targets.extend(site_targets(db, gateway_id).await?);
     Ok(targets)
 }
@@ -273,6 +274,29 @@ async fn site_targets(
         .await?
         .into_iter()
         .map(|domain| domain_target(domain, &backend))
+        .collect())
+}
+
+async fn function_targets(
+    db: &DatabaseConnection,
+    gateway_id: Uuid,
+) -> Result<Vec<RouteTarget>, DbErr> {
+    let Some(backend) = crate::functions::invoker_url() else {
+        return Ok(Vec::new());
+    };
+    Ok(ingress_routes::Entity::find()
+        .filter(ingress_routes::Column::GatewayId.eq(gateway_id))
+        .filter(ingress_routes::Column::FunctionId.is_not_null())
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|route| RouteTarget {
+            id: route.id,
+            hostname: route.hostname,
+            tls: route.tls,
+            auth_required: route.auth_required,
+            backend: backend.clone(),
+        })
         .collect())
 }
 

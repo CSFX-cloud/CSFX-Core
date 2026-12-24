@@ -74,13 +74,16 @@ fn authorize_path(host: &str, next: &str) -> String {
     )
 }
 
+pub(crate) fn has_ingress_session(headers: &HeaderMap, host: &str) -> bool {
+    cookie_value(headers, SESSION_COOKIE)
+        .is_some_and(|token| verify_ingress_session(token, host).is_ok())
+}
+
 async fn verify(headers: HeaderMap) -> Response {
     let Some(host) = forwarded(&headers, "x-forwarded-host") else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let valid = cookie_value(&headers, SESSION_COOKIE)
-        .is_some_and(|token| verify_ingress_session(token, &host).is_ok());
-    if valid {
+    if has_ingress_session(&headers, &host) {
         return StatusCode::OK.into_response();
     }
     let next = forwarded(&headers, "x-forwarded-uri");

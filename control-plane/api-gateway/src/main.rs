@@ -134,6 +134,11 @@ async fn main() {
     api_gateway::secret_rotation::spawn(state.clone());
     api_gateway::audit_forward::spawn(state.db_conn.clone());
 
+    if let Err(error) = functions::listener::spawn(state.clone()).await {
+        tracing::error!(error = %error, "failed to start function invoker");
+        std::process::exit(1);
+    }
+
     let router = routes::create_router(state.clone());
     #[cfg(debug_assertions)]
     let router = router.merge(
