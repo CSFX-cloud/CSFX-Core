@@ -9,6 +9,7 @@ pub mod auth_service;
 pub mod cache_sync;
 pub mod cef;
 pub mod console_pin;
+pub mod databases;
 pub mod db;
 pub mod dns_sync;
 pub mod etcd_member_helper;

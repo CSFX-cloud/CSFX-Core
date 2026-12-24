@@ -8,6 +8,7 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::databases::{self, spec::DatabaseSpec};
 use crate::kubernetes::{self, spec::ClusterSpec};
 
 const BYTES_PER_GB: i64 = 1 << 30;
@@ -60,6 +61,19 @@ pub fn exceeded(
     .then_some("storage quota of the resource group exceeded")
 }
 
+fn service_resources(service: managed_services::Model) -> Resources {
+    let resources = match service.kind.as_str() {
+        kubernetes::KIND => {
+            serde_json::from_value::<ClusterSpec>(service.spec).map(|spec| spec.resources())
+        }
+        databases::KIND => {
+            serde_json::from_value::<DatabaseSpec>(service.spec).map(|spec| spec.resources())
+        }
+        _ => return Resources::default(),
+    };
+    resources.unwrap_or_default()
+}
+
 async fn usage(
     db: &impl ConnectionTrait,
     group_id: Uuid,
@@ -78,13 +92,10 @@ async fn usage(
     }
     let services = ManagedServices::find()
         .filter(managed_services::Column::ResourceGroupId.eq(group_id))
-        .filter(managed_services::Column::Kind.eq(kubernetes::KIND))
         .all(db)
         .await?;
     for service in services.into_iter().filter(|row| Some(row.id) != except) {
-        if let Ok(spec) = serde_json::from_value::<ClusterSpec>(service.spec) {
-            used.extend(spec.resources());
-        }
+        used.extend(service_resources(service));
     }
     Ok(used)
 }
