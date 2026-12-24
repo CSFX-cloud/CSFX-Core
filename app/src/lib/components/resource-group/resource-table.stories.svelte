@@ -27,6 +27,7 @@
 			registries={[]}
 			gateways={[]}
 			clusters={[]}
+			databases={[]}
 			{nodeNames}
 			owners={sampleOwners}
 			onChanged={async () => {}}

@@ -1,6 +1,6 @@
 import type { Tone } from "$lib/utils/dashboard";
 
-const SUCCESS = new Set(["running", "active", "available", "in_use", "attached", "online", "healthy", "ready"]);
+const SUCCESS = new Set(["running", "active", "available", "in_use", "attached", "online", "healthy", "ready", "streaming"]);
 const TRANSIENT = new Set(["pending", "scheduled", "attaching", "detaching", "pulling", "creating", "starting", "deleting", "provisioning", "updating"]);
 const DANGER = new Set(["failed", "error", "offline", "critical", "unhealthy"]);
 

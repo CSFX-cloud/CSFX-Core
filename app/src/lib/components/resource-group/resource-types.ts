@@ -1,6 +1,7 @@
 export const RESOURCE_CATEGORIES = [
     { id: "compute", label: "Compute" },
     { id: "containers", label: "Containers" },
+    { id: "databases", label: "Databases" },
     { id: "storage", label: "Storage" },
     { id: "networking", label: "Networking" },
     { id: "security", label: "Security" },
@@ -15,6 +16,7 @@ export const RESOURCE_TYPES = [
     { key: "container-registry", service: "container-registry", category: "containers", label: "Container Registry", description: "Store and share container images for your deployments." },
     { key: "docker-compose", service: "docker-compose", category: "containers", label: "Docker Compose", description: "Deploy related containers as one stack." },
     { key: "kubernetes", service: "kubernetes", category: "containers", label: "Kubernetes", description: "Run an RKE2 cluster on isolated microVMs." },
+    { key: "database", service: "sql-database", category: "databases", label: "PostgreSQL", description: "Managed database with replicas, failover and backups." },
     { key: "bucket", service: "object-storage", category: "storage", label: "Object Storage", description: "S3-compatible buckets for files and backups." },
     { key: "volume", service: "block-storage", category: "storage", label: "Block Storage", description: "Attach a volume to a VM or container." },
     { key: "key-vault", service: "key-vault", category: "security", label: "Key Vault", description: "Store secrets that resources read at start." },
