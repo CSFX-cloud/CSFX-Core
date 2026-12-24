@@ -28,6 +28,7 @@ pub mod dns_records;
 pub mod events;
 pub mod exports;
 mod function_invocations;
+mod function_jobs;
 mod function_quota;
 pub mod function_versions;
 pub mod functions;

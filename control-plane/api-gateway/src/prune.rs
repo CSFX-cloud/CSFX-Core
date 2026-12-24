@@ -11,6 +11,7 @@ const BATCH_ROWS: u64 = 10_000;
 const AUDIT_RETENTION_ENV: &str = "CSFX_AUDIT_RETENTION_DAYS";
 const DEFAULT_AUDIT_RETENTION_DAYS: i64 = 365;
 const SSH_REQUEST_RETENTION_DAYS: i64 = 1;
+const DEAD_JOB_RETENTION_DAYS: i64 = 14;
 
 const PRUNE_LOGS: &str = "
 DELETE FROM logs WHERE ctid IN (
@@ -29,6 +30,12 @@ const PRUNE_INVOCATIONS: &str = "
 DELETE FROM function_invocations WHERE ctid IN (
     SELECT ctid FROM function_invocations
     WHERE created_at < ($1::timestamptz AT TIME ZONE 'UTC') LIMIT 10000
+)";
+
+const PRUNE_DEAD_JOBS: &str = "
+DELETE FROM function_jobs WHERE ctid IN (
+    SELECT ctid FROM function_jobs
+    WHERE status = 'dead' AND due_at < ($1::timestamptz AT TIME ZONE 'UTC') LIMIT 10000
 )";
 
 pub fn spawn_log_prune_job(state: AppState) {
@@ -60,6 +67,7 @@ async fn prune_once(state: &AppState) {
         }
         Err(_) => tracing::warn!("skipping log prune, retention setting unavailable"),
     }
+    prune_dead_jobs(&state.db_conn).await;
     let days = audit_retention_days();
     report(
         "audit",
@@ -70,6 +78,15 @@ async fn prune_once(state: &AppState) {
         "ssh_certificate_requests",
         SSH_REQUEST_RETENTION_DAYS,
         prune_ssh_requests(&state.db_conn, cutoff(SSH_REQUEST_RETENTION_DAYS)).await,
+    );
+}
+
+async fn prune_dead_jobs(db: &DbConn) {
+    let days = DEAD_JOB_RETENTION_DAYS;
+    report(
+        "function_jobs",
+        days,
+        delete_batched(db, PRUNE_DEAD_JOBS, cutoff(days)).await,
     );
 }
 
