@@ -17,6 +17,7 @@ use super::{
     dispatch::DispatchError,
     history::{self, Origin, Source},
     request::FunctionRequest,
+    schedules,
 };
 use crate::AppState;
 
@@ -119,6 +120,9 @@ pub fn spawn(state: AppState) {
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
+            if let Err(error) = schedules::enqueue_due(&state.db_conn).await {
+                tracing::error!(error = %error, "enqueueing scheduled functions failed");
+            }
             if let Err(error) = run_due(&state, &slots).await {
                 tracing::error!(error = %error, "claiming function jobs failed");
             }

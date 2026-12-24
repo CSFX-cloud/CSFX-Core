@@ -30,6 +30,7 @@ pub mod exports;
 mod function_invocations;
 mod function_jobs;
 mod function_quota;
+mod function_schedules;
 pub mod function_versions;
 pub mod functions;
 pub mod identity_providers;

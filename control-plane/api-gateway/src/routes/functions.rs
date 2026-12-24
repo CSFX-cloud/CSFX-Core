@@ -22,7 +22,9 @@ use uuid::Uuid;
 use super::cluster::{error, internal, ApiError};
 use super::ingress::ensure_group;
 use super::workloads::secret_ref_error;
-use super::{function_invocations, function_jobs, function_quota, function_versions};
+use super::{
+    function_invocations, function_jobs, function_quota, function_schedules, function_versions,
+};
 use crate::{
     auth::jwt::Claims,
     auth::rbac::{CanManageResourceGroups, CanViewResourceGroups},
@@ -394,6 +396,7 @@ pub fn functions_routes() -> Router<AppState> {
         .merge(function_versions::routes(function))
         .merge(function_invocations::routes(function))
         .merge(function_jobs::routes(function))
+        .merge(function_schedules::routes(function))
         .merge(function_quota::routes())
 }
 
