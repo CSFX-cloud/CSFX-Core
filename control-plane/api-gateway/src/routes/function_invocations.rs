@@ -24,6 +24,7 @@ use crate::{
     functions::{
         dispatch::{forwardable, log_of, Call, DispatchError},
         history::{self, Source},
+        metrics::{self, Metrics},
         request::FunctionRequest,
     },
     AppState,
@@ -31,6 +32,8 @@ use crate::{
 
 const DEFAULT_PAGE: u64 = 50;
 const MAX_PAGE: u64 = 200;
+const DEFAULT_HOURS: i64 = 24;
+const MAX_HOURS: i64 = 168;
 
 pub(super) fn parse_call(request: &FunctionRequest) -> Result<Call, ApiError> {
     request
@@ -159,6 +162,25 @@ async fn list_invocations(
     ))
 }
 
+#[derive(Debug, Deserialize)]
+struct MetricsQuery {
+    hours: Option<i64>,
+}
+
+async fn function_metrics(
+    CanViewResourceGroups(_claims): CanViewResourceGroups,
+    State(state): State<AppState>,
+    Path((group_id, function_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<MetricsQuery>,
+) -> Result<Json<Metrics>, ApiError> {
+    load(&state, group_id, function_id).await?;
+    let hours = query.hours.unwrap_or(DEFAULT_HOURS).clamp(1, MAX_HOURS);
+    metrics::load(&state.db_conn, function_id, hours)
+        .await
+        .map(Json)
+        .map_err(internal)
+}
+
 pub(super) fn routes(function: &str) -> Router<AppState> {
     Router::new()
         .route(
@@ -166,4 +188,5 @@ pub(super) fn routes(function: &str) -> Router<AppState> {
             post(invoke_function).layer(DefaultBodyLimit::max(MAX_PAYLOAD_BYTES)),
         )
         .route(&format!("{function}/invocations"), get(list_invocations))
+        .route(&format!("{function}/metrics"), get(function_metrics))
 }
