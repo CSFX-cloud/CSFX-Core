@@ -239,7 +239,8 @@ pub fn unique(prefix: &str) -> String {
     format!("{prefix}-{}", Uuid::new_v4().simple())
 }
 
-const CIDR_SPACE: u32 = 253 * 256;
+const RESERVED_OCTETS: [u32; 3] = [42, 43, 100];
+const CIDR_SPACE: u32 = (254 - RESERVED_OCTETS.len() as u32) * 256;
 const INSERT_ATTEMPTS: usize = 64;
 
 static NEXT_CIDR: OnceLock<AtomicU32> = OnceLock::new();
@@ -250,8 +251,11 @@ pub fn random_cidr() -> String {
         AtomicU32::new(seed % CIDR_SPACE)
     });
     let slot = counter.fetch_add(1, Ordering::Relaxed) % CIDR_SPACE;
-    let octet = 1 + slot / 256;
-    let octet = if octet >= 100 { octet + 1 } else { octet };
+    let octet = RESERVED_OCTETS
+        .iter()
+        .fold(1 + slot / 256, |octet, reserved| {
+            octet + u32::from(octet >= *reserved)
+        });
     format!("10.{}.{}.0/24", octet, slot % 256)
 }
 
