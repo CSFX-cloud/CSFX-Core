@@ -42,6 +42,7 @@ pub struct Reconciler {
     pub client: Arc<ApiClient>,
     pub agent_id: uuid::Uuid,
     pub runtimes: Runtimes,
+    pub functions: Arc<crate::functions::NodeFunctions>,
     pub workloads: WorkloadTable,
     pub volumes: MountedVolumes,
     pub volume_failures: VolumeFailures,
@@ -78,6 +79,7 @@ impl Reconciler {
 
     pub async fn fence_all(&self) {
         self.reap_stale(&[]).await;
+        self.functions.stop_idle().await;
         self.release_unassigned_volumes(&[]).await;
         self.local_state.clear().await;
     }
@@ -111,10 +113,12 @@ pub(crate) mod fixtures {
     }
 
     pub fn reconciler(client: ApiClient, local_state: LocalState) -> Reconciler {
+        let runtimes = runtimes();
         Reconciler {
             client: Arc::new(client),
             agent_id: uuid::Uuid::nil(),
-            runtimes: runtimes(),
+            functions: crate::functions::unstarted(runtimes.firecracker.clone()),
+            runtimes,
             workloads: WorkloadTable::default(),
             volumes: MountedVolumes::default(),
             volume_failures: VolumeFailures::default(),

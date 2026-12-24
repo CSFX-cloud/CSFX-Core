@@ -83,6 +83,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
     let local_state = Arc::new(local_state::LocalState::open(local_state::STATE_FILE));
     let runtimes = build_runtimes(&wg_identity, &local_state, &rg_dns, &gateway_url, &api_key);
     let workloads = WorkloadTable::default();
+    let functions = crate::functions::start(runtimes.firecracker.clone());
 
     spawn_inbound_server(&runtimes, &workloads, &api_client, agent_id);
     journal::spawn(api_client.clone());
@@ -92,6 +93,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
         client: api_client,
         agent_id,
         runtimes,
+        functions,
         workloads,
         volumes: MountedVolumes::default(),
         volume_failures: VolumeFailures::default(),
