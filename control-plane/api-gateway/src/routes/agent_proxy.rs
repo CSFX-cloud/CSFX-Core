@@ -33,7 +33,7 @@ use crate::{
 const CSFX_AGENT_PORT_ENV: &str = "CSFX_AGENT_PORT";
 const CSFX_AGENT_DIRECT_ENV: &str = "CSFX_AGENT_DIRECT_HOSTNAME";
 const DEFAULT_AGENT_PORT: u16 = 7443;
-const PROXY_TICKET_HEADER: &str = "X-Csfx-Proxy-Ticket";
+pub(crate) const PROXY_TICKET_HEADER: &str = "X-Csfx-Proxy-Ticket";
 const METRICS_TICKET_SCOPE: &str = "__node_metrics__";
 const POWER_TICKET_SCOPE: &str = "__power__";
 const DISKS_TICKET_SCOPE: &str = "__disks__";
@@ -68,6 +68,13 @@ pub(crate) fn agent_url(scheme: &str, host: &str, path: &str) -> String {
     format!("{scheme}://{host}:{}{path}", agent_port())
 }
 
+pub(crate) fn agent_address(agent: agents::Model) -> Option<String> {
+    if std::env::var(CSFX_AGENT_DIRECT_ENV).is_ok() {
+        return Some(agent.hostname);
+    }
+    agent.wg_tunnel_ip
+}
+
 pub(crate) async fn resolve_agent_tunnel_ip(
     state: &AppState,
     agent_id: Uuid,
@@ -78,11 +85,7 @@ pub(crate) async fn resolve_agent_tunnel_ip(
         .map_err(database_error)?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "agent not found"))?;
 
-    if std::env::var(CSFX_AGENT_DIRECT_ENV).is_ok() {
-        return Ok(agent.hostname);
-    }
-
-    agent.wg_tunnel_ip.ok_or_else(|| {
+    agent_address(agent).ok_or_else(|| {
         error(
             StatusCode::SERVICE_UNAVAILABLE,
             "agent has no known tunnel address",

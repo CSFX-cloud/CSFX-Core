@@ -14,6 +14,7 @@ pub mod dns_sync;
 pub mod etcd_member_helper;
 pub mod etcd_members;
 pub mod export;
+pub mod functions;
 pub mod gateway_reconciler;
 pub mod hostname_policy;
 pub mod https_redirect;
