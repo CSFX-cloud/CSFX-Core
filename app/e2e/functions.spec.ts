@@ -29,8 +29,49 @@ test('creates a function and continues with its first version', async ({ page })
 	await page.locator('#fn-name').fill('send-invoice');
 	await page.locator('#fn-env').fill('MAIL_FROM=csfx=mail');
 	await page.getByRole('button', { name: 'Create function' }).click();
-	await expect(page).toHaveURL(new RegExp(`${FUNCTION_ID}\\?tab=versions`));
+	await expect(page).toHaveURL(new RegExp(`${FUNCTION_ID}\\?tab=code`));
 	expect(created[0]).toMatchObject({ name: 'send-invoice', runtime: 'nodejs', handler: 'index.handler', env_vars: { MAIL_FROM: 'csfx=mail' } });
+});
+
+test('edits the code in place and keeps the draft while testing', async ({ page }) => {
+	const deployed = await capture(page, 'POST', `${apiPath}/${FUNCTION_ID}/versions`, sampleFunction(groupId, { current_version_id: 'version-3' }));
+	await page.goto(`${functionPath}?tab=code`);
+	const editor = page.getByLabel('Code of index.mjs');
+	await expect(editor).toHaveValue(/sendMail/);
+	await expect(page.getByRole('button', { name: 'Deploy', exact: true })).toBeDisabled();
+	await editor.fill('if (ready) {');
+	await editor.press('Enter');
+	await editor.press('Tab');
+	await editor.pressSequentially('run();');
+	await editor.press('Enter');
+	await editor.pressSequentially('stop();');
+	await page.getByRole('button', { name: 'Test', exact: true }).click();
+	await page.getByRole('button', { name: 'Code', exact: true }).click();
+	await page.getByRole('button', { name: 'lib/mail.mjs' }).click();
+	await page.getByRole('button', { name: 'Delete lib/mail.mjs' }).click();
+	await page.getByLabel('New file name').fill('lib/new.mjs');
+	await page.getByRole('button', { name: 'Add file' }).click();
+	await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+	await expect.poll(() => deployed[0]).toEqual({
+		source: {
+			base_version_id: 'version-2',
+			files: [
+				{ path: 'index.mjs', content: 'if (ready) {\n    run();\n    stop();' },
+				{ path: 'lib/new.mjs', content: '' },
+			],
+			removed: ['lib/mail.mjs'],
+		},
+	});
+});
+
+test('starts a new function with an example', async ({ page }) => {
+	const fresh = sampleFunction(groupId, { runtime: 'python', handler: 'main.handler', current_version_id: null });
+	await page.route((url) => url.pathname === `/api/resource-groups/${groupId}/functions/${FUNCTION_ID}`, (route) => route.fulfill({ json: fresh }));
+	const deployed = await capture(page, 'POST', `${apiPath}/${FUNCTION_ID}/versions`, sampleFunction(groupId));
+	await page.goto(`${functionPath}?tab=code`);
+	await expect(page.getByLabel('Code of main.py')).toHaveValue(/def handler/);
+	await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+	await expect.poll(() => deployed[0]).toMatchObject({ source: { base_version_id: null, removed: [] } });
 });
 
 test('uploads an archive as a new version', async ({ page }) => {
