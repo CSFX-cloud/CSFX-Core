@@ -1,5 +1,6 @@
 <script lang="ts">
     import { goto } from "$app/navigation";
+    import FunctionQuotaPanel from "$lib/components/function/function-quota-panel.svelte";
     import AppearanceDialog from "$lib/components/resource-group/appearance-dialog.svelte";
     import DeleteDialog from "$lib/components/resource-group/delete-dialog.svelte";
     import GroupSettingsGeneral from "$lib/components/resource-group/group-settings-general.svelte";
@@ -25,6 +26,8 @@
 {#if rg.group}
     <SettingsPage title="General" description="Name, icon and network of this resource group.">
         <GroupSettingsGeneral group={rg.group} onupdated={(updated) => (rg.group = updated)} oneditappearance={() => appearanceDialog?.open(rg.group)} />
+
+        <FunctionQuotaPanel rgId={rg.rgId} />
 
         <section class="cx-panel st-panel" aria-labelledby="gs-danger">
             <div><h3 id="gs-danger">Delete resource group</h3><p>Removes the group, its resources and its private network. This cannot be undone.</p></div>
