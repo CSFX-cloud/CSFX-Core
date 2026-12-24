@@ -24,8 +24,8 @@ chrono = { workspace = true, features = ["serde"] }
 sysinfo = { workspace = true }
 rcgen = { workspace = true }
 futures-util = { workspace = true }
-oci-client = { version = "0.18", default-features = false }
-oci-spec = "0.9"
+oci-client = { version = "0.20", default-features = false }
+oci-spec = "0.10"
 tar = "0.4"
 flate2 = "1"
 x25519-dalek = { workspace = true }
