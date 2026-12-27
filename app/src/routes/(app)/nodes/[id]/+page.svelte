@@ -150,13 +150,17 @@
     }
 
     async function removeFromCluster() {
+        const rotation =
+            node?.role === "master"
+                ? " The removed master still knows the cluster secrets. Afterwards run sudo csfx-secrets-rotate on the master that holds the OpenBao recovery keys."
+                : "";
         await runAction(
             async (id) => {
                 await removeNode(id);
                 await goto("/nodes");
             },
             "Failed to remove node",
-            `Remove ${node?.name} from the cluster? Its certificate is revoked and it must join again to return.`,
+            `Remove ${node?.name} from the cluster? Its certificate is revoked and it must join again to return.${rotation}`,
             false,
         );
     }
