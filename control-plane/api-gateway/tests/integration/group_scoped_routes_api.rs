@@ -1,6 +1,9 @@
 use axum::http::{Method, StatusCode};
 use chrono::Utc;
-use entity::entities::{audit_log, exports, logs, resource_groups, volumes, workloads};
+use entity::entities::{
+    audit_log, exports, failover_events, logs, managed_services, resource_groups, volumes,
+    workloads,
+};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, IntoActiveModel};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -8,8 +11,8 @@ use uuid::Uuid;
 use crate::common::Harness;
 use crate::role_resource_scope_api::{scoped_role, token_with_role};
 use crate::support_a::{
-    insert_group, insert_log, insert_network, insert_volume, insert_workload, raw,
-    scripted_harness, unique, LogSpec, WorkloadSpec,
+    insert_agent, insert_group, insert_log, insert_network, insert_volume, insert_workload,
+    list_upstream, raw, scripted_harness, unique, LogSpec, WorkloadSpec,
 };
 
 struct Fixture {
@@ -384,4 +387,77 @@ async fn global_routes_stay_reachable_and_missing_resources_are_not_found() {
         fixture.status(Method::GET, &missing, None).await,
         StatusCode::NOT_FOUND
     );
+}
+
+async fn insert_event(
+    fixture: &Fixture,
+    agent_id: Option<Uuid>,
+    service_id: Option<Uuid>,
+    affected: Option<Value>,
+) -> String {
+    let event = failover_events::ActiveModel {
+        id: Set(Uuid::new_v4()),
+        agent_id: Set(agent_id),
+        event_type: Set("scoped".to_string()),
+        affected_workloads: Set(affected),
+        created_at: Set(Utc::now().naive_utc()),
+        severity: Set("warning".to_string()),
+        status: Set("open".to_string()),
+        managed_service_id: Set(service_id),
+        ..Default::default()
+    }
+    .insert(&fixture.harness.db)
+    .await
+    .unwrap();
+    let mut item = json!(event);
+    item.as_object_mut().unwrap().remove("managed_service_id");
+    list_upstream("/events", item);
+    event.id.to_string()
+}
+
+async fn insert_service(fixture: &Fixture, group: Uuid) -> Uuid {
+    let id = Uuid::new_v4();
+    managed_services::ActiveModel {
+        id: Set(id),
+        resource_group_id: Set(group),
+        kind: Set("postgresql".to_string()),
+        name: Set(unique("service")),
+        spec: Set(json!({})),
+        status: Set("degraded".to_string()),
+        version: Set(1),
+        attempts: Set(0),
+        created_at: Set(Utc::now().naive_utc()),
+        ..Default::default()
+    }
+    .insert(&fixture.harness.db)
+    .await
+    .unwrap();
+    id
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn events_hide_services_and_workloads_of_other_groups() {
+    let fixture = Fixture::new(&["agents.view"]).await;
+    let agent = insert_agent(&fixture.harness.db, "worker", "Online").await;
+    let own = fixture.workload(fixture.own.id).await;
+    let foreign = fixture.workload(fixture.foreign.id).await;
+    let own_service = insert_service(&fixture, fixture.own.id).await;
+    let foreign_service = insert_service(&fixture, fixture.foreign.id).await;
+    let affected = json!([own.id, foreign.id]);
+    let node = insert_event(&fixture, Some(agent.id), None, Some(affected.clone())).await;
+    let visible = insert_event(&fixture, None, Some(own_service), None).await;
+    let hidden = insert_event(&fixture, None, Some(foreign_service), None).await;
+    let orphaned = insert_event(&fixture, None, None, None).await;
+
+    let (status, events) = fixture.send(Method::GET, "/api/events", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&events), [node.as_str(), visible.as_str()]);
+    assert_eq!(events[0]["affected_workloads"], json!([own.id]));
+
+    let (_, all) = fixture.harness.get("/api/events").await;
+    for id in [&node, &visible, &hidden, &orphaned] {
+        assert!(ids(&all).contains(&id.as_str()));
+    }
+    assert_eq!(all[0]["affected_workloads"], affected);
 }

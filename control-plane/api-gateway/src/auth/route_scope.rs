@@ -8,6 +8,7 @@ pub enum RouteScope<'a> {
 
 const HANDLER_SCOPED_ROUTES: &[&str] = &[
     "/buckets",
+    "/events",
     "/exports",
     "/logs",
     "/logs/export",
@@ -79,7 +80,6 @@ const GLOBAL_ROUTES: &[&str] = &[
     "/cluster/nodes/{id}",
     "/cluster/vip",
     "/dns/zone",
-    "/events",
     "/events/resolve",
     "/events/{event_id}/resolve",
     "/hooks/sites/{site_id}/{secret}",

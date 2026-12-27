@@ -31,7 +31,7 @@ pub const MISSING_PREFIX: u128 = 0x404f_0000;
 
 static ENV_LOCK: Mutex<()> = Mutex::const_new(());
 static GATEWAY_WORKLOADS: std::sync::Mutex<Vec<(Uuid, Uuid)>> = std::sync::Mutex::new(Vec::new());
-static LISTED_NETWORKS: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
+static LISTINGS: std::sync::Mutex<Vec<(&str, Value)>> = std::sync::Mutex::new(Vec::new());
 static SCRIPTED: OnceLock<String> = OnceLock::new();
 
 pub fn spawn_server(router: Router) -> SocketAddr {
@@ -75,8 +75,8 @@ fn scripted_status(method: &str, path: &str) -> StatusCode {
 }
 
 fn scripted_reply(method: &str, path: &str, query: Option<&str>, body: Value) -> Value {
-    if method == "GET" && path == "/networks" {
-        return json!(*LISTED_NETWORKS.lock().unwrap());
+    if method == "GET" && LISTED_PATHS.contains(&path) {
+        return listing(path);
     }
     let mut reply = json!({"method": method, "path": path, "query": query, "body": body});
     if path == "/internal/agent-proxy-ticket" {
@@ -107,6 +107,20 @@ pub fn expect_gateway_workload(group_id: Uuid, workload_id: Uuid) {
         .push((group_id, workload_id));
 }
 
+fn listing(path: &str) -> Value {
+    LISTINGS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(listed, _)| *listed == path)
+        .map(|(_, item)| item.clone())
+        .collect()
+}
+
+pub fn list_upstream(path: &'static str, item: Value) {
+    LISTINGS.lock().unwrap().push((path, item));
+}
+
 pub async fn insert_network(db: &DatabaseConnection, group_id: Option<Uuid>) -> networks::Model {
     let network = networks::ActiveModel {
         id: Set(Uuid::new_v4()),
@@ -122,7 +136,7 @@ pub async fn insert_network(db: &DatabaseConnection, group_id: Option<Uuid>) -> 
     .insert(db)
     .await
     .unwrap();
-    LISTED_NETWORKS.lock().unwrap().push(json!(network));
+    list_upstream("/networks", json!(network));
     network
 }
 
@@ -228,7 +242,9 @@ pub async fn plain_harness() -> Harness {
     harness().await
 }
 
-const SCRIPTED_SERVICES: [&str; 3] = [
+const LISTED_PATHS: [&str; 2] = ["/networks", "/events"];
+const SCRIPTED_SERVICES: [&str; 4] = [
+    "FAILOVER_CONTROLLER_URL",
     "REGISTRY_SERVICE_URL",
     "SCHEDULER_SERVICE_URL",
     "SDN_CONTROLLER_URL",

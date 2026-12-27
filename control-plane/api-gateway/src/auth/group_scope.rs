@@ -1,7 +1,7 @@
 use axum::{
     body::{to_bytes, Body},
     extract::MatchedPath,
-    http::{header, request::Parts, Method, StatusCode},
+    http::{header, request::Parts, response, Method, StatusCode},
     response::{Json, Response},
 };
 use entity::{Buckets, Exports, ManagedServices, Networks, Volumes, WorkloadStacks, Workloads};
@@ -212,7 +212,7 @@ fn denied() -> ProxyError {
     )
 }
 
-fn failed() -> ProxyError {
+pub fn failed() -> ProxyError {
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(json!({ "error": "permission check failed" })),
@@ -335,6 +335,23 @@ fn visible_items(items: Vec<Value>, access: &ResourceGroupAccess) -> Vec<Value> 
         .collect()
 }
 
+pub async fn read_listing(response: Response) -> Result<(response::Parts, Vec<Value>), ProxyError> {
+    let (head, body) = response.into_parts();
+    let bytes = to_bytes(body, MAX_LISTING_BYTES)
+        .await
+        .map_err(|_| failed())?;
+    match serde_json::from_slice(&bytes) {
+        Ok(Value::Array(items)) => Ok((head, items)),
+        _ => Err(denied()),
+    }
+}
+
+pub fn write_listing(mut head: response::Parts, items: &[Value]) -> Result<Response, ProxyError> {
+    let payload = serde_json::to_vec(items).map_err(|_| failed())?;
+    head.headers.remove(header::CONTENT_LENGTH);
+    Ok(Response::from_parts(head, Body::from(payload)))
+}
+
 pub async fn restrict_listing(
     state: &AppState,
     user_id: Uuid,
@@ -344,17 +361,8 @@ pub async fn restrict_listing(
     if matches!(access, ResourceGroupAccess::All) || !response.status().is_success() {
         return Ok(response);
     }
-    let (mut head, body) = response.into_parts();
-    let bytes = to_bytes(body, MAX_LISTING_BYTES)
-        .await
-        .map_err(|_| failed())?;
-    let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(&bytes) else {
-        return Err(denied());
-    };
-    let visible = visible_items(items, &access);
-    let payload = serde_json::to_vec(&visible).map_err(|_| failed())?;
-    head.headers.remove(header::CONTENT_LENGTH);
-    Ok(Response::from_parts(head, Body::from(payload)))
+    let (head, items) = read_listing(response).await?;
+    write_listing(head, &visible_items(items, &access))
 }
 
 #[cfg(test)]
