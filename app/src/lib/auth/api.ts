@@ -252,6 +252,3 @@ export interface SshCertificateRequest {
 }
 
 export const listSshCertificateRequests = () => api<SshCertificateRequest[]>('GET', '/ssh/certificates');
-
-export const approveSshCertificateRequest = (id: string) =>
-    api<SshCertificateRequest>('POST', `/ssh/certificates/${id}/approve`);
