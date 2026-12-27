@@ -12,11 +12,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    auth::{
-        middleware::AuthenticatedUser,
-        rbac::{
-            CanCreateUsers, CanDeleteUsers, CanUpdateOrganization, CanUpdateUsers, CanViewUsers,
-        },
+    auth::rbac::{
+        AuthenticatedUser, CanCreateUsers, CanDeleteUsers, CanUpdateOrganization, CanUpdateUsers,
+        CanViewUsers,
     },
     rbac_service::RbacService,
     role_grants::{

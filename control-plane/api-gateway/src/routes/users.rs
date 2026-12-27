@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use utoipa::ToSchema;
 
-use crate::{auth::middleware::AuthenticatedUser, auth_service::AuthService, AppState};
+use crate::{auth::rbac::AuthenticatedUser, auth_service::AuthService, AppState};
 
 #[derive(Deserialize, ToSchema)]
 pub struct LoginRequest {

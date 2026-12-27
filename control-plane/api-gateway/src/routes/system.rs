@@ -13,7 +13,7 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::auth::middleware::AuthenticatedUser;
+use crate::auth::rbac::AuthenticatedUser;
 use crate::system_collector::{LocalSystemCollector, LocalSystemMetrics};
 use crate::AppState;
 
