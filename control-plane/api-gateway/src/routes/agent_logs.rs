@@ -104,15 +104,15 @@ pub async fn receive_agent_logs(
     agent: AgentApiKey,
     State(state): State<AppState>,
     Json(batch): Json<AgentLogBatch>,
-) -> Result<StatusCode, Response> {
+) -> Response {
     if batch.entries.is_empty() {
-        return Ok(StatusCode::NO_CONTENT);
+        return StatusCode::NO_CONTENT.into_response();
     }
     if batch.entries.len() > MAX_ENTRIES {
-        return Err(StatusCode::PAYLOAD_TOO_LARGE.into_response());
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     }
     let Ok(_permit) = ingest_permits(&state.agent_log_db).try_acquire() else {
-        return Err(overloaded());
+        return overloaded();
     };
 
     let models: Vec<logs::ActiveModel> = batch
@@ -121,15 +121,15 @@ pub async fn receive_agent_logs(
         .map(|entry| to_model(agent.agent_id, entry))
         .collect();
 
-    logs::Entity::insert_many(models)
+    if let Err(error) = logs::Entity::insert_many(models)
         .exec(&state.agent_log_db)
         .await
-        .map_err(|error| {
-            tracing::error!(error = %error, agent_id = %agent.agent_id, "failed to store agent logs");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        })?;
+    {
+        tracing::error!(error = %error, agent_id = %agent.agent_id, "failed to store agent logs");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
 
-    Ok(StatusCode::NO_CONTENT)
+    StatusCode::NO_CONTENT.into_response()
 }
 
 pub fn agent_logs_routes() -> Router<AppState> {

@@ -3,26 +3,22 @@ use entity::registry_tokens;
 use sea_orm::{ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
+use crate::services::tokens::RegistrationToken;
+
 pub async fn create(
     db: &DatabaseConnection,
-    agent_id: Uuid,
-    token: String,
-    expected_name: String,
-    expected_hostname: String,
-    description: Option<String>,
-    created_by: String,
-    expires_at: chrono::DateTime<chrono::Utc>,
+    token: &RegistrationToken,
 ) -> Result<registry_tokens::Model> {
     let model = registry_tokens::ActiveModel {
         id: Set(Uuid::new_v4()),
-        token: Set(token),
-        agent_id: Set(Some(agent_id)),
-        expected_name: Set(expected_name),
-        expected_hostname: Set(expected_hostname),
-        description: Set(description),
-        created_by: Set(created_by),
+        token: Set(token.token.clone()),
+        agent_id: Set(Some(token.agent_id)),
+        expected_name: Set(token.expected_name.clone()),
+        expected_hostname: Set(token.expected_hostname.clone()),
+        description: Set(token.description.clone()),
+        created_by: Set(token.created_by.clone()),
         created_at: Set(chrono::Utc::now().naive_utc()),
-        expires_at: Set(expires_at.naive_utc()),
+        expires_at: Set(token.expires_at.naive_utc()),
         used_at: Set(None),
         used_by_agent_id: Set(None),
         is_used: Set(false),

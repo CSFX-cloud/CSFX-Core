@@ -8,7 +8,7 @@ use tracing::warn;
 
 use crate::network::write_container_etc_hosts;
 use crate::profile::{grant_node_privileges, is_node};
-use crate::pty::set_nonblocking;
+use crate::pty::{register_fd, set_nonblocking};
 
 pub(crate) const CONTAINER_ID: &str = "workload";
 pub(crate) const CONTAINER_STATE_ROOT: &str = "/run/csfx";
@@ -104,8 +104,8 @@ pub(crate) async fn start_container(
     .context("Container build task panicked")??;
 
     Ok((
-        AsyncFd::new(stdout_read).context("Failed to register stdout pipe")?,
-        AsyncFd::new(stderr_read).context("Failed to register stderr pipe")?,
+        register_fd(stdout_read).context("Failed to register stdout pipe")?,
+        register_fd(stderr_read).context("Failed to register stderr pipe")?,
         container_pid,
         stdout_write,
         stderr_write,

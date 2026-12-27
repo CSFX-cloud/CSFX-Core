@@ -14,6 +14,10 @@ pub(crate) fn set_nonblocking(fd: &OwnedFd) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn register_fd(fd: OwnedFd) -> std::io::Result<AsyncFd<OwnedFd>> {
+    unsafe { AsyncFd::register(fd) }.map_err(Into::into)
+}
+
 pub(crate) async fn read_pty(master: &AsyncFd<OwnedFd>, buf: &mut [u8]) -> std::io::Result<usize> {
     loop {
         let mut guard = master.readable().await?;

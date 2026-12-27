@@ -24,7 +24,7 @@ impl VolumeStatus {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_name(s: &str) -> Self {
         match s {
             "creating" => VolumeStatus::Creating,
             "in_use" => VolumeStatus::InUse,

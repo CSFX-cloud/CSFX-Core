@@ -11,7 +11,7 @@ use tokio_vsock::VsockListener;
 use tracing::{error, info};
 
 use crate::container::{CONTAINER_ID, CONTAINER_STATE_ROOT};
-use crate::pty::{read_pty, set_nonblocking, write_pty};
+use crate::pty::{read_pty, register_fd, set_nonblocking, write_pty};
 
 pub(crate) async fn serve_exec(listener: VsockListener) {
     loop {
@@ -54,7 +54,7 @@ pub(crate) async fn handle_exec_session(stream: tokio_vsock::VsockStream) {
         return;
     }
 
-    match AsyncFd::new(pty.master) {
+    match register_fd(pty.master) {
         Ok(master) => pipe_pty_to_vsock(master, stream, child_pid).await,
         Err(e) => {
             error!(error = ?e, "Failed to register pty master with async runtime");
