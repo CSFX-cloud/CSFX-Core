@@ -5,7 +5,10 @@ use axum::{
     routing::get,
     Router,
 };
-use entity::{entities::logs, Logs};
+use entity::{
+    entities::{logs, workloads},
+    Logs, Workloads,
+};
 use sea_orm::{
     prelude::DateTimeWithTimeZone,
     sea_query::{Alias, Expr},
@@ -15,7 +18,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{auth::rbac::CanViewLogs, cef::format_cef, AppState};
+use crate::{
+    auth::{
+        group_scope::{resource_group_access, scoped_ids},
+        rbac::CanViewLogs,
+    },
+    cef::format_cef,
+    rbac_service::ResourceGroupAccess,
+    AppState,
+};
 
 const KIND_USER: &str = "user";
 const LOGS_TABLE: &str = "logs";
@@ -77,8 +88,18 @@ fn csv_values(raw: &str) -> Vec<String> {
         .collect()
 }
 
-fn apply_filters(params: &LogsQuery) -> sea_orm::Select<Logs> {
+fn apply_filters(params: &LogsQuery, access: &ResourceGroupAccess) -> sea_orm::Select<Logs> {
     let mut query = source(params);
+    if matches!(access, ResourceGroupAccess::Only(_)) {
+        let visible = scoped_ids::<Workloads>(
+            workloads::Column::Id,
+            workloads::Column::ResourceGroupId,
+            access,
+        );
+        query = query
+            .filter(logs::Column::Kind.ne(KIND_USER))
+            .filter(logs::Column::WorkloadId.in_subquery(visible));
+    }
     if let Some(service) = &params.service {
         query = query.filter(logs::Column::Service.is_in(csv_values(service)));
     }
@@ -165,10 +186,11 @@ fn page_response(entries: Vec<logs::Model>, total: Option<u64>, has_more: bool) 
 async fn offset_page(
     state: &AppState,
     params: &LogsQuery,
+    access: &ResourceGroupAccess,
     limit: u64,
 ) -> Result<LogsResponse, (StatusCode, Json<serde_json::Value>)> {
     let offset = params.offset.unwrap_or(0);
-    let base_query = apply_filters(params);
+    let base_query = apply_filters(params, access);
     let total = base_query
         .clone()
         .count(&state.db_conn)
@@ -189,10 +211,11 @@ async fn offset_page(
 async fn keyset_page(
     state: &AppState,
     params: &LogsQuery,
+    access: &ResourceGroupAccess,
     cursor: &str,
     limit: u64,
 ) -> Result<LogsResponse, (StatusCode, Json<serde_json::Value>)> {
-    let mut query = apply_filters(params);
+    let mut query = apply_filters(params, access);
     if !cursor.is_empty() {
         let (seen_at, id) = decode_cursor(cursor).ok_or_else(|| {
             (
@@ -224,14 +247,15 @@ async fn keyset_page(
 }
 
 pub async fn list_logs(
-    CanViewLogs(_claims): CanViewLogs,
+    CanViewLogs(claims): CanViewLogs,
     State(state): State<AppState>,
     Query(params): Query<LogsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
+    let access = resource_group_access(&state, claims.user_id).await?;
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT);
     let response = match params.cursor.as_deref() {
-        Some(cursor) => keyset_page(&state, &params, cursor, limit).await?,
-        None => offset_page(&state, &params, limit).await?,
+        Some(cursor) => keyset_page(&state, &params, &access, cursor, limit).await?,
+        None => offset_page(&state, &params, &access, limit).await?,
     };
     Ok((StatusCode::OK, Json(json!(response))))
 }
@@ -262,9 +286,10 @@ fn facet_error(error: sea_orm::DbErr) -> (StatusCode, Json<serde_json::Value>) {
 async fn count_by(
     state: &AppState,
     params: &LogsQuery,
+    access: &ResourceGroupAccess,
     column: logs::Column,
 ) -> Result<Vec<FacetCount>, (StatusCode, Json<serde_json::Value>)> {
-    let rows: Vec<(Option<String>, i64)> = apply_filters(params)
+    let rows: Vec<(Option<String>, i64)> = apply_filters(params, access)
         .select_only()
         .column(column)
         .column_as(logs::Column::Id.count(), "count")
@@ -289,6 +314,7 @@ async fn count_by(
 async fn kind_counts(
     state: &AppState,
     params: &LogsQuery,
+    access: &ResourceGroupAccess,
 ) -> Result<Vec<FacetCount>, (StatusCode, Json<serde_json::Value>)> {
     let unscoped = LogsQuery {
         kind: None,
@@ -298,26 +324,28 @@ async fn kind_counts(
         kind: Some(KIND_USER.to_string()),
         ..params.clone()
     };
-    let mut counts = count_by(state, &unscoped, logs::Column::Kind).await?;
+    let mut counts = count_by(state, &unscoped, access, logs::Column::Kind).await?;
     counts.retain(|facet| facet.value != KIND_USER);
-    counts.extend(count_by(state, &audit, logs::Column::Kind).await?);
+    counts.extend(count_by(state, &audit, access, logs::Column::Kind).await?);
     counts.sort_by_key(|facet| std::cmp::Reverse(facet.count));
     Ok(counts)
 }
 
 pub async fn logs_facets(
-    CanViewLogs(_claims): CanViewLogs,
+    CanViewLogs(claims): CanViewLogs,
     State(state): State<AppState>,
     Query(params): Query<LogsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
+    let access = resource_group_access(&state, claims.user_id).await?;
     let facets = LogsFacets {
-        kinds: kind_counts(&state, &params).await?,
+        kinds: kind_counts(&state, &params, &access).await?,
         classifications: count_by(
             &state,
             &LogsQuery {
                 classification: None,
                 ..params.clone()
             },
+            &access,
             logs::Column::Classification,
         )
         .await?,
@@ -327,6 +355,7 @@ pub async fn logs_facets(
                 service: None,
                 ..params.clone()
             },
+            &access,
             logs::Column::Service,
         )
         .await?,
@@ -336,6 +365,7 @@ pub async fn logs_facets(
                 target_type: None,
                 ..params.clone()
             },
+            &access,
             logs::Column::TargetType,
         )
         .await?,
@@ -345,6 +375,7 @@ pub async fn logs_facets(
                 action: None,
                 ..params.clone()
             },
+            &access,
             logs::Column::Action,
         )
         .await?,
@@ -382,10 +413,11 @@ fn trend_points(
 }
 
 pub async fn logs_trend(
-    CanViewLogs(_claims): CanViewLogs,
+    CanViewLogs(claims): CanViewLogs,
     State(state): State<AppState>,
     Query(params): Query<LogsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
+    let access = resource_group_access(&state, claims.user_id).await?;
     let to = params.to.unwrap_or_else(chrono::Utc::now);
     let from = params
         .from
@@ -403,7 +435,7 @@ pub async fn logs_trend(
         bucket_seconds
     ));
 
-    let rows: Vec<(i64, String, i64)> = apply_filters(&filtered)
+    let rows: Vec<(i64, String, i64)> = apply_filters(&filtered, &access)
         .select_only()
         .expr_as(bucket.clone(), "bucket")
         .column(logs::Column::Level)
@@ -422,11 +454,12 @@ pub async fn logs_trend(
 }
 
 pub async fn export_logs(
-    CanViewLogs(_claims): CanViewLogs,
+    CanViewLogs(claims): CanViewLogs,
     State(state): State<AppState>,
     Query(params): Query<LogsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
-    let entries = apply_filters(&params)
+    let access = resource_group_access(&state, claims.user_id).await?;
+    let entries = apply_filters(&params, &access)
         .order_by(logs::Column::LastSeenAt, Order::Desc)
         .limit(EXPORT_LIMIT)
         .all(&state.db_conn)
