@@ -9,7 +9,7 @@ use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 
 use crate::{
-    handlers::{admin, agent, master_join, pki, vault_principals},
+    handlers::{admin, agent, master_join, pki, ssh_certificates, vault_principals},
     services::{
         api_keys::ApiKeyManager, bootstrap_tokens::BootstrapTokenManager,
         mgmt_ipam::MgmtIpamService, pki::PkiService, registry::AgentRegistry, tokens::TokenManager,
@@ -51,6 +51,7 @@ pub const CALLERS: &[RouteCallers] = &[
     (Method::GET, "/pki/crl", &[API_GATEWAY]),
     (Method::POST, "/internal/agent-proxy-ticket", &[API_GATEWAY]),
     (Method::POST, "/internal/master-join-secret", &[API_GATEWAY]),
+    (Method::POST, "/internal/ssh-certificates", &[API_GATEWAY]),
     (Method::PUT, "/internal/vault-principals", &[API_GATEWAY]),
     (Method::DELETE, "/internal/vault-principals", &[API_GATEWAY]),
     (Method::POST, "/agents/register", &[API_GATEWAY]),
@@ -140,6 +141,7 @@ pub fn create_router(state: AppState) -> Router {
             "/internal/master-join-secret",
             post(master_join::issue_secret),
         )
+        .route("/internal/ssh-certificates", post(ssh_certificates::issue))
         .route(
             "/internal/vault-principals",
             axum::routing::put(vault_principals::apply_principal)
