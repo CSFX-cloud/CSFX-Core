@@ -59,12 +59,15 @@ const UNTRUSTED_CONTENT_POLICY: HeaderValue = HeaderValue::from_static(
 );
 
 #[derive(Debug, Clone, Copy)]
-struct UntrustedContent;
+enum ContentOrigin {
+    Untrusted,
+    Dashboard,
+}
 
 const HEADERS: [(&str, &str); 5] = [
     (
         "content-security-policy",
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     ),
     ("x-frame-options", "DENY"),
     ("x-content-type-options", "nosniff"),
@@ -73,13 +76,24 @@ const HEADERS: [(&str, &str); 5] = [
 ];
 
 pub async fn mark_untrusted(mut response: Response) -> Response {
-    response.extensions_mut().insert(UntrustedContent);
+    response.extensions_mut().insert(ContentOrigin::Untrusted);
     response
+}
+
+pub fn mark_dashboard(response: &mut Response) {
+    response.extensions_mut().insert(ContentOrigin::Dashboard);
+}
+
+fn content_policy(response: &Response) -> Option<HeaderValue> {
+    match response.extensions().get::<ContentOrigin>()? {
+        ContentOrigin::Untrusted => Some(UNTRUSTED_CONTENT_POLICY),
+        ContentOrigin::Dashboard => response.headers().get(CONTENT_SECURITY_POLICY).cloned(),
+    }
 }
 
 pub async fn apply(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
-    let untrusted = response.extensions().get::<UntrustedContent>().is_some();
+    let policy = content_policy(&response);
     let headers = response.headers_mut();
     for (name, value) in HEADERS {
         headers.insert(
@@ -87,8 +101,8 @@ pub async fn apply(request: Request, next: Next) -> Response {
             HeaderValue::from_static(value),
         );
     }
-    if untrusted {
-        headers.insert(CONTENT_SECURITY_POLICY, UNTRUSTED_CONTENT_POLICY);
+    if let Some(policy) = policy {
+        headers.insert(CONTENT_SECURITY_POLICY, policy);
     }
     headers.insert(HSTS_HEADER, HSTS_VALUE.clone());
     response
@@ -138,6 +152,34 @@ mod tests {
             .collect();
         assert_eq!(policies, [UNTRUSTED_CONTENT_POLICY]);
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    }
+
+    async fn policy_of(router: Router) -> HeaderValue {
+        let request = Request::builder().uri("/").body(Body::empty()).unwrap();
+        let response = router.layer(from_fn(apply)).oneshot(request).await.unwrap();
+        response.headers()[CONTENT_SECURITY_POLICY].clone()
+    }
+
+    #[tokio::test]
+    async fn only_the_dashboard_keeps_its_own_policy() {
+        const NONCE_POLICY: &str = "script-src 'self' 'nonce-abc'";
+        let own_policy = || async { ([(CONTENT_SECURITY_POLICY, NONCE_POLICY)], "ok") };
+        let dashboard = |mut response: Response| async move {
+            mark_dashboard(&mut response);
+            response
+        };
+        let page = Router::new().route("/", get(own_policy));
+        let bare = Router::new().route("/", get(|| async { "ok" }));
+
+        assert_eq!(policy_of(page.clone()).await, HEADERS[0].1);
+        assert_eq!(
+            policy_of(page.layer(map_response(dashboard))).await,
+            NONCE_POLICY
+        );
+        assert_eq!(
+            policy_of(bare.layer(map_response(dashboard))).await,
+            HEADERS[0].1
+        );
     }
 
     #[test]
