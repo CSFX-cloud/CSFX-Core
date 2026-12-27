@@ -1,6 +1,9 @@
 use axum::{
     extract::Request,
-    http::{header::HeaderName, HeaderValue},
+    http::{
+        header::{HeaderName, CONTENT_SECURITY_POLICY},
+        HeaderValue,
+    },
     middleware::Next,
     response::Response,
 };
@@ -51,6 +54,13 @@ impl Hsts {
     }
 }
 
+const UNTRUSTED_CONTENT_POLICY: HeaderValue = HeaderValue::from_static(
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:",
+);
+
+#[derive(Debug, Clone, Copy)]
+struct UntrustedContent;
+
 const HEADERS: [(&str, &str); 5] = [
     (
         "content-security-policy",
@@ -62,14 +72,23 @@ const HEADERS: [(&str, &str); 5] = [
     ("permissions-policy", "camera=(), microphone=(), geolocation=()"),
 ];
 
+pub async fn mark_untrusted(mut response: Response) -> Response {
+    response.extensions_mut().insert(UntrustedContent);
+    response
+}
+
 pub async fn apply(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
+    let untrusted = response.extensions().get::<UntrustedContent>().is_some();
     let headers = response.headers_mut();
     for (name, value) in HEADERS {
         headers.insert(
             HeaderName::from_static(name),
             HeaderValue::from_static(value),
         );
+    }
+    if untrusted {
+        headers.insert(CONTENT_SECURITY_POLICY, UNTRUSTED_CONTENT_POLICY);
     }
     headers.insert(HSTS_HEADER, HSTS_VALUE.clone());
     response
@@ -78,7 +97,12 @@ pub async fn apply(request: Request, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{body::Body, middleware::from_fn, routing::get, Router};
+    use axum::{
+        body::Body,
+        middleware::{from_fn, map_response},
+        routing::get,
+        Router,
+    };
     use tower::ServiceExt;
 
     #[tokio::test]
@@ -94,6 +118,26 @@ mod tests {
             assert_eq!(response.headers()[name], value);
         }
         assert!(response.headers().contains_key(HSTS_HEADER));
+    }
+
+    #[tokio::test]
+    async fn untrusted_content_is_sandboxed_even_with_its_own_policy() {
+        let upstream = || async { ([(CONTENT_SECURITY_POLICY, "script-src *")], "ok") };
+        let app = Router::new()
+            .route("/", get(upstream))
+            .layer(map_response(mark_untrusted))
+            .layer(from_fn(apply));
+        let response = app
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let policies: Vec<_> = response
+            .headers()
+            .get_all(CONTENT_SECURITY_POLICY)
+            .iter()
+            .collect();
+        assert_eq!(policies, [UNTRUSTED_CONTENT_POLICY]);
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
     }
 
     #[test]

@@ -2,6 +2,7 @@ use axum::{
     body::Bytes,
     extract::{Path, State},
     http::{header, HeaderMap, StatusCode},
+    middleware::map_response,
     response::{IntoResponse, Json, Response},
     routing::{delete, get, post},
     Router,
@@ -27,6 +28,7 @@ use super::resource_group_network::{
 use crate::{
     auth::rbac::{CanManageResourceGroups, CanViewResourceGroups},
     rbac_service::RbacService,
+    security_headers::mark_untrusted,
     AppState,
 };
 
@@ -590,6 +592,7 @@ pub fn resource_groups_routes() -> Router<AppState> {
         .route(
             "/resource-groups/{id}/icon-image",
             get(get_resource_group_icon_image)
+                .layer(map_response(mark_untrusted))
                 .put(upload_resource_group_icon_image)
                 .delete(delete_resource_group_icon_image),
         )

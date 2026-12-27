@@ -1,7 +1,8 @@
 use axum::{
     body::Body,
     extract::{OriginalUri, Path, State},
-    http::{HeaderMap, Method, StatusCode},
+    http::{header::CONTENT_DISPOSITION, HeaderMap, HeaderValue, Method, StatusCode},
+    middleware::map_response,
     response::{IntoResponse, Json},
     routing::any,
     Router,
@@ -13,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, OnceLock};
 use std::time::Duration;
 
+use crate::security_headers::mark_untrusted;
 use crate::ttl_cache::TtlCache;
 use crate::AppState;
 
@@ -172,6 +174,20 @@ async fn send_with_failover(
     ))
 }
 
+fn as_attachment(disposition: Option<&HeaderValue>) -> HeaderValue {
+    let parameters = disposition
+        .map(HeaderValue::as_bytes)
+        .and_then(|value| {
+            value
+                .iter()
+                .position(|byte| *byte == b';')
+                .map(|at| &value[at..])
+        })
+        .unwrap_or_default();
+    HeaderValue::from_bytes(&[b"attachment", parameters].concat())
+        .unwrap_or(HeaderValue::from_static("attachment"))
+}
+
 async fn proxy(
     state: &AppState,
     bucket: &str,
@@ -193,6 +209,10 @@ async fn proxy(
     let mut response_headers = HeaderMap::new();
     for (key, value) in response.headers().iter() {
         response_headers.insert(key.clone(), value.clone());
+    }
+    if status.is_success() {
+        let disposition = as_attachment(response_headers.get(CONTENT_DISPOSITION));
+        response_headers.insert(CONTENT_DISPOSITION, disposition);
     }
 
     Ok((
@@ -261,16 +281,36 @@ pub async fn proxy_object_data(
 }
 
 pub fn s3_proxy_routes() -> Router<AppState> {
-    Router::new().route("/s3/{bucket}/{*path}", any(proxy_s3_request))
+    Router::new()
+        .route("/s3/{bucket}/{*path}", any(proxy_s3_request))
+        .layer(map_response(mark_untrusted))
 }
 
 pub fn object_data_router() -> Router<AppState> {
-    Router::new().route("/s3data/{bucket}/{*key}", any(proxy_object_data))
+    Router::new()
+        .route("/s3data/{bucket}/{*key}", any(proxy_object_data))
+        .layer(map_response(mark_untrusted))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::rotation;
+    use super::{as_attachment, rotation};
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn objects_are_always_attachments_and_keep_their_filename() {
+        let forced = |value: &'static str| as_attachment(Some(&HeaderValue::from_static(value)));
+        assert_eq!(as_attachment(None), "attachment");
+        assert_eq!(forced("inline"), "attachment");
+        assert_eq!(
+            forced("inline; filename=\"a.html\""),
+            "attachment; filename=\"a.html\""
+        );
+        assert_eq!(
+            forced("attachment; filename=\"b.pdf\""),
+            "attachment; filename=\"b.pdf\""
+        );
+    }
 
     #[test]
     fn rotation_starts_at_offset_and_wraps() {
