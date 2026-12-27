@@ -3,11 +3,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::openbao::{OpenBao, OpenBaoError};
+use crate::{
+    helper_socket::{self, SocketError, VAULT_PRINCIPAL_SOCKET},
+    openbao::{OpenBao, OpenBaoError},
+};
 
 pub const KV_MOUNT: &str = "csfx-kv";
 const MAX_PRINCIPAL_LENGTH: usize = 63;
 const MAX_SCOPE_LENGTH: usize = 127;
+const HELPER_CONFIRMATION: &str = "ok";
 
 #[derive(Debug, thiserror::Error)]
 pub enum PrincipalError {
@@ -15,6 +19,16 @@ pub enum PrincipalError {
     Invalid(&'static str),
     #[error(transparent)]
     Store(#[from] OpenBaoError),
+    #[error(transparent)]
+    Helper(#[from] SocketError),
+}
+
+async fn request_helper(socket: &str, command: &str) -> Result<(), PrincipalError> {
+    let reply = helper_socket::request(socket, command).await?;
+    if reply.trim() != HELPER_CONFIRMATION {
+        return Err(SocketError::Refused("change was not confirmed".to_string()).into());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +87,18 @@ impl VaultPrincipal {
             .collect()
     }
 
+    fn helper_command(&self, verb: &str) -> String {
+        let mut command = format!(
+            "{verb} {} {} {}",
+            self.resource_group_id, self.vault_id, self.principal
+        );
+        for scope in &self.scopes {
+            command.push(' ');
+            command.push_str(scope);
+        }
+        command
+    }
+
     fn validate(&self) -> Result<(), PrincipalError> {
         validate_principal(&self.principal).map_err(PrincipalError::Invalid)?;
         for scope in &self.scopes {
@@ -85,6 +111,9 @@ impl VaultPrincipal {
         self.validate()?;
         if self.scopes.is_empty() {
             return self.remove(bao).await;
+        }
+        if let Some(socket) = helper_socket::path(VAULT_PRINCIPAL_SOCKET) {
+            return request_helper(&socket, &self.helper_command("apply")).await;
         }
         let role = self.role();
         let policy = json!({ "policy": self.policy() });
@@ -114,6 +143,9 @@ impl VaultPrincipal {
         if validate_principal(&self.principal).is_err() {
             return Ok(());
         }
+        if let Some(socket) = helper_socket::path(VAULT_PRINCIPAL_SOCKET) {
+            return request_helper(&socket, &self.helper_command("remove")).await;
+        }
         let role = self.role();
         bao.delete_ignoring_missing(&format!("auth/approle/role/{role}"))
             .await?;
@@ -126,6 +158,7 @@ impl VaultPrincipal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn principal(scopes: &[&str]) -> VaultPrincipal {
         VaultPrincipal {
@@ -142,6 +175,37 @@ mod tests {
         assert!(policy.contains("csfx-kv/data/rg/00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000000/DATABASE_URL"));
         assert_eq!(policy.matches("path \"").count(), 2);
         assert!(!policy.contains("update") && !policy.contains("delete"));
+    }
+
+    #[test]
+    fn helper_commands_carry_only_validated_fields() {
+        let id = Uuid::nil();
+        assert_eq!(
+            principal(&["DATABASE_URL", "SMTP_*"]).helper_command("apply"),
+            format!("apply {id} {id} web DATABASE_URL SMTP_*")
+        );
+        assert_eq!(
+            principal(&[]).helper_command("remove"),
+            format!("remove {id} {id} web")
+        );
+    }
+
+    #[tokio::test]
+    async fn helper_replies_without_confirmation_are_errors() {
+        for (reply, confirmed) in [("ok\n", true), ("", false), ("error denied\n", false)] {
+            let path = std::env::temp_dir().join(format!("csfx-principals-{}", Uuid::new_v4()));
+            let listener = tokio::net::UnixListener::bind(&path).unwrap();
+            let server = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut command = String::new();
+                stream.read_to_string(&mut command).await.unwrap();
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            });
+            let result = request_helper(path.to_str().unwrap(), "remove").await;
+            assert_eq!(result.is_ok(), confirmed, "{reply}");
+            server.await.unwrap();
+            std::fs::remove_file(path).unwrap();
+        }
     }
 
     #[test]
