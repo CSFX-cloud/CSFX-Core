@@ -15,6 +15,7 @@ mod fake_functions;
 mod fake_s3;
 mod function_operations_api;
 mod functions_api;
+mod group_scoped_routes_api;
 mod idp_api;
 mod ingress_api;
 mod kubernetes_api;
