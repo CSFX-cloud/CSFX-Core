@@ -42,9 +42,11 @@ async fn volume_bodies_that_are_not_json_are_forwarded_empty() {
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn network_bodies_that_are_not_json_are_forwarded_to_the_controller() {
-    for suffix in ["", "/net-1/policies", "/net-1/members"] {
+    for suffix in ["", "/net-1/policies"] {
         let (status, echoed) = post_text(&format!("/api/networks{suffix}"), "not json").await;
         assert_eq!(status, StatusCode::OK, "{suffix}");
         assert_eq!(echoed["path"], format!("/networks{suffix}"));
     }
+    let (status, _) = post_text("/api/networks/net-1/members", "not json").await;
+    assert!(status.is_client_error(), "{status}");
 }

@@ -158,7 +158,11 @@ async fn networks_only_accept_groups_and_workloads_of_the_role() {
             json!({ "workload_id": foreign.id }),
             StatusCode::FORBIDDEN,
         ),
-        (members.as_str(), json!({}), StatusCode::FORBIDDEN),
+        (
+            members.as_str(),
+            json!({}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
     ] {
         let status = fixture.status(Method::POST, uri, Some(body.clone())).await;
         assert_eq!(status, expected, "{uri} {body}");

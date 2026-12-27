@@ -9,7 +9,7 @@ use sea_orm::{
     sea_query::SelectStatement, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, QueryTrait,
     Select,
 };
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::future::Future;
 use uuid::Uuid;
@@ -194,11 +194,13 @@ fn sets_reserved_field(body: &[u8]) -> bool {
     serde_json::from_slice::<Value>(body).is_ok_and(|body| !body["managed_service_id"].is_null())
 }
 
-fn parse_body<T: DeserializeOwned>(body: &[u8]) -> Option<T> {
+fn body_group_id(body: &[u8]) -> Option<Uuid> {
     if body.len() > MAX_CREATE_BODY_BYTES {
         return None;
     }
-    serde_json::from_slice(body).ok()
+    serde_json::from_slice::<GroupBody>(body)
+        .ok()?
+        .resource_group_id
 }
 
 fn denied() -> ProxyError {
@@ -240,7 +242,7 @@ pub async fn ensure_body_group_in_scope(
     }
     match resource_group_access(state, user_id).await? {
         ResourceGroupAccess::All => Ok(()),
-        access => match parse_body::<GroupBody>(body).and_then(|body| body.resource_group_id) {
+        access => match body_group_id(body) {
             Some(group) if access.allows(group) => Ok(()),
             _ => Err(denied()),
         },
@@ -271,24 +273,12 @@ pub async fn ensure_export_in_scope(
     ensure_owner_in_scope(state, user_id, owner).await
 }
 
-#[derive(Deserialize)]
-struct MemberBody {
-    workload_id: Uuid,
-}
-
-pub async fn ensure_body_workload_in_scope(
+pub async fn ensure_workload_in_scope(
     state: &AppState,
     user_id: Uuid,
-    body: &[u8],
+    workload_id: Uuid,
 ) -> Result<(), ProxyError> {
-    let owner = async {
-        match parse_body::<MemberBody>(body) {
-            Some(member) => Ok(group_of(state, "workloads", member.workload_id)
-                .await?
-                .flatten()),
-            None => Ok(None),
-        }
-    };
+    let owner = async { Ok(group_of(state, "workloads", workload_id).await?.flatten()) };
     ensure_owner_in_scope(state, user_id, owner).await
 }
 
@@ -365,10 +355,7 @@ pub async fn restrict_listing(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        guards_managed_child, parse_body, path_id, sets_reserved_field, visible_items, MemberBody,
-        MAX_CREATE_BODY_BYTES,
-    };
+    use super::{guards_managed_child, path_id, sets_reserved_field, visible_items};
     use crate::rbac_service::ResourceGroupAccess;
     use axum::http::Method;
     use serde_json::json;
@@ -400,15 +387,6 @@ mod tests {
         assert!(sets_reserved_field(br#"{"managed_service_id":"x"}"#));
         assert!(!sets_reserved_field(br#"{"managed_service_id":null}"#));
         assert!(!sets_reserved_field(br#"{"name":"web"}"#));
-    }
-
-    #[test]
-    fn oversized_bodies_are_not_parsed() {
-        let id = Uuid::from_u128(5);
-        let mut body = json!({ "workload_id": id }).to_string().into_bytes();
-        assert_eq!(parse_body::<MemberBody>(&body).unwrap().workload_id, id);
-        body.resize(MAX_CREATE_BODY_BYTES + 1, b' ');
-        assert!(parse_body::<MemberBody>(&body).is_none());
     }
 
     #[test]
