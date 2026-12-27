@@ -6,14 +6,21 @@ use axum::{
     routing::{get, post, put},
     Router,
 };
-use entity::{entities::exports, Exports};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait, QueryOrder, QuerySelect};
+use entity::{
+    entities::{buckets, exports, volumes, workloads},
+    Buckets, Exports, Volumes, Workloads,
+};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, EntityTrait, QueryFilter,
+    QueryOrder, QuerySelect,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
     auth::{
+        group_scope::{ensure_export_in_scope, resource_group_access, scoped_ids},
         jwt::Claims,
         rbac::{AuthenticatedUser, CanManageSystem},
     },
@@ -25,7 +32,7 @@ use crate::{
         target::{self, DestinationInput, TargetView},
         ExportError, RestoreOptions,
     },
-    rbac_service::RbacService,
+    rbac_service::{RbacService, ResourceGroupAccess},
     AppState,
 };
 
@@ -181,6 +188,7 @@ async fn create_export(
     if !permitted(&state, &claims, resource, action).await? {
         return Err(forbidden());
     }
+    ensure_export_in_scope(&state, claims.user_id, &request.scope).await?;
     export::validate_scope(&state.db_conn, &request.scope)
         .await
         .map_err(api_error)?;
@@ -217,11 +225,41 @@ async fn create_export(
     Ok((StatusCode::ACCEPTED, Json(json!({ "id": id }))))
 }
 
+fn visible_exports(access: &ResourceGroupAccess) -> Condition {
+    let ResourceGroupAccess::Only(groups) = access else {
+        return Condition::all();
+    };
+    let of_kind = |kind: ScopeKind| exports::Column::ScopeKind.eq(kind.as_str());
+    let workloads = scoped_ids::<Workloads>(
+        workloads::Column::Id,
+        workloads::Column::ResourceGroupId,
+        access,
+    );
+    let volumes = scoped_ids::<Volumes>(
+        volumes::Column::Id,
+        volumes::Column::ResourceGroupId,
+        access,
+    );
+    let buckets = scoped_ids::<Buckets>(
+        buckets::Column::Id,
+        buckets::Column::ResourceGroupId,
+        access,
+    );
+    let scope_id = exports::Column::ScopeId;
+    Condition::any()
+        .add(of_kind(ScopeKind::ResourceGroup).and(scope_id.is_in(groups.iter().copied())))
+        .add(of_kind(ScopeKind::Workload).and(scope_id.in_subquery(workloads)))
+        .add(of_kind(ScopeKind::Volume).and(scope_id.in_subquery(volumes)))
+        .add(of_kind(ScopeKind::Bucket).and(scope_id.in_subquery(buckets)))
+}
+
 async fn list_exports(
-    CanManageSystem(_claims): CanManageSystem,
+    CanManageSystem(claims): CanManageSystem,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<exports::Model>>, ApiError> {
+    let access = resource_group_access(&state, claims.user_id).await?;
     let rows = Exports::find()
+        .filter(visible_exports(&access))
         .order_by_desc(exports::Column::CreatedAt)
         .limit(LIST_LIMIT)
         .all(&state.db_conn)
