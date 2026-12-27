@@ -12,9 +12,9 @@ use uuid::Uuid;
 
 use super::{
     attestation::{self, AttestationRejected, Evidence},
-    ticket_signer::{ProxyTicket, TicketSigner},
+    ticket_signer::{SignedTicket, TicketSigner},
 };
-use csfx_agent_api::TpmAttestation;
+use csfx_agent_api::{ssh_trust::SshTrust, TpmAttestation};
 
 pub struct IssuedCertificate {
     pub certificate_pem: String,
@@ -288,10 +288,19 @@ impl PkiService {
         &self,
         agent_id: Uuid,
         workload_id: &str,
-    ) -> Result<ProxyTicket> {
+    ) -> Result<SignedTicket> {
         self.tickets
-            .sign(&self.openbao, agent_id, workload_id)
+            .sign_proxy_ticket(&self.openbao, agent_id, workload_id)
             .await
+    }
+
+    pub async fn sign_ssh_trust(&self, agent_id: Uuid, user_ca: String) -> Result<SignedTicket> {
+        let trust = SshTrust {
+            agent_id,
+            issued_at: Utc::now().timestamp(),
+            user_ca,
+        };
+        self.tickets.sign(&self.openbao, &trust.to_string()).await
     }
 }
 

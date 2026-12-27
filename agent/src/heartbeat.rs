@@ -5,7 +5,7 @@ use tracing::{error, info, warn};
 use crate::isolation::IsolationVerdict;
 use crate::reconcile::Reconciler;
 use crate::system::{LiveMetricsCollector, SystemMetrics};
-use crate::{backoff, client, config, fence, ssh_control, update_watch};
+use crate::{backoff, client, config, fence, ssh_control, ssh_trust, update_watch};
 
 const HEARTBEAT_BACKOFF_CAP: Duration = Duration::from_secs(60);
 
@@ -82,8 +82,8 @@ impl Heartbeat {
             "heartbeat ok"
         );
 
-        if let Some(public_key) = response.ssh_user_ca.as_deref() {
-            ssh_control::trust_user_ca(public_key).await;
+        if let Some(ticket) = response.ssh_trust.as_deref() {
+            ssh_trust::hand_over(ticket).await;
         }
         if ssh_control::control_enabled() {
             ssh_control::apply(response.ssh_enabled).await;

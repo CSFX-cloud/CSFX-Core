@@ -10,10 +10,16 @@ use uuid::Uuid;
 
 use super::pki::sign_csr;
 
-pub struct ProxyTicket {
+pub struct SignedTicket {
     pub payload: String,
     pub signature: String,
     pub chain: String,
+}
+
+impl SignedTicket {
+    pub fn encoded(&self) -> String {
+        format!("{}.{}.{}", self.payload, self.signature, self.chain)
+    }
 }
 
 pub const SIGNER_NAME: &str = "signer.tickets.csfx.invalid";
@@ -62,20 +68,24 @@ async fn request_credential(openbao: &OpenBao) -> Result<Credential> {
 }
 
 impl TicketSigner {
-    pub async fn sign(
+    pub async fn sign_proxy_ticket(
         &self,
         openbao: &OpenBao,
         agent_id: Uuid,
         workload_id: &str,
-    ) -> Result<ProxyTicket> {
-        let credential = self.credential(openbao).await?;
+    ) -> Result<SignedTicket> {
         let expires_at = Utc::now() + chrono::Duration::seconds(PROXY_TICKET_TTL_SECS);
-        let payload = ticket_payload(agent_id, workload_id, expires_at);
+        self.sign(openbao, &ticket_payload(agent_id, workload_id, expires_at))
+            .await
+    }
+
+    pub async fn sign(&self, openbao: &OpenBao, payload: &str) -> Result<SignedTicket> {
+        let credential = self.credential(openbao).await?;
         let signature = credential
             .key
             .sign(payload.as_bytes())
-            .map_err(|e| anyhow!("Failed to sign proxy ticket: {}", e))?;
-        Ok(ProxyTicket {
+            .map_err(|e| anyhow!("Failed to sign ticket: {}", e))?;
+        Ok(SignedTicket {
             payload: URL_SAFE_NO_PAD.encode(payload.as_bytes()),
             signature: URL_SAFE_NO_PAD.encode(signature),
             chain: URL_SAFE_NO_PAD.encode(credential.chain_pem.as_bytes()),

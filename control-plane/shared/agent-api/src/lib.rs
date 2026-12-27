@@ -1,5 +1,6 @@
 pub mod ceph;
 pub mod functions;
+pub mod ssh_trust;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -105,7 +106,7 @@ pub struct HeartbeatResponse {
     #[serde(default)]
     pub ssh_enabled: bool,
     #[serde(default)]
-    pub ssh_user_ca: Option<String>,
+    pub ssh_trust: Option<String>,
     #[serde(default)]
     pub gateway_url: Option<String>,
 }

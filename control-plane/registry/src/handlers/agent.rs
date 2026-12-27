@@ -280,7 +280,7 @@ pub async fn heartbeat(
                 message: "Heartbeat recorded".to_string(),
                 worker_releases,
                 ssh_enabled: read_ssh_enabled(&state).await,
-                ssh_user_ca: crate::services::ssh_user_ca::public_key(&state.openbao).await,
+                ssh_trust: signed_ssh_trust(&state, agent_id).await,
                 gateway_url: advertised_gateway_url(std::env::var(VIP_ADDRESS_VAR).ok().as_deref()),
             }))
         }
@@ -333,6 +333,17 @@ async fn verify_wg_endpoint(
     }
     VERIFIED_ENDPOINTS.insert(&key, wg_endpoint.to_string());
     Ok(())
+}
+
+async fn signed_ssh_trust(state: &AppState, agent_id: Uuid) -> Option<String> {
+    let user_ca = crate::services::ssh_user_ca::public_key(&state.openbao).await?;
+    match state.pki_service.sign_ssh_trust(agent_id, user_ca).await {
+        Ok(ticket) => Some(ticket.encoded()),
+        Err(error) => {
+            tracing::warn!(error = %error, agent_id = %agent_id, "failed to sign ssh trust");
+            None
+        }
+    }
 }
 
 async fn read_ssh_enabled(state: &AppState) -> bool {

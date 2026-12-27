@@ -1,5 +1,4 @@
 use anyhow::{bail, Context, Result};
-use base64::{engine::general_purpose::STANDARD, Engine};
 use sha2::{Digest, Sha256};
 
 const JOIN_PREFIX: &str = "csfx-join.";
@@ -13,6 +12,15 @@ pub struct JoinTicket {
 }
 
 impl JoinTicket {
+    pub fn from_env() -> Result<Option<Self>> {
+        std::env::var("CSFX_JOIN")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .map(|value| Self::parse(&value))
+            .transpose()
+            .context("Invalid CSFX_JOIN")
+    }
+
     pub fn parse(value: &str) -> Result<Self> {
         let body = value
             .trim()
@@ -72,14 +80,13 @@ fn normalize_fingerprint(value: &str) -> String {
 }
 
 fn ca_fingerprint(pem: &str) -> Result<String> {
-    let body: String = pem
-        .lines()
-        .filter(|line| !line.starts_with("-----"))
-        .collect();
-    let der = STANDARD
-        .decode(body)
+    let certificates = rustls_pemfile::certs(&mut pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
         .context("cluster CA is not valid PEM")?;
-    Ok(Sha256::digest(der)
+    let [certificate] = certificates.as_slice() else {
+        bail!("cluster CA must hold exactly one certificate");
+    };
+    Ok(Sha256::digest(certificate)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect())
@@ -132,5 +139,7 @@ mod tests {
         assert!(good.verify_ca(PEM).is_ok());
         let bad = JoinTicket::parse("csfx-join.h:1#t#00").unwrap();
         assert!(bad.verify_ca(PEM).is_err());
+        assert!(good.verify_ca(&format!("{PEM}{PEM}")).is_err());
+        assert!(good.verify_ca("").is_err());
     }
 }
