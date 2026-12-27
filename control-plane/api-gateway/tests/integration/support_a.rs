@@ -59,7 +59,12 @@ pub fn prefixed_id(prefix: u128) -> Uuid {
     Uuid::from_u128((prefix << 96) | (Uuid::new_v4().as_u128() >> 32))
 }
 
-fn scripted_status(method: &str, path: &str) -> StatusCode {
+pub const REFUSED_SIGNATURE: &str = "refused-signature";
+
+fn scripted_status(method: &str, path: &str, body: &Value) -> StatusCode {
+    if body["signature"] == REFUSED_SIGNATURE {
+        return StatusCode::FORBIDDEN;
+    }
     let tail = path.strip_prefix("/workloads/").unwrap_or("");
     if method != "DELETE" {
         return StatusCode::OK;
@@ -79,6 +84,11 @@ fn scripted_reply(method: &str, path: &str, query: Option<&str>, body: Value) ->
         reply["payload"] = json!("scripted-payload");
         reply["signature"] = json!("scripted-signature");
         reply["chain"] = json!("scripted-chain");
+    }
+    if path == "/internal/ssh-certificates" {
+        let node = reply["body"]["agent_id"].as_str().unwrap_or_default();
+        reply["certificate"] = json!(format!("certificate principals=node-{node}"));
+        reply["error"] = json!("the approval is not signed by a registered ssh approver");
     }
     if method == "POST" && path == "/workloads" {
         reply["workload_id"] = json!(scheduled_workload(&reply["body"]));
@@ -109,7 +119,7 @@ async fn scripted(request: Request<Body>) -> Response {
     let body = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
     let method = parts.method.as_str();
     let path = parts.uri.path();
-    let status = scripted_status(method, path);
+    let status = scripted_status(method, path, &body);
     let reply = scripted_reply(method, path, parts.uri.query(), body);
     (status, Json(reply)).into_response()
 }

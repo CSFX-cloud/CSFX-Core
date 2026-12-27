@@ -6,12 +6,11 @@ use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, DbErr,
     EntityTrait, QueryFilter, QueryOrder,
 };
+use shared::ssh_certificate::APPROVAL_WINDOW_MINUTES;
 use uuid::Uuid;
 
 pub type Request = ssh_certificate_requests::Model;
 type Column = ssh_certificate_requests::Column;
-
-const APPROVAL_WINDOW_MINUTES: i64 = 10;
 
 pub async fn load(db: &DatabaseConnection, id: Uuid) -> Result<Option<Request>, DbErr> {
     SshCertificateRequests::find_by_id(id).one(db).await
