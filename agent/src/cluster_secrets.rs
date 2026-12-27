@@ -37,6 +37,8 @@ pub struct ClusterSecrets {
     pub registry_role_id: String,
     pub registry_secret_id: String,
     #[serde(default)]
+    pub secret_key: Option<String>,
+    #[serde(default)]
     pub site_secret: Option<String>,
     #[serde(default)]
     pub ceph_fsid: Option<String>,
@@ -274,6 +276,7 @@ mod tests {
         });
         let secrets: ClusterSecrets = serde_json::from_value(bundle).unwrap();
         assert!(secrets.site_secret.is_none());
+        assert!(secrets.secret_key.is_none());
         assert_eq!(secrets.registry_role_id, "rr");
     }
 }
