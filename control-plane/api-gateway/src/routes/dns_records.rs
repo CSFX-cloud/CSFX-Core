@@ -49,6 +49,7 @@ pub struct ZoneResponse {
     pub zone: String,
     pub servers: Vec<String>,
     pub console_host: String,
+    pub storage_host: String,
 }
 
 impl From<dns_records::Model> for RecordResponse {
@@ -112,6 +113,7 @@ pub async fn get_zone(CanViewResourceGroups(_claims): CanViewResourceGroups) -> 
     let zone = dns_sync::zone_from_env();
     Json(ZoneResponse {
         console_host: dns_sync::platform_hostname(&zone),
+        storage_host: dns_sync::storage_hostname(&zone),
         zone,
         servers: dns_sync::servers_from_env(),
     })

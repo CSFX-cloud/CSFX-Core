@@ -78,6 +78,44 @@ async fn assert_saved_and_sandboxed(harness: &Harness, uri: &str) {
         .starts_with("sandbox; default-src 'none'"));
 }
 
+async fn on_storage_host(harness: &Harness, uri: &str) -> (StatusCode, serde_json::Value) {
+    let host = format!("S3.{}:8000", api_gateway::dns_sync::zone_from_env());
+    let response = raw(harness, Method::GET, uri, &[("host", &host)], None).await;
+    assert!(response.headers["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .starts_with("sandbox"));
+    (response.status, response.body)
+}
+
+async fn assert_storage_host_serves_only_objects(
+    harness: &Harness,
+    internal: &str,
+    external: &str,
+) {
+    for target in [
+        format!("/{external}?list-type=2&prefix=a%2Fb"),
+        format!("/{external}/dir/a%20b"),
+    ] {
+        let (status, forwarded) = on_storage_host(harness, &target).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(forwarded["target"], target);
+    }
+    let (status, forwarded) =
+        on_storage_host(harness, &format!("/s3data/{internal}/object?x=1")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(forwarded["target"], format!("/{internal}/object?x=1"));
+    for hidden in [
+        format!("/{internal}/object"),
+        "/".to_string(),
+        "/api/public-key".to_string(),
+        "/login".to_string(),
+    ] {
+        let (status, _) = on_storage_host(harness, &hidden).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{hidden}");
+    }
+}
+
 async fn garage_stub() {
     let echo = |uri: axum::http::Uri| async move {
         (
@@ -148,4 +186,5 @@ async fn s3_requests_resolve_buckets_and_garage_nodes() {
 
     assert_saved_and_sandboxed(&harness, &format!("/api/s3/{external}/object")).await;
     assert_saved_and_sandboxed(&harness, &format!("/s3data/{internal}/object")).await;
+    assert_storage_host_serves_only_objects(&harness, &internal, &external).await;
 }

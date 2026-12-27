@@ -4,7 +4,9 @@ use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use reqwest::Method;
 use shared::images::bucket_image_reference;
 
-use crate::{routes::buckets::presign_path, service_client::Service, AppState};
+use crate::{
+    oidc::public_origin, routes::buckets::presign_path, service_client::Service, AppState,
+};
 
 const KEY_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC.remove(b'/');
 
@@ -19,7 +21,7 @@ pub async fn resolve_bucket_image(
     let key = utf8_percent_encode(key, KEY_ENCODE_SET);
     let path = presign_path(
         format!("/buckets/{bucket_id}/objects/presign-download/{key}"),
-        headers,
+        &public_origin(headers),
     );
     let response = state
         .service_client

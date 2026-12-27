@@ -15,6 +15,7 @@ use crate::{
         group_scope::{ensure_body_group_in_scope, restrict_listing},
         rbac::{CanManageBuckets, CanViewBuckets},
     },
+    dns_sync,
     oidc::public_origin,
     routes::proxy::{proxy, with_query, ProxyError},
     service_client::Service,
@@ -170,8 +171,18 @@ pub async fn delete_object(
     object_storage(&state, Method::DELETE, &path, &headers, Bytes::new()).await
 }
 
-pub fn presign_path(path: String, headers: &HeaderMap) -> String {
-    let origin = utf8_percent_encode(&public_origin(headers), NON_ALPHANUMERIC).to_string();
+fn storage_origin(console_origin: String, zone: &str) -> String {
+    let host = format!("://console.{zone}");
+    match console_origin.split_once(&host) {
+        Some((scheme, port)) if port.is_empty() || port.starts_with(':') => {
+            format!("{scheme}://{}{port}", dns_sync::storage_hostname(zone))
+        }
+        _ => console_origin,
+    }
+}
+
+pub fn presign_path(path: String, origin: &str) -> String {
+    let origin = utf8_percent_encode(origin, NON_ALPHANUMERIC).to_string();
     format!("{path}?origin={origin}")
 }
 
@@ -182,7 +193,10 @@ pub async fn presign_upload(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
-    let path = presign_path(format!("/buckets/{id}/objects/presign-upload"), &headers);
+    let path = presign_path(
+        format!("/buckets/{id}/objects/presign-upload"),
+        &public_origin(&headers),
+    );
     object_storage(&state, Method::POST, &path, &headers, body).await
 }
 
@@ -194,7 +208,7 @@ pub async fn presign_download(
 ) -> Result<Response, ProxyError> {
     let path = presign_path(
         format!("/buckets/{bucket_id}/objects/presign-download/{key}"),
-        &headers,
+        &storage_origin(public_origin(&headers), &dns_sync::zone_from_env()),
     );
     object_storage(&state, Method::GET, &path, &headers, Bytes::new()).await
 }
@@ -221,4 +235,26 @@ pub fn buckets_routes() -> Router<AppState> {
         )
         .route("/buckets/{bucket_id}/objects/{*key}", delete(delete_object))
         .route("/object-storage/cluster", get(get_cluster_status))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::storage_origin;
+
+    #[test]
+    fn downloads_leave_the_console_origin_only_inside_the_zone() {
+        let origin = |console: &str| storage_origin(console.to_string(), "z.test");
+        assert_eq!(origin("https://console.z.test"), "https://s3.z.test");
+        assert_eq!(
+            origin("https://console.z.test:8000"),
+            "https://s3.z.test:8000"
+        );
+        for unchanged in [
+            "https://10.0.0.1:8000",
+            "https://console.z.test.evil.com",
+            "https://cloud.example",
+        ] {
+            assert_eq!(origin(unchanged), unchanged);
+        }
+    }
 }

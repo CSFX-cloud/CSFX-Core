@@ -1,9 +1,12 @@
 use axum::{
     body::Body,
-    extract::{OriginalUri, Path, State},
-    http::{header::CONTENT_DISPOSITION, HeaderMap, HeaderValue, Method, StatusCode},
-    middleware::map_response,
-    response::{IntoResponse, Json},
+    extract::{OriginalUri, Path, Request, State},
+    http::{
+        header::{CONTENT_DISPOSITION, HOST},
+        HeaderMap, HeaderValue, Method, StatusCode,
+    },
+    middleware::{map_response, Next},
+    response::{IntoResponse, Json, Response},
     routing::any,
     Router,
 };
@@ -13,7 +16,9 @@ use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, OnceLock};
 use std::time::Duration;
+use tower::ServiceExt;
 
+use crate::dns_sync;
 use crate::security_headers::mark_untrusted;
 use crate::ttl_cache::TtlCache;
 use crate::AppState;
@@ -278,6 +283,56 @@ pub async fn proxy_object_data(
         body,
     )
     .await
+}
+
+async fn proxy_storage_host(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<impl IntoResponse, ProxyError> {
+    let target = uri.path_and_query().map_or("/", |target| target.as_str());
+    let (target, require_external) = match target.strip_prefix("/s3data/") {
+        Some(_) => (&target["/s3data".len()..], false),
+        None => (target, true),
+    };
+    let bucket = target[1..].split(['/', '?']).next().unwrap_or_default();
+    proxy(
+        &state,
+        bucket,
+        target,
+        require_external,
+        method,
+        headers,
+        body,
+    )
+    .await
+}
+
+fn is_storage_host(headers: &HeaderMap, zone: &str) -> bool {
+    headers
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|host| host.split(':').next())
+        .is_some_and(|host| host.eq_ignore_ascii_case(&dns_sync::storage_hostname(zone)))
+}
+
+pub async fn serve_storage_host(
+    State(storage): State<Router>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if !is_storage_host(request.headers(), &dns_sync::zone_from_env()) {
+        return next.run(request).await;
+    }
+    storage.oneshot(request).await.into_response()
+}
+
+pub fn storage_host_router() -> Router<AppState> {
+    Router::new()
+        .fallback(proxy_storage_host)
+        .layer(map_response(mark_untrusted))
 }
 
 pub fn s3_proxy_routes() -> Router<AppState> {

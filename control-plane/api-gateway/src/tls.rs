@@ -66,7 +66,9 @@ fn subject_names() -> SubjectNames {
         append_san(&mut san_hosts, &primary_ip.to_string());
     }
     let zone = crate::dns_sync::zone_from_env();
-    append_san(&mut san_hosts, &crate::dns_sync::platform_hostname(&zone));
+    for hostname in crate::dns_sync::reserved_hostnames(&zone) {
+        append_san(&mut san_hosts, &hostname);
+    }
     split_names(&san_hosts)
 }
 
