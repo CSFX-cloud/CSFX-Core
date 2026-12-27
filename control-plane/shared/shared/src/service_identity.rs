@@ -19,6 +19,7 @@ static CURRENT: RwLock<Option<Arc<Credential>>> = RwLock::new(None);
 
 pub struct Credential {
     chain: Vec<CertificateDer<'static>>,
+    chain_pem: String,
     key: EcdsaKeyPair,
 }
 
@@ -41,11 +42,19 @@ impl Credential {
             &SystemRandom::new(),
         )
         .map_err(|error| anyhow!("unusable service key: {error}"))?;
-        Ok(Self { chain, key })
+        Ok(Self {
+            chain,
+            chain_pem: chain_pem.to_string(),
+            key,
+        })
     }
 
     pub fn chain(&self) -> &[CertificateDer<'static>] {
         &self.chain
+    }
+
+    pub fn chain_pem(&self) -> &str {
+        &self.chain_pem
     }
 
     pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
