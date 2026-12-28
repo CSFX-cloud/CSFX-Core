@@ -66,8 +66,25 @@ async fn fetch(harness: &Harness, uri: &str) -> (StatusCode, serde_json::Value) 
     (response.status, response.body)
 }
 
+async fn assert_saved_and_sandboxed(harness: &Harness, uri: &str) {
+    let headers = raw(harness, Method::GET, uri, &[], None).await.headers;
+    assert_eq!(
+        headers["content-disposition"],
+        "attachment; filename=\"page.html\""
+    );
+    assert!(headers["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .starts_with("sandbox; default-src 'none'"));
+}
+
 async fn garage_stub() {
-    let echo = |uri: axum::http::Uri| async move { Json(json!({"target": uri.to_string()})) };
+    let echo = |uri: axum::http::Uri| async move {
+        (
+            [("content-disposition", "inline; filename=\"page.html\"")],
+            Json(json!({"target": uri.to_string()})),
+        )
+    };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3900")
         .await
         .expect("port 3900 must be free for the garage stub");
@@ -128,4 +145,7 @@ async fn s3_requests_resolve_buckets_and_garage_nodes() {
     let (status, forwarded) = fetch(&harness, &format!("/s3data/{internal}/object")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(forwarded["target"], format!("/{internal}/object"));
+
+    assert_saved_and_sandboxed(&harness, &format!("/api/s3/{external}/object")).await;
+    assert_saved_and_sandboxed(&harness, &format!("/s3data/{internal}/object")).await;
 }
