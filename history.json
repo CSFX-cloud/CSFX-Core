@@ -1,10 +1,5 @@
 [
   {
-    "sha": "978e238",
-    "date": "2026-11-04",
-    "lines": 13.8
-  },
-  {
     "sha": "98d2d9e",
     "date": "2026-11-06",
     "lines": 13.99
@@ -2351,6 +2346,31 @@
       "scheduler": 81.6,
       "sdn-controller": 65.72,
       "shared": 79.69,
+      "site-builder": 90.51,
+      "test-support": 97.6,
+      "volume-manager": 70.2
+    }
+  },
+  {
+    "sha": "6c349e4",
+    "date": "2026-12-28",
+    "lines": 75.92,
+    "crates": {
+      "agent": 68.56,
+      "agent-api": 100,
+      "api-gateway": 82.41,
+      "csfx-guest-init": 33.53,
+      "csfx-migrate": 0,
+      "csfx-release-notes": 77.05,
+      "csfx-updater": 45.15,
+      "entity": 28.79,
+      "failover-controller": 80.63,
+      "migration": 69.27,
+      "object-storage": 64.99,
+      "registry": 73.32,
+      "scheduler": 81.53,
+      "sdn-controller": 65.72,
+      "shared": 79.97,
       "site-builder": 90.51,
       "test-support": 97.6,
       "volume-manager": 70.2
