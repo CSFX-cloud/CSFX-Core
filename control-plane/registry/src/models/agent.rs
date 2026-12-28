@@ -21,7 +21,7 @@ impl std::fmt::Display for AgentStatus {
 }
 
 impl AgentStatus {
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_name(s: &str) -> Self {
         match s.to_ascii_lowercase().as_str() {
             "online" => AgentStatus::Online,
             "degraded" => AgentStatus::Degraded,
@@ -103,7 +103,7 @@ impl From<entity::agents::Model> for RegisteredAgent {
             os_version: agent.os_version,
             architecture: agent.architecture,
             agent_version: agent.agent_version,
-            status: AgentStatus::from_str(&agent.status),
+            status: AgentStatus::from_name(&agent.status),
             registered_at: agent.registered_at.and_utc(),
             last_heartbeat: agent.last_heartbeat.map(|time| time.and_utc()),
             tags: agent

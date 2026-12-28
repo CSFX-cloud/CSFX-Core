@@ -138,18 +138,18 @@ async fn claim_requested_volumes(
     state: &AppState,
     workload_id: Uuid,
     req: &UpdateWorkloadRequest,
-) -> Result<(), axum::response::Response> {
+) -> Result<(), Box<axum::response::Response>> {
     let Some(mounts) = &req.volume_mounts else {
         return Ok(());
     };
     let workload = match db::workloads::get_by_id(&state.db, workload_id).await {
         Ok(Some(workload)) => workload,
-        Ok(None) => return Err(StatusCode::NOT_FOUND.into_response()),
+        Ok(None) => return Err(Box::new(StatusCode::NOT_FOUND.into_response())),
         Err(e) => {
-            return Err(error_response(
+            return Err(Box::new(error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 e.to_string(),
-            ))
+            )))
         }
     };
     attachment_guard::ensure_same_resource_group(
@@ -160,14 +160,19 @@ async fn claim_requested_volumes(
         &[],
     )
     .await
-    .map_err(attachment_error_response)?;
+    .map_err(|error| Box::new(attachment_error_response(error)))?;
     let volume_ids: Vec<Uuid> = mounts.iter().map(|mount| mount.volume_id).collect();
     if let Some(agent_id) = workload.assigned_agent_id {
         claim_for_agent(state, workload_id, agent_id, &volume_ids).await?;
     }
     shared::volumes::release_unlisted(&state.db, workload_id, &volume_ids)
         .await
-        .map_err(|e| error_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| {
+            Box::new(error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                e.to_string(),
+            ))
+        })?;
     Ok(())
 }
 
@@ -176,17 +181,17 @@ async fn claim_for_agent(
     workload_id: Uuid,
     agent_id: Uuid,
     volume_ids: &[Uuid],
-) -> Result<(), axum::response::Response> {
+) -> Result<(), Box<axum::response::Response>> {
     match shared::volumes::claim(&state.db, volume_ids, agent_id, Some(workload_id)).await {
         Ok(true) => Ok(()),
-        Ok(false) => Err(error_response(
+        Ok(false) => Err(Box::new(error_response(
             StatusCode::CONFLICT,
             "A volume is attached to another workload or node".to_string(),
-        )),
-        Err(e) => Err(error_response(
+        ))),
+        Err(e) => Err(Box::new(error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             e.to_string(),
-        )),
+        ))),
     }
 }
 
@@ -217,7 +222,7 @@ pub async fn update_workload(
         Err(message) => return error_response(StatusCode::BAD_REQUEST, message),
     };
     if let Err(response) = claim_requested_volumes(&state, id, &req).await {
-        return response;
+        return *response;
     }
     match state.scheduler.apply_update(id, &req).await {
         Ok(model) => {

@@ -246,7 +246,7 @@ pub fn into_response(m: volumes::Model) -> VolumeResponse {
         size_gb: m.size_gb,
         pool: m.pool,
         image_name: m.image_name,
-        status: VolumeStatus::from_str(&m.status),
+        status: VolumeStatus::from_name(&m.status),
         attached_to_agent: m.attached_to_agent,
         attached_to_workload: m.attached_to_workload,
         mapped_device: m.mapped_device,

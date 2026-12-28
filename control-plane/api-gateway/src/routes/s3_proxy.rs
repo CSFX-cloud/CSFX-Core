@@ -145,7 +145,7 @@ async fn send_with_failover(
     let idempotent = matches!(method, Method::GET | Method::HEAD);
     let attempts = if idempotent { hosts.len().min(2) } else { 1 };
     let start = NEXT_NODE.fetch_add(1, Ordering::Relaxed);
-    let mut body = Some(body).filter(|_| !idempotent);
+    let mut body = (!idempotent).then_some(body);
     let mut last_error = None;
     for index in rotation(hosts.len(), start).take(attempts) {
         let host = &hosts[index];
