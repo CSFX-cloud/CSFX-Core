@@ -13,6 +13,7 @@ const S3_REGION: &str = "csfx";
 const S3_SERVICE: &str = "s3";
 const EMPTY_BODY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
+pub const PRESIGN_EXPIRY: Duration = Duration::from_secs(900);
 const SIGV4_UNRESERVED: &AsciiSet = &percent_encoding::NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'.')
@@ -157,12 +158,7 @@ impl S3Client {
         secret_access_key: &str,
         key: &str,
     ) -> Result<()> {
-        let url = format!(
-            "{}/{}/{}",
-            self.s3_url,
-            bucket,
-            percent_encoding::utf8_percent_encode(key, SIGV4_UNRESERVED)
-        );
+        let url = format!("{}/{}/{}", self.s3_url, bucket, encode_key(key));
 
         let identity = Self::identity(access_key_id, secret_access_key);
         let mut settings = SigningSettings::default();
@@ -302,20 +298,14 @@ impl S3Client {
         key: &str,
         access_key_id: &str,
         secret_access_key: &str,
-        expires_in: Duration,
     ) -> Result<String> {
-        let url = format!(
-            "{}/{}/{}",
-            public_origin,
-            bucket,
-            percent_encoding::utf8_percent_encode(key, SIGV4_UNRESERVED)
-        );
+        let url = format!("{}/{}/{}", public_origin, bucket, encode_key(key));
 
         let identity = Self::identity(access_key_id, secret_access_key);
         let mut settings = SigningSettings::default();
         settings.percent_encoding_mode = PercentEncodingMode::Single;
         settings.signature_location = SignatureLocation::QueryParams;
-        settings.expires_in = Some(expires_in);
+        settings.expires_in = Some(PRESIGN_EXPIRY);
         let params = Self::signing_params(&identity, settings)?;
 
         let signable = SignableRequest::new(
@@ -421,6 +411,24 @@ mod tests {
     fn keys_keep_their_slashes_and_encode_segments() {
         assert_eq!(encode_key("dir/a b/c&d.txt"), "dir/a%20b/c%26d.txt");
         assert_eq!(encode_key("flat"), "flat");
+    }
+
+    #[test]
+    fn presigned_urls_keep_the_folders_of_a_key() {
+        rustls::crypto::ring::default_provider()
+            .install_default()
+            .ok();
+        let url = S3Client::new("http://garage.test".to_string())
+            .presign_url(
+                "http://csfx.test",
+                "GET",
+                "files",
+                "dir/a b.txt",
+                "id",
+                "secret",
+            )
+            .unwrap();
+        assert!(url.starts_with("http://csfx.test/s3data/files/dir/a%20b.txt?"));
     }
 
     #[test]
