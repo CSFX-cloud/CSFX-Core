@@ -27,7 +27,7 @@ fn settings_key(gateway_id: Uuid) -> String {
 
 pub struct NameScope<'a> {
     pub zone: &'a str,
-    pub excluded: &'a str,
+    pub excluded: &'a [String],
 }
 
 impl NameScope<'_> {
@@ -113,7 +113,7 @@ pub async fn certificate_for(
         return Ok(stored);
     };
     let zone = dns_sync::zone_from_env();
-    let excluded = dns_sync::platform_hostname(&zone);
+    let excluded = dns_sync::reserved_hostnames(&zone);
     let scope = NameScope {
         zone: &zone,
         excluded: &excluded,
@@ -154,15 +154,18 @@ pub async fn remove(db: &DatabaseConnection, gateway_id: Uuid) -> anyhow::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::LazyLock;
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 10, 21).unwrap()
     }
 
     fn scope() -> NameScope<'static> {
+        static EXCLUDED: LazyLock<[String; 2]> =
+            LazyLock::new(|| dns_sync::reserved_hostnames("csfx.internal"));
         NameScope {
             zone: "csfx.internal",
-            excluded: "console.csfx.internal",
+            excluded: &*EXCLUDED,
         }
     }
 
@@ -188,6 +191,7 @@ mod tests {
         assert!(!scope.permits("console.csfx.internal"));
         assert!(!scope.permits("api.console.csfx.internal"));
         assert!(!scope.permits("*.console.csfx.internal"));
+        assert!(!scope.permits("s3.csfx.internal"));
         assert!(!scope.permits("evilcsfx.internal"));
         assert!(!scope.permits("example.com"));
     }

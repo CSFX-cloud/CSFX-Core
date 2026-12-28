@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { onMount } from "svelte";
+    import { getDnsZone } from "$lib/api/ingress";
     import type { Bucket } from "$lib/api/resource-groups";
     import PageTabs from "$lib/components/design-system/page-tabs.svelte";
     import { bucketEndpoint, bucketSnippets } from "$lib/utils/bucket-snippets";
@@ -7,10 +9,20 @@
     let { bucket }: { bucket: Bucket } = $props();
 
     let active = $state("aws-cli");
+    let storageHost = $state("s3.<zone>");
+    let zoneError = $state<string | null>(null);
 
-    const snippets = $derived(bucketSnippets(bucket, window.location.origin));
+    onMount(async () => {
+        try {
+            storageHost = (await getDnsZone()).storage_host;
+        } catch (e) {
+            zoneError = e instanceof Error ? e.message : "Failed to load the platform zone";
+        }
+    });
+
+    const snippets = $derived(bucketSnippets(bucket, storageHost));
     const current = $derived(snippets.find((snippet) => snippet.id === active) ?? snippets[0]);
-    const endpoint = $derived(bucketEndpoint(bucket, window.location.origin));
+    const endpoint = $derived(bucketEndpoint(bucket, storageHost));
 </script>
 
 <div class="cx-sections">
@@ -24,6 +36,7 @@
         </p>
     </div></div>
     <p class="cx-mono cx-surface" style="margin: 0; word-break: break-all">{endpoint}</p>
+    {#if zoneError && bucket.exposure === "external"}<p class="cx-hint cx-hint--error">{zoneError}</p>{/if}
     <p class="cx-hint">Create an access key in Settings and replace the placeholders below.</p>
 </section>
 

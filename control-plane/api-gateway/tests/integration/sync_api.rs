@@ -210,7 +210,7 @@ async fn zone_certificates_are_issued_by_the_zones_authority() {
     let sans = vec!["app.csfx.internal".to_string()];
     let scope = zone_cert::NameScope {
         zone: "csfx.internal",
-        excluded: "console.csfx.internal",
+        excluded: &["console.csfx.internal".to_string()],
     };
     let issued = zone_cert::issue(openbao, &sans, &scope).await.unwrap();
     assert_eq!(issued.cert_pem.matches("BEGIN CERTIFICATE").count(), 2);

@@ -29,15 +29,15 @@ impl From<DbErr> for HostnameRejection {
     }
 }
 
-pub fn is_reserved(hostname: &str, platform_hostname: &str) -> bool {
-    is_platform_name(hostname, platform_hostname) || is_internal_service_name(hostname)
+pub fn is_reserved(hostname: &str, platform_hostnames: &[impl AsRef<str>]) -> bool {
+    is_platform_name(hostname, platform_hostnames) || is_internal_service_name(hostname)
 }
 
-pub fn is_platform_name(hostname: &str, platform_hostname: &str) -> bool {
-    hostname == platform_hostname
-        || hostname
-            .strip_suffix(platform_hostname)
-            .is_some_and(|prefix| prefix.ends_with('.'))
+pub fn is_platform_name(hostname: &str, platform_hostnames: &[impl AsRef<str>]) -> bool {
+    platform_hostnames
+        .iter()
+        .map(AsRef::as_ref)
+        .any(|platform| hostname == platform || dns_sync::in_zone(hostname, platform))
 }
 
 fn is_internal_service_name(hostname: &str) -> bool {
@@ -48,8 +48,8 @@ pub async fn ensure_claimable(
     db: &DatabaseConnection,
     hostname: &str,
 ) -> Result<(), HostnameRejection> {
-    let platform_hostname = dns_sync::platform_hostname(&dns_sync::zone_from_env());
-    if is_reserved(hostname, &platform_hostname) {
+    let platform_hostnames = dns_sync::reserved_hostnames(&dns_sync::zone_from_env());
+    if is_reserved(hostname, &platform_hostnames) {
         return Err(HostnameRejection::Reserved);
     }
     let routes = ingress_routes::Entity::find()
@@ -74,13 +74,15 @@ pub async fn ensure_claimable(
 mod tests {
     use super::is_reserved;
 
-    const PLATFORM: &str = "console.csfx.internal";
+    const PLATFORM: &[&str] = &["console.csfx.internal", "s3.csfx.internal"];
 
     #[test]
     fn platform_hostname_and_everything_below_it_is_reserved() {
         assert!(is_reserved("console.csfx.internal", PLATFORM));
         assert!(is_reserved("api.console.csfx.internal", PLATFORM));
         assert!(is_reserved("a.b.console.csfx.internal", PLATFORM));
+        assert!(is_reserved("s3.csfx.internal", PLATFORM));
+        assert!(is_reserved("gateway.s3.csfx.internal", PLATFORM));
     }
 
     #[test]

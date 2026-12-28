@@ -262,7 +262,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(s3_proxy::s3_proxy_routes())
         .layer(axum::middleware::from_fn(crate::audit::audit_user_actions))
         .layer(axum::middleware::from_fn_with_state(
-            state,
+            state.clone(),
             crate::idempotency::guard,
         ))
         .layer(GovernorLayer::new(governor_config));
@@ -284,14 +284,24 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .merge(releases::routes());
 
     let router = Router::new()
-        .merge(s3_proxy::object_data_router().layer(GovernorLayer::new(object_governor_config)))
+        .merge(
+            s3_proxy::object_data_router()
+                .layer(GovernorLayer::new(object_governor_config.clone())),
+        )
         .logged_nest("/api", api_router)
         .logged_nest("/api", internal_api_router);
+    let storage_router = s3_proxy::storage_host_router()
+        .layer(GovernorLayer::new(object_governor_config))
+        .with_state(state.clone());
     let router = match std::env::var("APP_URL") {
         Ok(app_url) => router.fallback(move |request| app_proxy::forward(app_url.clone(), request)),
         Err(_) => router.fallback_service(static_service()),
     };
     let router = router
+        .layer(axum::middleware::from_fn_with_state(
+            storage_router,
+            s3_proxy::serve_storage_host,
+        ))
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(|request: &Request<Body>| {

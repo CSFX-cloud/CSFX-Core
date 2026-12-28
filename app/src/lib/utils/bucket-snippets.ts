@@ -12,11 +12,11 @@ export interface BucketSnippet {
 
 const ACCESS_KEY_PLACEHOLDER = "<access key id>";
 const SECRET_KEY_PLACEHOLDER = "<secret access key>";
-const REGION = "garage";
+const REGION = "csfx";
 
-export function bucketEndpoint(bucket: Bucket, origin: string): string {
+export function bucketEndpoint(bucket: Bucket, storageHost: string): string {
     return bucket.exposure === "external"
-        ? `${origin}/api/s3/${bucket.global_alias}`
+        ? `https://${storageHost}`
         : `http://s3.svc.${bucket.resource_group_id}.internal:3900`;
 }
 
@@ -82,8 +82,8 @@ function rclone(endpoint: string): string {
     ].join("\n");
 }
 
-export function bucketSnippets(bucket: Bucket, origin: string): BucketSnippet[] {
-    const endpoint = bucketEndpoint(bucket, origin);
+export function bucketSnippets(bucket: Bucket, storageHost: string): BucketSnippet[] {
+    const endpoint = bucketEndpoint(bucket, storageHost);
     const alias = bucket.global_alias;
     return [
         { id: "aws-cli", label: "AWS CLI", filename: "s3.sh", tag: "shell", language: "shell", code: awsCli(alias, endpoint) },

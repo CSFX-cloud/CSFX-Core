@@ -7,7 +7,7 @@ const LOOPBACK_TRANSPORT: &str = "csfx-loopback";
 const DEFAULT_GATEWAY_PORT: &str = "8000";
 
 pub fn platform_entries() -> BTreeMap<String, String> {
-    let mut hosts = vec![dns_sync::platform_hostname(&dns_sync::zone_from_env())];
+    let mut hosts = dns_sync::reserved_hostnames(&dns_sync::zone_from_env()).to_vec();
     hosts.extend(ClusterVip::from_env().map(|vip| vip.address));
     let port = std::env::var("GATEWAY_PORT").unwrap_or_else(|_| DEFAULT_GATEWAY_PORT.to_string());
     let mut entries = redirect_entries();
