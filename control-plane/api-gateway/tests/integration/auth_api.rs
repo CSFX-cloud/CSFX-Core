@@ -2,18 +2,26 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use totp_rs::{Algorithm, Secret, TOTP};
 
-use crate::common::{harness, ADMIN_PASSWORD};
+use crate::common::{harness, ACCEPTED_JWT_SECRET, ADMIN_PASSWORD};
 
-fn token_issued_at(user_id: uuid::Uuid, name: &str, issued_at: i64) -> String {
+fn token_signed_with(secret: &str, user_id: uuid::Uuid, name: &str, issued_at: i64) -> String {
     let mut claims = api_gateway::auth::jwt::Claims::new(user_id, name.to_string());
     claims.iat = issued_at;
     jsonwebtoken::encode(
         &jsonwebtoken::Header::default(),
         &claims,
-        &jsonwebtoken::EncodingKey::from_secret(api_gateway::auth::jwt::get_jwt_secret().as_ref())
-            .unwrap(),
+        &jsonwebtoken::EncodingKey::from_secret(secret.as_ref()).unwrap(),
     )
     .unwrap()
+}
+
+fn token_issued_at(user_id: uuid::Uuid, name: &str, issued_at: i64) -> String {
+    token_signed_with(
+        api_gateway::auth::jwt::get_jwt_secret(),
+        user_id,
+        name,
+        issued_at,
+    )
 }
 
 fn current_code(secret: &str, username: &str) -> String {
@@ -216,6 +224,28 @@ async fn enabling_two_factor_without_setup_is_rejected() {
         .await;
 
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn sessions_survive_a_rotation_until_their_secret_is_retired() {
+    let harness = harness().await;
+    let (id, name, _) = harness.user_with_token().await;
+    let now = chrono::Utc::now().timestamp();
+
+    for (secret, expected) in [
+        (ACCEPTED_JWT_SECRET, StatusCode::OK),
+        (
+            "integration-retired-0123456789abcdef",
+            StatusCode::UNAUTHORIZED,
+        ),
+    ] {
+        let token = token_signed_with(secret, id, &name, now);
+        let (status, _) = harness
+            .send(Method::GET, "/api/profile", Some(&token), None)
+            .await;
+        assert_eq!(status, expected);
+    }
 }
 
 #[tokio::test]

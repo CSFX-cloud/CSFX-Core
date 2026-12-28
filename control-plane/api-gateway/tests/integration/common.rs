@@ -63,6 +63,8 @@ pub fn recorded_requests(containing: &str) -> Vec<String> {
         .collect()
 }
 
+pub const ACCEPTED_JWT_SECRET: &str = "integration-accepted-0123456789abcdef";
+
 fn backend_url() -> &'static str {
     BACKEND.get_or_init(|| {
         let std_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -94,6 +96,7 @@ fn backend_url() -> &'static str {
             std::env::set_var(name, &url);
         }
         std::env::set_var("JWT_SECRET", "integration-test-secret-0123456789abcdef");
+        std::env::set_var("JWT_SECRET_ACCEPTED", ACCEPTED_JWT_SECRET);
         std::env::set_var("CSFX_AGENT_CLIENT_CERTIFICATE", "optional");
         url
     })
