@@ -1,17 +1,18 @@
+use futures_util::future::join_all;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::SystemTime;
 use tracing::{info, warn};
 
 use super::Reconciler;
-use crate::isolation::{self, IsolationVerdict};
+use crate::isolation;
 use crate::runtime::Runtime;
 use crate::state::{Kind, Phase, WorkloadEntry};
 use crate::{client, firecracker, qemu, spec, storage_cleanup};
 
 impl Reconciler {
-    pub(super) async fn process_workloads(&self, verdict: &IsolationVerdict) -> Vec<String> {
-        let Some(workloads) = self.desired_workloads(verdict).await else {
+    pub(super) async fn process_workloads(&self) -> Vec<String> {
+        let Some(workloads) = self.desired_workloads().await else {
             self.adopt_running(&[]).await;
             return Vec::new();
         };
@@ -42,10 +43,7 @@ impl Reconciler {
         .await;
     }
 
-    pub(super) async fn desired_workloads(
-        &self,
-        verdict: &IsolationVerdict,
-    ) -> Option<Vec<client::AssignedWorkload>> {
+    pub(super) async fn desired_workloads(&self) -> Option<Vec<client::AssignedWorkload>> {
         let error = match self.client.fetch_assigned_workloads().await {
             Ok(workloads) => {
                 self.local_state.confirm_workloads(&workloads).await;
@@ -54,9 +52,9 @@ impl Reconciler {
             Err(e) => e,
         };
         warn!(error = %error, "Failed to fetch assigned workloads");
-        if isolation::sampled_verdict(verdict).await.isolated {
+        if isolation::in_mesh_minority().await {
             warn!(
-                "Control plane and all mesh peers unreachable, not acting on local workload state"
+                "Control plane and mesh majority unreachable, not acting on local workload state"
             );
             return None;
         }
@@ -88,10 +86,11 @@ impl Reconciler {
     pub(super) async fn reap_stale(&self, desired: &[client::AssignedWorkload]) {
         let desired_ids: HashSet<&str> = desired.iter().map(|w| w.id.as_str()).collect();
 
-        for (workload_id, entry) in self.workloads.stale(&desired_ids).await {
-            let runtime = self.runtimes.get(entry.kind);
-            self.tear_down(runtime, &workload_id, &entry).await;
-        }
+        let stale = self.workloads.stale(&desired_ids).await;
+        join_all(stale.iter().map(|(workload_id, entry)| {
+            self.tear_down(self.runtimes.get(entry.kind), workload_id, entry)
+        }))
+        .await;
     }
 
     pub(super) async fn tear_down(
@@ -150,6 +149,10 @@ impl Reconciler {
         runtime: &dyn Runtime,
         workload: client::AssignedWorkload,
     ) -> bool {
+        if self.fence.is_fenced() {
+            warn!(workload_id = %workload.id, "Node is fenced, not starting workload");
+            return false;
+        }
         if workload.env_unresolved {
             warn!(workload_id = %workload.id, "Secrets could not be resolved, leaving the workload as it is");
             self.workloads

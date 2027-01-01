@@ -1,42 +1,31 @@
 use crate::backoff;
 use crate::wireguard::{self, Peer};
-use std::time::{Duration, Instant};
+use futures_util::{stream, StreamExt};
+use std::time::Duration;
 use tokio::net::TcpStream;
-use tokio::sync::OnceCell;
-use tokio::task::JoinSet;
 use tracing::warn;
 
 const PROBE_PORT: u16 = 9;
-const PROBE_SAMPLE_SIZE: usize = 8;
+const PROBE_SAMPLE_SIZE: usize = 64;
+const MAX_PARALLEL_PROBES: usize = 256;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-#[derive(Clone, Copy)]
-pub struct Verdict {
-    pub probed_at: Instant,
-    pub isolated: bool,
+pub async fn in_mesh_minority() -> bool {
+    minority_of(mesh_targets().await).await
 }
 
-pub type IsolationVerdict = OnceCell<Verdict>;
-
-pub async fn sampled_verdict(verdict: &IsolationVerdict) -> Verdict {
-    *verdict.get_or_init(probe_sample).await
-}
-
-async fn probe_sample() -> Verdict {
-    let probed_at = Instant::now();
-    let isolated = silent_after_escalation(mesh_targets().await).await;
-    Verdict {
-        probed_at,
-        isolated,
+async fn minority_of(targets: Vec<String>) -> bool {
+    let sampled = sample(targets.clone(), PROBE_SAMPLE_SIZE);
+    let sample_size = sampled.len();
+    if count_reachable(sampled).await * 4 >= sample_size * 3 {
+        return false;
     }
+    let peers = targets.len();
+    is_minority(count_reachable(targets).await, peers)
 }
 
-async fn silent_after_escalation(targets: Vec<String>) -> bool {
-    all_silent(sample(targets.clone(), PROBE_SAMPLE_SIZE)).await && all_silent(targets).await
-}
-
-pub async fn isolated_from_all_peers() -> bool {
-    all_silent(mesh_targets().await).await
+fn is_minority(reachable_peers: usize, peers: usize) -> bool {
+    peers > 0 && (reachable_peers + 1) * 2 <= peers + 1
 }
 
 async fn mesh_targets() -> Vec<String> {
@@ -47,10 +36,6 @@ async fn mesh_targets() -> Vec<String> {
             Vec::new()
         }
     }
-}
-
-async fn all_silent(targets: Vec<String>) -> bool {
-    !targets.is_empty() && !any_reachable(targets).await
 }
 
 fn probe_targets(peers: &[Peer]) -> Vec<String> {
@@ -73,17 +58,13 @@ fn sample(mut targets: Vec<String>, limit: usize) -> Vec<String> {
     targets
 }
 
-async fn any_reachable(targets: Vec<String>) -> bool {
-    let mut probes = JoinSet::new();
-    for target in targets {
-        probes.spawn(async move { peer_answers(&target).await });
-    }
-    while let Some(outcome) = probes.join_next().await {
-        if outcome.unwrap_or(false) {
-            return true;
-        }
-    }
-    false
+async fn count_reachable(targets: Vec<String>) -> usize {
+    stream::iter(targets)
+        .map(|target| async move { peer_answers(&target).await })
+        .buffer_unordered(MAX_PARALLEL_PROBES)
+        .filter(|reachable| std::future::ready(*reachable))
+        .count()
+        .await
 }
 
 async fn peer_answers(target: &str) -> bool {
@@ -133,12 +114,35 @@ mod tests {
         assert_eq!(sampled, vec!["a".to_string(), "b".to_string()]);
     }
 
+    #[test]
+    fn half_of_the_fleet_or_less_is_a_minority() {
+        assert!(is_minority(0, 1));
+        assert!(!is_minority(1, 1));
+        assert!(is_minority(0, 2));
+        assert!(!is_minority(1, 2));
+        assert!(is_minority(1, 3));
+        assert!(is_minority(999, 2_999));
+        assert!(!is_minority(1_999, 2_999));
+    }
+
+    fn zone(reachable: usize, silent: usize, address: &str) -> Vec<String> {
+        std::iter::repeat_n(address.to_string(), reachable)
+            .chain((0..silent).map(|n| format!("192.0.2.{}:9", n % 250 + 1)))
+            .collect()
+    }
+
     #[tokio::test]
-    async fn one_live_peer_outside_the_sample_is_still_found() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut targets: Vec<String> = (1..40).map(|n| format!("192.0.2.{n}:9")).collect();
-        targets.push(listener.local_addr().unwrap().to_string());
-        assert!(!silent_after_escalation(targets).await);
+    async fn a_separated_zone_is_a_minority_although_its_neighbours_answer() {
+        let (_socket, address) = crate::testing::refusing_socket();
+        let address = address.to_string();
+
+        assert!(minority_of(zone(32, 67, &address)).await);
+        assert!(!minority_of(zone(66, 33, &address)).await);
+    }
+
+    #[tokio::test]
+    async fn a_node_without_known_peers_is_not_a_minority() {
+        assert!(!minority_of(Vec::new()).await);
     }
 
     #[tokio::test]
@@ -148,10 +152,5 @@ mod tests {
         assert!(peer_answers(&open).await);
         drop(listener);
         assert!(peer_answers(&open).await);
-    }
-
-    #[tokio::test]
-    async fn no_reachable_target_means_isolated() {
-        assert!(!any_reachable(Vec::new()).await);
     }
 }

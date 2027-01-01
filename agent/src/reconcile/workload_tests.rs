@@ -1,9 +1,12 @@
 use anyhow::Result;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 use super::fixtures::{json_client, local_state, reconciler, unreachable_client, workload};
 use super::Reconciler;
 use crate::client;
+use crate::fence::FenceGuard;
 use crate::runtime::{ContainerStats, ExecSession, LogStream, Runtime};
 use crate::spec::WorkloadSpec;
 use crate::state::{Kind, Phase, WorkloadEntry};
@@ -456,7 +459,7 @@ async fn fetched_workloads_are_written_to_local_state() {
     .await;
     let state = reconciler(client, local_state());
 
-    let workloads = state.desired_workloads(&Default::default()).await.unwrap();
+    let workloads = state.desired_workloads().await.unwrap();
 
     assert_eq!(workloads.len(), 1);
     assert_eq!(state.local_state.workloads().await.unwrap()[0].id, "w1");
@@ -470,7 +473,7 @@ async fn an_unreachable_control_plane_falls_back_to_local_state() {
         .confirm_workloads(&[workload("w1", "always", None)])
         .await;
 
-    let workloads = state.desired_workloads(&Default::default()).await.unwrap();
+    let workloads = state.desired_workloads().await.unwrap();
 
     assert_eq!(workloads.len(), 1);
     assert_eq!(workloads[0].id, "w1");
@@ -480,7 +483,7 @@ async fn an_unreachable_control_plane_falls_back_to_local_state() {
 async fn without_local_state_an_unreachable_control_plane_yields_nothing() {
     let state = reconciler(unreachable_client(), local_state());
 
-    assert!(state.desired_workloads(&Default::default()).await.is_none());
+    assert!(state.desired_workloads().await.is_none());
 }
 
 #[tokio::test]
@@ -492,7 +495,7 @@ async fn an_empty_confirmed_list_replaces_the_local_state() {
         .confirm_workloads(&[workload("w1", "always", None)])
         .await;
 
-    let workloads = state.desired_workloads(&Default::default()).await.unwrap();
+    let workloads = state.desired_workloads().await.unwrap();
 
     assert!(workloads.is_empty());
     assert!(state.local_state.workloads().await.unwrap().is_empty());
@@ -515,7 +518,32 @@ async fn a_full_reconcile_pass_against_an_empty_assignment_is_idle() {
     .await;
     let state = reconciler(client, local_state());
 
-    state.reconcile(&Default::default()).await;
+    state.reconcile().await;
 
     assert!(state.workloads.running().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_fenced_node_starts_nothing_until_the_next_contact() {
+    let state = fixture().await;
+    let start = Instant::now();
+    let fence = Arc::new(FenceGuard::new(1, start));
+    fence.record_probe(start, true);
+    assert!(fence.record_probe(start + Duration::from_secs(60), true));
+    let state = Reconciler {
+        fence: fence.clone(),
+        ..state
+    };
+    let runtime = ScriptedRuntime::new();
+
+    state
+        .start_or_restart(&runtime, workload("w1", "always", None))
+        .await;
+    assert!(runtime.started.lock().await.is_empty());
+
+    fence.record_contact(Instant::now());
+    state
+        .start_or_restart(&runtime, workload("w1", "always", None))
+        .await;
+    assert_eq!(runtime.started.lock().await.len(), 1);
 }

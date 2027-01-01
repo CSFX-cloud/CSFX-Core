@@ -10,8 +10,8 @@ use tracing::error;
 
 use crate::ceph::CephSync;
 use crate::client::ApiClient;
+use crate::fence::FenceGuard;
 use crate::firecracker::runtime::FirecrackerRuntime;
-use crate::isolation::IsolationVerdict;
 use crate::local_state::LocalState;
 use crate::qemu::runtime::QemuRuntime;
 use crate::rg_dns::RgDnsRegistry;
@@ -50,12 +50,13 @@ pub struct Reconciler {
     pub ceph: CephSync,
     pub rg_dns: Arc<RgDnsRegistry>,
     pub local_state: Arc<LocalState>,
+    pub fence: Arc<FenceGuard>,
 }
 
 impl Reconciler {
-    pub async fn reconcile(&self, verdict: &IsolationVerdict) {
+    pub async fn reconcile(&self) {
         let assigned_volumes = self.process_volumes().await;
-        let resource_group_ids = self.process_workloads(verdict).await;
+        let resource_group_ids = self.process_workloads().await;
         if let Some(volumes) = &assigned_volumes {
             self.release_unassigned_volumes(volumes).await;
         }
@@ -126,6 +127,7 @@ pub(crate) mod fixtures {
             ceph: CephSync::default(),
             rg_dns: Arc::new(RgDnsRegistry::new()),
             local_state: Arc::new(local_state),
+            fence: Arc::new(FenceGuard::new(0, std::time::Instant::now())),
         }
     }
 
