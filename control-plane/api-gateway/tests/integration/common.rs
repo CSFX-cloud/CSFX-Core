@@ -100,6 +100,7 @@ fn backend_url() -> &'static str {
         }
         std::env::set_var("JWT_SECRET", "integration-test-secret-0123456789abcdef");
         std::env::set_var("JWT_SECRET_ACCEPTED", ACCEPTED_JWT_SECRET);
+        std::env::set_var(shared::env_secrets::KEY_VARIABLE, "11".repeat(32));
         std::env::set_var("CSFX_AGENT_CLIENT_CERTIFICATE", "optional");
         url
     })
@@ -181,6 +182,7 @@ pub async fn create_user(db: &DatabaseConnection, org_id: Uuid, role_id: Uuid) -
         two_factor_enabled: Set(false),
         force_password_change: Set(false),
         auth_source: Set("local".to_string()),
+        ..Default::default()
     }
     .insert(db)
     .await

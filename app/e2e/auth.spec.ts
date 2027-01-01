@@ -47,6 +47,10 @@ test.describe('unauthenticated', () => {
 		await page.locator('#password').fill('secret');
 		await page.getByRole('button', { name: /Sign in/ }).click();
 		await expect(page).toHaveURL(/\/otp$/);
+		await page.getByRole('button', { name: 'Use a recovery code' }).click();
+		await page.getByLabel('Recovery code').fill('abcd-efgh-jkmn-pqrs');
+		await page.getByRole('button', { name: /Verify/ }).click();
+		await expect(page).toHaveURL(/\/$/);
 	});
 });
 

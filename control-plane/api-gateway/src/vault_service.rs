@@ -281,6 +281,7 @@ pub async fn authorize_reveal(
     }
     let valid = auth
         .verify_2fa_code(&user, code)
+        .await
         .map_err(|_| VaultError::Forbidden("two factor verification failed"))?;
     if !valid {
         return Ok(Some(RevealDenial::InvalidCode));
