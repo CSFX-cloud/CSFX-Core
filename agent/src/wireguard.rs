@@ -1,9 +1,11 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use tracing::{info, warn};
 
 use crate::cmd;
 
+const PEERS_PER_CALL: usize = 500;
 const PEER_CACHE_FILE: &str = "/var/lib/csfx-agent/mgmt-peers.json";
 
 #[derive(Serialize, Deserialize)]
@@ -58,13 +60,34 @@ pub async fn load_peer_cache() -> Result<Vec<Peer>> {
 }
 
 pub async fn apply_mgmt_peers(peers: &[Peer]) -> Result<()> {
-    reconcile_peers(MGMT_INTERFACE_NAME, peers).await?;
-    for cidr in peers.iter().flat_map(|peer| peer.allowed_ips.split(',')) {
-        if let Err(e) = set_route(MGMT_INTERFACE_NAME, cidr).await {
-            tracing::warn!(allowed_ips = %cidr, error = %e, "Failed to set management route");
+    remove_stale_peers(MGMT_INTERFACE_NAME, peers).await?;
+    add_mgmt_peers(peers).await
+}
+
+pub async fn add_mgmt_peers(peers: &[Peer]) -> Result<()> {
+    let configured = set_peers(MGMT_INTERFACE_NAME, peers).await;
+    add_missing_routes(MGMT_INTERFACE_NAME, peers).await;
+    configured
+}
+
+async fn add_missing_routes(iface: &str, peers: &[Peer]) {
+    let current = match list_routes(iface).await {
+        Ok(listing) => parse_routes(&listing),
+        Err(e) => {
+            warn!(iface = %iface, error = %e, "Failed to list routes");
+            HashSet::new()
+        }
+    };
+    let missing = peers
+        .iter()
+        .flat_map(|peer| peer.allowed_ips.split(','))
+        .map(str::trim)
+        .filter(|cidr| !current.contains(host_or_range(cidr)));
+    for cidr in missing {
+        if let Err(e) = set_route(iface, cidr).await {
+            warn!(allowed_ips = %cidr, error = %e, "Failed to set management route");
         }
     }
-    Ok(())
 }
 
 pub fn rg_interface_name(resource_group_id: &str) -> String {
@@ -121,10 +144,7 @@ pub async fn set_route(iface: &str, cidr: &str) -> Result<()> {
     cmd::ip(&["route", "add", cidr, "dev", iface]).await
 }
 
-pub async fn sync_host_routes(
-    iface: &str,
-    desired: &std::collections::HashSet<String>,
-) -> Result<Vec<String>> {
+pub async fn sync_host_routes(iface: &str, desired: &HashSet<String>) -> Result<Vec<String>> {
     let current = list_host_routes(iface).await?;
 
     for stale in current.difference(desired) {
@@ -139,19 +159,30 @@ pub async fn sync_host_routes(
     Ok(added)
 }
 
-async fn list_host_routes(iface: &str) -> Result<std::collections::HashSet<String>> {
-    Ok(parse_host_routes(
-        &cmd::stdout("ip", &["-4", "route", "show", "dev", iface]).await?,
-    ))
+async fn list_host_routes(iface: &str) -> Result<HashSet<String>> {
+    Ok(parse_host_routes(&list_routes(iface).await?))
 }
 
-fn parse_host_routes(listing: &str) -> std::collections::HashSet<String> {
+async fn list_routes(iface: &str) -> Result<String> {
+    cmd::stdout("ip", &["-4", "route", "show", "dev", iface]).await
+}
+
+fn host_or_range(destination: &str) -> &str {
+    destination.strip_suffix("/32").unwrap_or(destination)
+}
+
+fn parse_routes(listing: &str) -> HashSet<String> {
     listing
         .lines()
         .filter_map(|line| line.split_whitespace().next())
-        .filter_map(|destination| destination.strip_suffix("/32").or(Some(destination)))
+        .map(|destination| host_or_range(destination).to_string())
+        .collect()
+}
+
+fn parse_host_routes(listing: &str) -> HashSet<String> {
+    parse_routes(listing)
+        .into_iter()
         .filter(|destination| destination.parse::<std::net::Ipv4Addr>().is_ok())
-        .map(str::to_string)
         .collect()
 }
 
@@ -164,10 +195,8 @@ fn parse_peer_keys(listing: &str) -> Vec<String> {
         .collect()
 }
 
-fn peer_arguments(iface: &str, peer: &Peer) -> Vec<String> {
+fn peer_arguments(peer: &Peer) -> Vec<String> {
     let mut args = vec![
-        "set".to_string(),
-        iface.to_string(),
         "peer".to_string(),
         peer.public_key.clone(),
         "allowed-ips".to_string(),
@@ -191,26 +220,47 @@ pub async fn remove_interface(iface: &str) -> Result<()> {
 }
 
 pub async fn set_peers(iface: &str, peers: &[Peer]) -> Result<()> {
-    for peer in peers {
-        let args = peer_arguments(iface, peer);
-        let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-        cmd::wg(&arg_refs).await?;
+    let mut rejected = 0;
+    for batch in peers.chunks(PEERS_PER_CALL) {
+        let Err(error) = set_peer_batch(iface, batch).await else {
+            continue;
+        };
+        warn!(iface = %iface, peers = batch.len(), error = %error, "Failed to set WireGuard peers together, setting them one by one");
+        for peer in batch {
+            if let Err(e) = set_peer_batch(iface, std::slice::from_ref(peer)).await {
+                warn!(iface = %iface, public_key = %peer.public_key, error = %e, "Failed to set WireGuard peer");
+                rejected += 1;
+            }
+        }
     }
-
+    anyhow::ensure!(
+        rejected == 0,
+        "{rejected} WireGuard peers were rejected iface={iface}"
+    );
     Ok(())
 }
 
+async fn set_peer_batch(iface: &str, peers: &[Peer]) -> Result<()> {
+    let peer_args: Vec<String> = peers.iter().flat_map(peer_arguments).collect();
+    let mut args = vec!["set", iface];
+    args.extend(peer_args.iter().map(String::as_str));
+    cmd::wg(&args).await
+}
+
 pub async fn reconcile_peers(iface: &str, peers: &[Peer]) -> Result<()> {
+    remove_stale_peers(iface, peers).await?;
+    set_peers(iface, peers).await
+}
+
+async fn remove_stale_peers(iface: &str, peers: &[Peer]) -> Result<()> {
     let current = list_peer_public_keys(iface).await?;
-    let desired: std::collections::HashSet<&str> =
-        peers.iter().map(|p| p.public_key.as_str()).collect();
+    let desired: HashSet<&str> = peers.iter().map(|p| p.public_key.as_str()).collect();
 
     for stale_key in current.iter().filter(|k| !desired.contains(k.as_str())) {
         cmd::wg(&["set", iface, "peer", stale_key, "remove"]).await?;
         info!(iface = %iface, public_key = %stale_key, "Removed stale WireGuard peer");
     }
-
-    set_peers(iface, peers).await
+    Ok(())
 }
 
 async fn list_peer_public_keys(iface: &str) -> Result<Vec<String>> {
@@ -284,20 +334,19 @@ mod tests {
             allowed_ips: "10.0.0.1/32".to_string(),
         };
         assert_eq!(
-            peer_arguments("wg0", &peer),
-            ["set", "wg0", "peer", "key", "allowed-ips", "10.0.0.1/32"]
+            peer_arguments(&peer),
+            ["peer", "key", "allowed-ips", "10.0.0.1/32"]
         );
         peer.endpoint = Some("192.0.2.1:51820".to_string());
-        let args = peer_arguments("wg0", &peer);
-        assert_eq!(args.len(), 10);
+        let args = peer_arguments(&peer);
+        assert_eq!(args.len(), 8);
         assert_eq!(
-            args[6..],
+            args[4..],
             ["endpoint", "192.0.2.1:51820", "persistent-keepalive", "25"]
         );
     }
 
     use crate::testing::FakeTools;
-    use std::collections::HashSet;
 
     const IP_MISSING_INTERFACE: &str = r#"case "$*" in "link show"*) exit 1;; esac"#;
     const WG_READS_KEY: &str = r#"case "$*" in *private-key*) cat > /dev/null;; esac"#;
@@ -399,10 +448,49 @@ mod tests {
         .await
         .unwrap();
 
-        let calls = tools.calls("wg");
-        assert_eq!(calls.len(), 2);
-        assert!(calls[0].ends_with("endpoint 192.0.2.1:51820 persistent-keepalive 25"));
-        assert!(!calls[1].contains("endpoint"));
+        assert_eq!(
+            tools.calls("wg"),
+            ["set wg0 peer a allowed-ips 10.0.0.1/32 endpoint 192.0.2.1:51820 persistent-keepalive 25 peer bb allowed-ips 10.0.0.2/32"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rejected_peer_does_not_keep_the_others_out() {
+        let tools = FakeTools::install(&[("wg", r#"case "$*" in *"peer bad "*) exit 1;; esac"#)]);
+
+        let result = set_peers("wg0", &[peer("bad", None), peer("good", None)]).await;
+
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("1 WireGuard peers"));
+        assert_eq!(
+            tools.calls("wg").last().unwrap(),
+            "set wg0 peer good allowed-ips 10.0.0.4/32"
+        );
+    }
+
+    #[tokio::test]
+    async fn many_known_peers_need_a_constant_number_of_processes() {
+        let peers: Vec<Peer> = (0..200)
+            .map(|index| Peer {
+                public_key: format!("key-{index}"),
+                endpoint: None,
+                allowed_ips: format!("10.100.0.{index}/32, 10.7.{index}.0/24"),
+            })
+            .collect();
+        let tools = FakeTools::install(&[
+            ("wg", "exit 0"),
+            (
+                "ip",
+                r#"i=0; while [ $i -lt 200 ]; do echo "10.100.0.$i scope link"; echo "10.7.$i.0/24 scope link"; i=$((i+1)); done"#,
+            ),
+        ]);
+
+        apply_mgmt_peers(&peers).await.unwrap();
+
+        assert_eq!(tools.calls("wg").len(), 2);
+        assert_eq!(tools.calls("ip"), ["-4 route show dev wgmgmt0"]);
     }
 
     #[tokio::test]
@@ -443,8 +531,8 @@ mod tests {
             .unwrap();
 
         let routes = tools.calls("ip");
-        assert_eq!(routes.len(), 2);
-        assert!(routes[0].starts_with("route add 10.0.0.1/32 dev wgmgmt0"));
+        assert_eq!(routes.len(), 3);
+        assert!(routes[1].starts_with("route add 10.0.0.1/32 dev wgmgmt0"));
     }
 
     #[tokio::test]
