@@ -13,7 +13,7 @@ use crate::update_watch::write_atomic;
 const TRUST_UNIT: &str = "csfx-ssh-trust.service";
 const TRUST_DIR: &str = "/var/lib/csfx-ssh";
 const TICKET_FILE: &str = "/var/lib/csfx-agent/ssh-trust.ticket";
-const CLUSTER_CA_FILE: &str = "/etc/csfx/ca.crt";
+pub(crate) const CLUSTER_CA_FILE: &str = "/etc/csfx/ca.crt";
 const RENEWAL_SECS: i64 = 24 * 60 * 60;
 const ISSUED_AT_PREFIX: &str = "# issued_at=";
 

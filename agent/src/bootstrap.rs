@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use std::path::Path;
 use std::sync::Arc;
 use tracing::{error, info, warn};
 
@@ -9,7 +10,7 @@ use crate::start_tracker::StartTracker;
 use crate::state::WorkloadTable;
 use crate::{
     agent_stream, client, config, endpoint, firecracker, heartbeat, join, journal, local_state,
-    pki, qemu, server, system, wg_identity, wireguard,
+    pki, qemu, server, ssh_trust, system, wg_identity, wireguard,
 };
 
 const DEFAULT_HEARTBEAT_INTERVAL_SECS: u64 = 30;
@@ -235,12 +236,23 @@ async fn resolve_trust_anchor(
         return Ok(Some(ca_pem));
     }
     let Some(ticket) = join_ticket else {
-        return Ok(None);
+        return provisioned_cluster_ca(Path::new(ssh_trust::CLUSTER_CA_FILE));
     };
-    let ca_pem = client::fetch_cluster_ca(gateway_url).await?;
+    let ca_pem = client::fetch_unverified_cluster_ca(gateway_url).await?;
     ticket.verify_ca(&ca_pem)?;
     info!("Cluster CA fingerprint verified, pinning gateway certificate to cluster CA");
     Ok(Some(ca_pem))
+}
+
+fn provisioned_cluster_ca(path: &Path) -> Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(ca_pem) => Ok(Some(ca_pem)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            warn!(path = %path.display(), "no cluster CA available, the gateway needs a publicly trusted certificate, join with CSFX_JOIN to pin the cluster CA");
+            Ok(None)
+        }
+        Err(error) => Err(error).with_context(|| format!("Failed to read {}", path.display())),
+    }
 }
 
 fn resolve_registration_token(join_ticket: Option<&join::JoinTicket>) -> Result<String> {
@@ -321,6 +333,18 @@ fn store_certificate(resp: &client::RegisterResponse) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_provisioned_cluster_ca_is_pinned_when_present() {
+        let path = std::env::temp_dir().join(format!("csfx-ca-{}", uuid::Uuid::new_v4()));
+        assert_eq!(provisioned_cluster_ca(&path).unwrap(), None);
+        std::fs::write(&path, "PEM").unwrap();
+        assert_eq!(
+            provisioned_cluster_ca(&path).unwrap().as_deref(),
+            Some("PEM")
+        );
+        std::fs::remove_file(path).ok();
+    }
 
     #[test]
     fn loopback_gateways_ignore_the_override() {
