@@ -1,28 +1,5 @@
 [
   {
-    "sha": "eba4d4f",
-    "date": "2026-11-08",
-    "lines": 77.47,
-    "crates": {
-      "agent": 74.64,
-      "api-gateway": 85.88,
-      "csfx-guest-init": 19.85,
-      "csfx-migrate": 0,
-      "csfx-release-notes": 78.39,
-      "csfx-updater": 34.14,
-      "entity": 17.68,
-      "failover-controller": 77.99,
-      "migration": 60.83,
-      "object-storage": 67.34,
-      "registry": 60.14,
-      "scheduler": 82.23,
-      "sdn-controller": 61.96,
-      "shared": 59.86,
-      "site-builder": 92.57,
-      "volume-manager": 88.32
-    }
-  },
-  {
     "sha": "6388390",
     "date": "2026-11-09",
     "lines": 77.47,
@@ -2421,6 +2398,32 @@
       "sdn-controller": 65.72,
       "shared": 80.28,
       "site-builder": 90.51,
+      "test-support": 98.67,
+      "volume-manager": 70.2
+    }
+  },
+  {
+    "sha": "0bcd34b",
+    "date": "2027-01-01",
+    "lines": 76.18,
+    "crates": {
+      "agent": 68.8,
+      "agent-api": 100,
+      "api-gateway": 82.66,
+      "csfx-guest-init": 33.53,
+      "csfx-migrate": 0,
+      "csfx-release-notes": 77.05,
+      "csfx-updater": 45.15,
+      "entity": 28.79,
+      "failover-controller": 80.63,
+      "migration": 69.2,
+      "object-storage": 64.99,
+      "registry": 73.49,
+      "scheduler": 81.53,
+      "sdn-controller": 65.72,
+      "shared": 80.28,
+      "site-builder": 90.51,
+      "tar-limits": 98.08,
       "test-support": 98.67,
       "volume-manager": 70.2
     }
