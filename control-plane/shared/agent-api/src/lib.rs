@@ -12,6 +12,15 @@ pub fn ssh_principal(agent_id: Uuid) -> String {
     format!("node-{agent_id}")
 }
 
+pub const SSH_TRUST_SIGNER: &str = "registry.services.csfx.invalid";
+pub const SSH_TRUST_PREFIX: &str = "csfx-ssh-trust:";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshTrust {
+    pub user_ca: String,
+    pub sudo_keys: Vec<String>,
+}
+
 pub fn trace_export_url(resource_group_id: &str, agent_port: u16) -> String {
     format!("http://csfx.svc.{resource_group_id}.internal:{agent_port}/otlp/{resource_group_id}/v1/traces")
 }
@@ -106,6 +115,8 @@ pub struct HeartbeatResponse {
     pub ssh_enabled: bool,
     #[serde(default)]
     pub ssh_user_ca: Option<String>,
+    #[serde(default)]
+    pub signed_ssh_trust: Option<String>,
     #[serde(default)]
     pub gateway_url: Option<String>,
 }

@@ -115,10 +115,15 @@ fn signed(body: &Value, private_key: Option<&KeyPair>) -> Value {
 }
 
 pub const SSH_USER_CA: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeUserCa";
+pub const SSH_APPROVER: &str = "alice";
 
 fn ssh_respond(path: &str, body: &Value) -> Option<Value> {
     if path == "csfx-ssh/config/ca" {
         return Some(json!({"data": {"public_key": SSH_USER_CA}}));
+    }
+    if path == "csfx-cluster/data/ssh-approvers" {
+        let key = crate::fake_fido::registered_approver().public_key();
+        return Some(json!({"data": {"data": {SSH_APPROVER: key}}}));
     }
     path.strip_prefix("csfx-ssh/sign/")?;
     let principals = body["valid_principals"].as_str().unwrap_or_default();

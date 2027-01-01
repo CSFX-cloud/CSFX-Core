@@ -110,6 +110,6 @@
                 </div>
             {/if}
         </SettingsSection>
-        <SshApprovals onerror={(message) => (error = message)} />
+        <SshApprovals />
     {/if}
 </SettingsPage>

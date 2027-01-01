@@ -21,7 +21,9 @@ use crate::{
     db::agents::Heartbeat,
     handlers::{api_error, ApiError},
     server::AppState,
-    services::{bootstrap_tokens::ROLE_WORKER, registry::RegisterAgentParams, worker_rollout},
+    services::{
+        bootstrap_tokens::ROLE_WORKER, registry::RegisterAgentParams, ssh_trust, worker_rollout,
+    },
 };
 
 const VIP_ADDRESS_VAR: &str = "CSFX_VIP_ADDRESS";
@@ -275,12 +277,14 @@ pub async fn heartbeat(
                 "heartbeat processed"
             );
 
+            let trust = ssh_trust::current(&state.openbao).await;
             Ok(Json(HeartbeatResponse {
                 success: true,
                 message: "Heartbeat recorded".to_string(),
                 worker_releases,
                 ssh_enabled: read_ssh_enabled(&state).await,
-                ssh_user_ca: crate::services::ssh_user_ca::public_key(&state.openbao).await,
+                signed_ssh_trust: trust.as_ref().and_then(ssh_trust::signed),
+                ssh_user_ca: trust.map(|trust| trust.user_ca),
                 gateway_url: advertised_gateway_url(std::env::var(VIP_ADDRESS_VAR).ok().as_deref()),
             }))
         }

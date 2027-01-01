@@ -1,5 +1,7 @@
 use base64::Engine as _;
 
+use crate::ssh_signature::WireReader;
+
 pub const HOST_KEY_TYPES: &[&str] = &[
     "ssh-ed25519",
     "ecdsa-sha2-nistp256",
@@ -35,8 +37,7 @@ fn embedded_type(body: &str) -> Option<String> {
     let blob = base64::engine::general_purpose::STANDARD
         .decode(body)
         .ok()?;
-    let length = u32::from_be_bytes(blob.get(..4)?.try_into().ok()?) as usize;
-    String::from_utf8(blob.get(4..4usize.checked_add(length)?)?.to_vec()).ok()
+    String::from_utf8(WireReader(&blob).string()?.to_vec()).ok()
 }
 
 pub fn normalize_user_key(raw: &str) -> Option<String> {

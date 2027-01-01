@@ -106,6 +106,8 @@ in
     }
   ];
 
+  security.sudo.wheelNeedsPassword = false;
+
   security.wrappers.csfx-ssh-principals.source = lib.mkForce "${binDir}/csfx-agent";
 
   services.openssh = {

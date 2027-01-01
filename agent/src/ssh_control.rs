@@ -3,13 +3,16 @@ use std::path::Path;
 use tokio::process::Command;
 use tracing::{info, warn};
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
+use csfx_agent_api::{SshTrust, SSH_TRUST_PREFIX, SSH_TRUST_SIGNER};
 
 use crate::config::load_config;
+use crate::proxy_ticket::TicketTrust;
 use crate::update_watch::write_atomic;
 
 const SSH_UNIT: &str = "sshd.service";
 const USER_CA_FILE: &str = "/var/lib/csfx-agent/ssh-user-ca.pub";
+const SUDO_KEYS_FILE: &str = "/var/lib/csfx-agent/ssh-sudo-keys";
 
 pub fn control_enabled() -> bool {
     std::env::var("CSFX_SSH_CONTROL").is_ok_and(|value| value == "1")
@@ -61,30 +64,66 @@ fn is_single_key(public_key: &str) -> bool {
     !public_key.is_empty() && public_key.lines().count() == 1
 }
 
-pub async fn trust_user_ca(public_key: &str) {
-    let public_key = public_key.trim();
-    if !is_single_key(public_key) {
-        warn!("ignoring malformed ssh user ca");
+fn parse_trust(statement: &str) -> Result<SshTrust> {
+    let body = statement
+        .strip_prefix(SSH_TRUST_PREFIX)
+        .context("statement names no ssh trust")?;
+    let trust: SshTrust = serde_json::from_str(body).context("malformed ssh trust")?;
+    let mut keys = std::iter::once(&trust.user_ca).chain(&trust.sudo_keys);
+    ensure!(keys.all(|key| is_single_key(key)), "malformed ssh key");
+    Ok(trust)
+}
+
+fn verified_trust(signed: &str) -> Result<SshTrust> {
+    parse_trust(&TicketTrust::load()?.verify_statement(signed, SSH_TRUST_SIGNER)?)
+}
+
+async fn store_keys(path: &str, keys: &[String]) {
+    let content: String = keys.iter().map(|key| format!("{key}\n")).collect();
+    let current = tokio::fs::read_to_string(path).await;
+    if current.is_ok_and(|current| current == content) {
         return;
     }
-    let current = tokio::fs::read_to_string(USER_CA_FILE).await;
-    if current.is_ok_and(|current| current.trim() == public_key) {
-        return;
+    match write_atomic(Path::new(path), &content).await {
+        Ok(()) => info!(path = path, keys = keys.len(), "trusted ssh keys updated"),
+        Err(err) => warn!(path = path, error = %err, "failed to write trusted ssh keys"),
     }
-    match write_atomic(Path::new(USER_CA_FILE), &format!("{public_key}\n")).await {
-        Ok(()) => info!(path = USER_CA_FILE, "ssh user ca updated"),
-        Err(err) => warn!(path = USER_CA_FILE, error = %err, "failed to write ssh user ca"),
+}
+
+pub async fn apply_trust(signed: &str) {
+    match verified_trust(signed) {
+        Ok(trust) => {
+            store_keys(USER_CA_FILE, &[trust.user_ca]).await;
+            store_keys(SUDO_KEYS_FILE, &trust.sudo_keys).await;
+        }
+        Err(err) => {
+            warn!(error = %err, "ignoring ssh trust without a valid registry statement")
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_single_key;
+    use super::*;
 
     #[test]
-    fn only_a_single_ca_line_is_trusted() {
+    fn only_single_line_keys_are_trusted() {
         assert!(is_single_key("ssh-ed25519 AAAA"));
         assert!(!is_single_key(""));
         assert!(!is_single_key("ssh-ed25519 AAAA\nssh-ed25519 BBBB"));
+    }
+
+    #[test]
+    fn trust_is_read_only_from_a_clean_trust_statement() {
+        let trust = SshTrust {
+            user_ca: "ssh-ed25519 AAAA".to_string(),
+            sudo_keys: vec!["sk-ssh-ed25519@openssh.com BBBB".to_string()],
+        };
+        let body = serde_json::to_string(&trust).unwrap();
+        let statement = format!("{SSH_TRUST_PREFIX}{body}");
+        assert_eq!(parse_trust(&statement).unwrap(), trust);
+        assert!(parse_trust(&body).is_err());
+        let hidden = statement.replace("BBBB", "BBBB\\nssh-ed25519 CCCC");
+        assert!(parse_trust(&hidden).is_err());
     }
 }
