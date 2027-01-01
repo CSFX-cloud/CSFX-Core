@@ -49,11 +49,16 @@ async fn restore(
     target: Option<&str>,
     pass: Option<&str>,
 ) -> StatusCode {
+    let body = json!({ "scope": { "kind": "config" }, "target": target, "passphrase": pass });
+    restore_with(harness, id, body).await
+}
+
+async fn restore_with(harness: &Harness, id: &str, body: Value) -> StatusCode {
     let (status, _) = harness
         .admin(
             Method::POST,
             &format!("/api/exports/{id}/restore"),
-            Some(json!({ "target": target, "passphrase": pass })),
+            Some(body),
         )
         .await;
     status
@@ -118,6 +123,45 @@ async fn config_export_round_trips_and_detects_tampering() {
         .admin(Method::DELETE, "/api/admin/export-targets/plain", None)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn restore_rejects_unexpected_scopes_and_unverified_exports() {
+    let harness = harness().await;
+    let root = std::env::temp_dir().join(format!("csfx-verify-{}", uuid::Uuid::new_v4()));
+    put_target(&harness, "verify-plain", local(&root, None)).await;
+    put_target(&harness, "verify-signed", local(&root, Some(PASSPHRASE))).await;
+    let config = json!({ "kind": "config" });
+    let (id, _) = export(&harness, config.clone(), Some("verify-plain")).await;
+
+    let volume = json!({ "kind": "volume", "id": uuid::Uuid::new_v4() });
+    let body = json!({ "scope": volume, "target": "verify-plain" });
+    assert_eq!(
+        restore_with(&harness, &id, body).await,
+        StatusCode::CONFLICT
+    );
+    let body = json!({ "target": "verify-plain" });
+    assert_eq!(
+        restore_with(&harness, &id, body).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    assert_eq!(
+        restore(&harness, &id, Some("verify-signed"), None).await,
+        StatusCode::CONFLICT
+    );
+    let body = json!({ "scope": config, "target": "verify-signed", "allow_unverified": true });
+    assert_eq!(restore_with(&harness, &id, body).await, StatusCode::OK);
+
+    let artifact = format!("/api/exports/{id}/artifacts/config/role.json?target=verify-signed");
+    let (status, _) = harness.get(&artifact).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = harness
+        .get(&format!("{artifact}&allow_unverified=true"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
     std::fs::remove_dir_all(root).unwrap();
 }
 

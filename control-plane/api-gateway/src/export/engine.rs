@@ -2,7 +2,7 @@ use uuid::Uuid;
 
 use super::{
     crypto::{EncryptionInfo, ExportKey},
-    manifest::{Artifact, Manifest, Scope, MANIFEST_NAME},
+    manifest::{Artifact, Manifest, Scope, MANIFEST_NAME, SIGNATURE_NAME},
     pipeline,
     sink::Sink,
     target::Target,
@@ -111,6 +111,12 @@ impl Exporter {
             self.artifacts,
         );
         let encoded = serde_json::to_vec_pretty(&manifest)?;
+        if let Some(key) = &self.key {
+            let signature = key.sign_manifest(&encoded);
+            self.sink
+                .write(self.export_id, SIGNATURE_NAME, signature.into())
+                .await?;
+        }
         self.sink
             .write(self.export_id, MANIFEST_NAME, encoded.into())
             .await?;
@@ -122,7 +128,27 @@ pub struct Reader {
     sink: Sink,
     key: Option<ExportKey>,
     passphrase: Option<String>,
+    signed: bool,
     pub manifest: Manifest,
+}
+
+async fn authenticate(
+    sink: &Sink,
+    key: &ExportKey,
+    manifest: &Manifest,
+    encoded: &[u8],
+    allow_unverified: bool,
+) -> Result<bool, ExportError> {
+    if manifest.predates_signatures() {
+        return if allow_unverified {
+            Ok(false)
+        } else {
+            Err(ExportError::Unverified)
+        };
+    }
+    let source = sink.open(manifest.export_id, SIGNATURE_NAME).await?;
+    key.verify_manifest(encoded, &pipeline::collect(source).await?)?;
+    Ok(true)
 }
 
 impl Reader {
@@ -130,22 +156,32 @@ impl Reader {
         target: Target,
         export_id: Uuid,
         passphrase: Option<String>,
+        allow_unverified: bool,
     ) -> Result<Self, ExportError> {
         let source = target.sink.open(export_id, MANIFEST_NAME).await?;
-        let manifest: Manifest = serde_json::from_slice(&pipeline::collect(source).await?)?;
+        let encoded = pipeline::collect(source).await?;
+        let manifest: Manifest = serde_json::from_slice(&encoded)?;
         if !manifest.supported_format() || manifest.export_id != export_id {
             return Err(ExportError::UnsupportedFormat);
         }
         let passphrase = passphrase.or(target.passphrase);
         let key = match (&manifest.encryption, &passphrase) {
+            (None, Some(_)) if !allow_unverified => return Err(ExportError::Unverified),
             (None, _) => None,
             (Some(_), None) => return Err(ExportError::PassphraseRequired),
             (Some(info), Some(passphrase)) => Some(ExportKey::open(passphrase, info)?),
+        };
+        let signed = match &key {
+            Some(key) => {
+                authenticate(&target.sink, key, &manifest, &encoded, allow_unverified).await?
+            }
+            None => false,
         };
         Ok(Self {
             sink: target.sink,
             key,
             passphrase,
+            signed,
             manifest,
         })
     }
@@ -157,26 +193,28 @@ impl Reader {
     }
 
     pub async fn stream(&self, name: &str) -> Result<ByteStream, ExportError> {
-        let Some(holder) = self.artifact(name)?.base_export else {
-            return self.stream_stored(name).await;
+        let artifact = self.artifact(name)?;
+        let Some(holder) = artifact.base_export else {
+            return self.stream_stored(name, &artifact.sha256).await;
         };
         let target = Target {
             sink: self.sink.clone(),
             passphrase: self.passphrase.clone(),
         };
-        Reader::open(target, holder, None)
+        Reader::open(target, holder, None, !self.signed)
             .await?
-            .stream_stored(name)
+            .stream_stored(name, &artifact.sha256)
             .await
     }
 
-    async fn stream_stored(&self, name: &str) -> Result<ByteStream, ExportError> {
-        let artifact = self.artifact(name)?;
+    async fn stream_stored(&self, name: &str, sha256: &str) -> Result<ByteStream, ExportError> {
         let source = self.sink.open(self.manifest.export_id, name).await?;
         Ok(pipeline::verified(
             source,
-            self.key.as_ref(),
-            artifact.sha256.clone(),
+            self.key
+                .as_ref()
+                .map(|key| key.decryptor(&self.manifest.artifact_context(name))),
+            sha256.to_string(),
             name.to_string(),
         ))
     }
@@ -185,3 +223,6 @@ impl Reader {
         pipeline::collect(self.stream(name).await?).await
     }
 }
+
+#[cfg(test)]
+mod tests;

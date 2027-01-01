@@ -53,3 +53,29 @@ test('restores a completed export after choosing a target', async ({ page }) => 
 	await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click();
 	await expect(page.getByText('Restore completed')).toBeVisible();
 });
+
+test('restores an unsigned export only after an explicit confirmation', async ({ page }) => {
+	await openBackups(page);
+	await page.getByRole('button', { name: 'Actions for export 5c2d1e0f' }).click();
+	await page.getByRole('menuitem', { name: 'Restore' }).click();
+	const dialog = page.getByRole('dialog');
+	const confirmation = dialog.getByLabel('Restore it without verification');
+	await expect(confirmation).not.toBeChecked();
+	await dialog.getByRole('button', { name: 'Restore' }).click();
+	await expect(page.getByText('Restore completed')).toBeHidden();
+	await confirmation.check();
+	const request = page.waitForRequest((candidate) => candidate.url().endsWith('/restore'));
+	await dialog.getByRole('button', { name: 'Restore' }).click();
+	expect((await request).postDataJSON()).toMatchObject({ scope: { kind: 'config', id: null }, allow_unverified: true });
+	await expect(page.getByText('Restore completed')).toBeVisible();
+});
+
+test('keeps the action menu on screen for a row at the bottom edge', async ({ page }) => {
+	await openBackups(page);
+	const trigger = page.getByRole('button', { name: 'Actions for export 3f7a0c52' });
+	const bounds = await trigger.boundingBox();
+	if (!bounds) throw new Error('action menu trigger is not rendered');
+	await page.setViewportSize({ width: 1280, height: Math.ceil(bounds.y + bounds.height) + 10 });
+	await trigger.click();
+	await expect(page.getByRole('menuitem', { name: 'Restore' })).toBeInViewport({ ratio: 1 });
+});

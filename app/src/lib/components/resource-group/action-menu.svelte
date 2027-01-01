@@ -20,7 +20,7 @@
 </button>
 
 {#if menu.open}
-    <div class="am-menu" role="menu" aria-label={label} style="top: {menu.position.top}px; right: {menu.position.right}px">
+    <div class="am-menu" role="menu" aria-label={label} bind:this={menu.panel} style="top: {menu.position.top}px; right: {menu.position.right}px">
         {#each actions as action (action.label)}
             <button class="am-item {action.danger ? 'am-item--danger' : ''}" type="button" role="menuitem" disabled={action.disabled} onclick={() => select(action)}>
                 <action.icon class="cx-i" aria-hidden="true" />{action.label}

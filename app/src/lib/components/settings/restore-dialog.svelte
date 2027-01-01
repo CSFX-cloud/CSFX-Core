@@ -5,6 +5,8 @@
     import FormDrawer from "$lib/components/design-system/form-drawer.svelte";
     import { scopeLabel } from "$lib/utils/exports";
 
+    const SIGNED_FORMAT = 2;
+
     let { targets }: { targets: ExportTarget[] } = $props();
 
     let dialog = $state<FormDrawer | null>(null);
@@ -12,12 +14,19 @@
     let targetName = $state("");
     let passphrase = $state("");
     let agentId = $state("");
+    let allowUnverified = $state(false);
     let nodes = $state<Node[]>([]);
     let restoring = $state(false);
     let error = $state<string | null>(null);
     let outcome = $state<string | null>(null);
 
     const encrypted = $derived(record?.manifest?.encryption != null);
+    const unverifiable = $derived.by(() => {
+        const manifest = record?.manifest;
+        if (!manifest) return false;
+        if (manifest.encryption != null) return manifest.format < SIGNED_FORMAT;
+        return targets.some((target) => target.name === targetName && target.encrypted);
+    });
     const needsAgent = $derived(record?.scope_kind === "workload" || record?.scope_kind === "resource_group");
 
     const consequence = $derived.by(() => {
@@ -40,6 +49,7 @@
         targetName = targets.find((target) => target.default)?.name ?? targets[0]?.name ?? "";
         passphrase = "";
         agentId = "";
+        allowUnverified = false;
         error = null;
         outcome = null;
         dialog?.open();
@@ -54,9 +64,11 @@
         error = null;
         try {
             const result = await restoreExport(record.id, {
+                scope: { kind: record.scope_kind, id: record.scope_id },
                 target: targetName === "" ? null : targetName,
                 passphrase: passphrase === "" ? null : passphrase,
                 agent_id: agentId === "" ? null : agentId,
+                allow_unverified: unverifiable && allowUnverified,
             });
             outcome = Object.keys(result ?? {}).length === 0 ? "Restore completed" : JSON.stringify(result, null, 2);
         } catch (e) {
@@ -101,6 +113,10 @@
                 <label class="cx-label" for="restore-agent">Agent for vm boot disks</label>
                 <Select id="restore-agent" bind:value={agentId} options={[{ value: "", label: "The agent the workload is assigned to" }, ...nodes.map((node) => ({ value: node.id, label: node.name }))]} />
             </div>
+        {/if}
+        {#if unverifiable}
+            <div class="st-note">This export is not signed. CSFX cannot tell whether it was changed or replaced on the target.</div>
+            <label class="cx-check"><input type="checkbox" required bind:checked={allowUnverified} /> Restore it without verification</label>
         {/if}
         {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
         {#if outcome}<pre class="st-note cx-mono" style="overflow: auto; max-height: 240px">{outcome}</pre>{/if}

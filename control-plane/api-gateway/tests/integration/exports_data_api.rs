@@ -214,7 +214,7 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
         id: Some(volume_id),
     };
     let export_id = Uuid::new_v4();
-    let manifest = export::run_export(&state, export_id, scope, BackupKind::Full, "data")
+    let manifest = export::run_export(&state, export_id, scope.clone(), BackupKind::Full, "data")
         .await
         .unwrap();
     assert_eq!(manifest.artifacts.len(), 2);
@@ -231,7 +231,9 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
     );
 
     let options = data_options();
-    let outcome = export::restore(&state, export_id, options).await.unwrap();
+    let outcome = export::restore(&state, export_id, &scope, options)
+        .await
+        .unwrap();
     assert!(outcome["volume_id"].is_string());
     {
         let imports = received.imports.lock().unwrap();
@@ -240,15 +242,22 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
         assert_eq!(data, &payload(3 * 1024 * 1024 + 17));
     }
 
+    let volume_scope = scope;
     let bucket_id = insert_bucket(&harness).await;
     let scope = Scope {
         kind: ScopeKind::Bucket,
         id: Some(bucket_id),
     };
     let bucket_export = Uuid::new_v4();
-    export::run_export(&state, bucket_export, scope, BackupKind::Full, "data")
-        .await
-        .unwrap();
+    export::run_export(
+        &state,
+        bucket_export,
+        scope.clone(),
+        BackupKind::Full,
+        "data",
+    )
+    .await
+    .unwrap();
     let row = std::fs::read(
         root.join(bucket_export.to_string())
             .join(format!("buckets/{bucket_id}.json")),
@@ -256,7 +265,7 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
     .unwrap();
     let row = String::from_utf8_lossy(&row);
     assert!(!row.contains("GKsecretid"));
-    let outcome = export::restore(&state, bucket_export, data_options())
+    let outcome = export::restore(&state, bucket_export, &scope, data_options())
         .await
         .unwrap();
     assert_eq!(outcome["objects"], 2);
@@ -272,7 +281,7 @@ async fn volume_and_bucket_exports_round_trip_through_upstreams() {
     let middle = bytes.len() / 2;
     bytes[middle] ^= 1;
     std::fs::write(&tampered, bytes).unwrap();
-    let failure = export::restore(&state, export_id, data_options()).await;
+    let failure = export::restore(&state, export_id, &volume_scope, data_options()).await;
     assert!(failure.is_err());
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -385,7 +394,7 @@ async fn incremental_export_reuses_unchanged_artifacts_of_its_base() {
         .join(format!("volumes/{volume_id}.img"))
         .exists());
 
-    export::restore(&state, delta_id, options_for(TARGET))
+    export::restore(&state, delta_id, &scope(), options_for(TARGET))
         .await
         .unwrap();
     let imports = received.imports.lock().unwrap();
