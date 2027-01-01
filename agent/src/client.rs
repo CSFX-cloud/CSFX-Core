@@ -100,6 +100,8 @@ pub struct AssignedWorkload {
     pub env_unresolved: bool,
     #[serde(default)]
     pub vm_config: Option<crate::spec::VmConfig>,
+    #[serde(default)]
+    pub image_from_bucket: bool,
 }
 
 fn readable_ports<'de, D>(

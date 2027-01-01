@@ -16,7 +16,8 @@ use crate::rg_dhcp::RgDhcpSupervisor;
 use crate::spec::WorkloadSpec;
 use crate::vm_host;
 use crate::vmm_unit::{self, LaunchManifest, StagedVolume, VmmKind};
-use images::{ensure_boot_disk, ensure_iso_cached, ensure_raw_image};
+use images::{ensure_boot_disk, ensure_raw_image};
+use iso_download::ensure_iso_cached;
 use nics::{read_tap_bytes, remove_taps, tap_devices, GuestNic};
 use shutdown::power_down_guest;
 
@@ -29,6 +30,7 @@ const MIN_MEMORY_MIB: i64 = 512;
 const HOST_MEMORY_OVERHEAD_MIB: i64 = 1024;
 
 mod images;
+mod iso_download;
 mod nics;
 mod shutdown;
 
@@ -189,7 +191,7 @@ impl crate::runtime::Runtime for QemuRuntime {
 
         let iso_path = match &vm_spec.iso_url {
             Some(iso_url) => {
-                let path = ensure_iso_cached(&spec.workload_id, iso_url).await?;
+                let path = ensure_iso_cached(&spec.workload_id, iso_url, vm_spec).await?;
                 ensure_raw_image(&path).await?;
                 Some(path)
             }
