@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 use std::sync::OnceLock;
 
-use api_gateway::auth::crypto::{generate_salt, hash_password};
+use api_gateway::auth::crypto::hash_password;
 use api_gateway::auth::jwt::create_jwt;
 use api_gateway::{init, routes, service_client, AppState};
 use axum::body::Body;
@@ -166,12 +166,11 @@ async fn grant_permission(db: &DatabaseConnection, role_id: Uuid, name: &str) {
 pub async fn create_user(db: &DatabaseConnection, org_id: Uuid, role_id: Uuid) -> (Uuid, String) {
     let id = Uuid::new_v4();
     let name = format!("user-{}", id.simple());
-    let salt = generate_salt();
     entity::user::ActiveModel {
         id: Set(id),
         name: Set(name.clone()),
-        password: Set(hash_password(ADMIN_PASSWORD, &salt).await.unwrap()),
-        salt: Set(salt),
+        password: Set(hash_password(ADMIN_PASSWORD).await.unwrap()),
+        salt: Set(String::new()),
         email: Set(Some(format!("{}@csfx.test", name))),
         gravatar_email: Set(None),
         two_factor_secret: Set(None),

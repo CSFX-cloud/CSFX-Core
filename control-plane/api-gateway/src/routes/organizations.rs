@@ -261,8 +261,7 @@ async fn create_user(
         .await
         .map_err(|error| error.status())?;
 
-    let salt = crate::auth::crypto::generate_salt();
-    let hashed_password = crate::auth::crypto::hash_password(&req.password, &salt)
+    let hashed_password = crate::auth::crypto::hash_password(&req.password)
         .await
         .map_err(internal)?;
 
@@ -270,7 +269,7 @@ async fn create_user(
         id: ActiveValue::Set(Uuid::new_v4()),
         name: ActiveValue::Set(req.username),
         password: ActiveValue::Set(hashed_password),
-        salt: ActiveValue::Set(salt),
+        salt: ActiveValue::Set(String::new()),
         email: ActiveValue::Set(req.email),
         gravatar_email: ActiveValue::NotSet,
         two_factor_secret: ActiveValue::NotSet,

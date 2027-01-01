@@ -1,8 +1,9 @@
 use chrono::{DateTime, Duration, Utc};
 use entity::{invalid_jwt, key, user, InvalidJwt, Key, User};
 use sea_orm::{
-    sea_query::OnConflict, ActiveModelTrait, ActiveValue, ColumnTrait, DatabaseConnection, DbErr,
-    EntityTrait, QueryFilter, Set,
+    sea_query::{Expr, OnConflict},
+    ActiveModelTrait, ActiveValue, ColumnTrait, DatabaseConnection, DbErr, EntityTrait,
+    QueryFilter, Set,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
@@ -13,7 +14,7 @@ use uuid::Uuid;
 
 use crate::auth::{
     crypto::{
-        decrypt_password, generate_salt, hash_password, verify_password, CryptoError, RsaKeyPair,
+        decrypt_password, hash_password, is_legacy_hash, verify_password, CryptoError, RsaKeyPair,
     },
     jwt::{create_jwt, TOKEN_LIFETIME_HOURS},
 };
@@ -110,9 +111,25 @@ impl AuthService {
             }
         }
 
+        if is_legacy_hash(&user.password) {
+            self.upgrade_password_hash(&user, &password).await?;
+        }
+
         // Create JWT token
         let token = create_jwt(user.id, user.name)?;
         Ok((token, user.two_factor_enabled, user.force_password_change))
+    }
+
+    async fn upgrade_password_hash(&self, user: &user::Model, password: &str) -> AuthResult<()> {
+        let hashed_password = hash_password(password).await?;
+        User::update_many()
+            .col_expr(user::Column::Password, Expr::value(hashed_password))
+            .col_expr(user::Column::Salt, Expr::value(""))
+            .filter(user::Column::Id.eq(user.id))
+            .filter(user::Column::Password.eq(&user.password))
+            .exec(&self.db)
+            .await?;
+        Ok(())
     }
 
     pub async fn logout_user(&self, jti: Uuid, exp: DateTime<Utc>) -> AuthResult<()> {
@@ -342,15 +359,13 @@ impl AuthService {
                 .await?;
         }
 
-        // Hash new password with new salt
-        let new_salt = generate_salt();
         let new_password = decrypt_password(&new_encrypted_password, &rsa_key).await?;
-        let hashed_password = hash_password(&new_password, &new_salt).await?;
+        let hashed_password = hash_password(&new_password).await?;
 
         let username = user.name.clone();
         let mut user_active: user::ActiveModel = user.into();
         user_active.password = Set(hashed_password);
-        user_active.salt = Set(new_salt);
+        user_active.salt = Set(String::new());
         user_active.force_password_change = Set(false);
         user_active.update(&self.db).await?;
 

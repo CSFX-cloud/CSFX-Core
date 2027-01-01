@@ -1,4 +1,5 @@
 use axum::http::{Method, StatusCode};
+use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
 use serde_json::json;
 use totp_rs::{Algorithm, Secret, TOTP};
 
@@ -95,6 +96,46 @@ async fn login_issues_a_session_token() {
         .send(Method::GET, "/api/validate-session", Some(token), None)
         .await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn login_upgrades_legacy_bcrypt_hashes() {
+    let harness = harness().await;
+    let (id, name, _) = harness.user_with_token().await;
+    let stored = || async {
+        entity::User::find_by_id(id)
+            .one(&harness.db)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let mut legacy: entity::user::ActiveModel = stored().await.into();
+    legacy.password = Set(bcrypt::hash(format!("{ADMIN_PASSWORD}legacy-salt"), 4).unwrap());
+    legacy.salt = Set("legacy-salt".to_string());
+    let legacy = legacy.update(&harness.db).await.unwrap();
+    let wrong = harness.encrypted("not-the-password").await;
+    let right = harness.encrypted(ADMIN_PASSWORD).await;
+    let login = |password: &str| {
+        harness.send(
+            Method::POST,
+            "/api/login",
+            None,
+            Some(json!({"username": name, "encrypted_password": password})),
+        )
+    };
+
+    assert_eq!(login(&wrong).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(stored().await, legacy);
+
+    assert_eq!(login(&right).await.0, StatusCode::OK);
+    let upgraded = stored().await;
+    assert!(upgraded.password.starts_with("$argon2id$"));
+    assert!(upgraded.salt.is_empty());
+
+    assert_eq!(login(&right).await.0, StatusCode::OK);
+    assert_eq!(login(&wrong).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(stored().await, upgraded);
 }
 
 #[tokio::test]

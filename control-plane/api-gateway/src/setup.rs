@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::auth::crypto::{generate_salt, hash_password, verify_password, CryptoError};
+use crate::auth::crypto::{hash_password, verify_password, CryptoError};
 use crate::console_pin::MIN_PIN_LENGTH;
 
 pub const SETUP_KEY: &str = "setup.completed";
@@ -211,12 +211,11 @@ async fn insert_admin(
     email: &str,
     password: &str,
 ) -> Result<(), SetupError> {
-    let salt = generate_salt();
     let admin = user::ActiveModel {
         id: ActiveValue::Set(admin_id),
         name: ActiveValue::Set(email.to_string()),
-        password: ActiveValue::Set(hash_password(password, &salt).await?),
-        salt: ActiveValue::Set(salt),
+        password: ActiveValue::Set(hash_password(password).await?),
+        salt: ActiveValue::Set(String::new()),
         email: ActiveValue::Set(Some(email.to_string())),
         gravatar_email: ActiveValue::NotSet,
         two_factor_secret: ActiveValue::NotSet,

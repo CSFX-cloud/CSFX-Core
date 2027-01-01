@@ -1,5 +1,5 @@
 use api_gateway::auth::crypto::{
-    decrypt_password, generate_salt, hash_password, verify_password, RsaKeyPair,
+    decrypt_password, hash_password, is_legacy_hash, verify_password, RsaKeyPair,
 };
 use api_gateway::auth::jwt::{
     create_ticket, verify_ticket, EXEC_PURPOSE, NODE_METRICS_PURPOSE, SERIAL_PURPOSE, VNC_PURPOSE,
@@ -170,12 +170,21 @@ fn tickets_are_bound_to_their_purpose() {
 
 #[tokio::test]
 async fn passwords_and_rsa_round_trip() {
-    let salt = generate_salt();
-    let hashed = hash_password("hunter2-hunter2", &salt).await.unwrap();
-    assert!(verify_password("hunter2-hunter2", &salt, &hashed)
+    let hashed = hash_password("hunter2-hunter2").await.unwrap();
+    assert!(!is_legacy_hash(&hashed));
+    assert!(verify_password("hunter2-hunter2", "", &hashed)
         .await
         .unwrap());
-    assert!(!verify_password("other", &salt, &hashed).await.unwrap());
+    assert!(!verify_password("other", "", &hashed).await.unwrap());
+    assert!(verify_password("other", "", "$argon2id$broken")
+        .await
+        .is_err());
+
+    let long_password = "a".repeat(100);
+    let hashed = hash_password(&long_password).await.unwrap();
+    assert!(!verify_password(&long_password[..99], "", &hashed)
+        .await
+        .unwrap());
 
     let pair = RsaKeyPair::generate().await.unwrap();
     let encrypted = encrypt_password(&pair.public_key, "secret-value");
@@ -396,7 +405,7 @@ async fn concurrent_key_creation_yields_one_row_and_one_key() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn password_verification_does_not_block_async_workers() {
     const VERIFICATIONS: usize = 20;
-    let salt = generate_salt();
+    let salt = "legacy-salt".to_string();
     let hashed = bcrypt::hash(format!("hunter2-hunter2{salt}"), 12).unwrap();
     let completed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let verifications: Vec<_> = (0..VERIFICATIONS)

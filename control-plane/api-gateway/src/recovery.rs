@@ -6,7 +6,7 @@ use std::io::BufRead;
 use thiserror::Error;
 
 use crate::admins::admin_users;
-use crate::auth::crypto::{generate_salt, hash_password, verify_password, CryptoError};
+use crate::auth::crypto::{hash_password, verify_password, CryptoError};
 use crate::console_pin::{self, PinError};
 use crate::setup::{ca_fingerprint, join_string};
 
@@ -171,10 +171,9 @@ async fn reset_admin(email: Option<&str>) -> Result<(), RecoveryError> {
         .find(|candidate| candidate.name == email)
         .ok_or(RecoveryError::UserNotFound)?;
     let temp_password = generate_temp_password();
-    let salt = generate_salt();
     let mut active: user::ActiveModel = target.into();
-    active.password = ActiveValue::Set(hash_password(&temp_password, &salt).await?);
-    active.salt = ActiveValue::Set(salt);
+    active.password = ActiveValue::Set(hash_password(&temp_password).await?);
+    active.salt = ActiveValue::Set(String::new());
     active.force_password_change = ActiveValue::Set(true);
     active.two_factor_enabled = ActiveValue::Set(false);
     active.two_factor_secret = ActiveValue::Set(None);
