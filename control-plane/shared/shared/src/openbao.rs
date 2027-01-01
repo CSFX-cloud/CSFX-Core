@@ -91,6 +91,7 @@ struct Node {
 }
 
 struct Tls {
+    ca_pem: String,
     ca: Certificate,
     identity: Identity,
 }
@@ -101,6 +102,7 @@ enum Login {
 }
 
 struct Inner {
+    ca_pem: String,
     nodes: Vec<Node>,
     login: Login,
     session: RwLock<Option<Session>>,
@@ -214,6 +216,7 @@ fn load_tls(directory: &Path) -> Result<Tls, OpenBaoError> {
     identity_pem.push_str(&required_credential(directory, CREDENTIAL_CLIENT_KEY)?);
     Ok(Tls {
         ca: Certificate::from_pem(ca.as_bytes())?,
+        ca_pem: ca,
         identity: Identity::from_pem(identity_pem.as_bytes())?,
     })
 }
@@ -260,11 +263,16 @@ impl OpenBao {
         .collect::<Result<_, _>>()?;
         Ok(Self {
             inner: Arc::new(Inner {
+                ca_pem: tls.ca_pem,
                 nodes,
                 login: login_for(&directory)?,
                 session: RwLock::new(None),
             }),
         })
+    }
+
+    pub fn root_ca_pem(&self) -> &str {
+        &self.inner.ca_pem
     }
 
     pub async fn request(

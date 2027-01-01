@@ -8,7 +8,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use super::guest_script::run_in_workload;
 use super::ServerState;
 
-const COMMANDS: [&str; 9] = [
+const COMMANDS: [&str; 10] = [
     "status",
     "schema",
     "rows",
@@ -18,6 +18,7 @@ const COMMANDS: [&str; 9] = [
     "backup",
     "configure",
     "set-owner-password",
+    "serve-certificate",
 ];
 const MAX_ARGUMENT_BYTES: usize = 64 * 1024;
 const TERMINAL_LINE_BYTES: usize = 1024;

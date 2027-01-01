@@ -113,7 +113,7 @@ pub async fn certificate_for(
         return Ok(stored);
     };
     let zone = dns_sync::zone_from_env();
-    let excluded = dns_sync::reserved_hostnames(&zone);
+    let excluded = dns_sync::unclaimable_hostnames(&zone);
     let scope = NameScope {
         zone: &zone,
         excluded: &excluded,

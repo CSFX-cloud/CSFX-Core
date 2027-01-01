@@ -29,6 +29,10 @@ pub fn zone_name(resource_group_id: &str) -> String {
     format!("svc.{}.internal", resource_group_id)
 }
 
+pub fn database_zone_name(resource_group_id: &str) -> String {
+    format!("{}.db.{}", resource_group_id, local_zone())
+}
+
 fn zone_file_path(resource_group_id: &str) -> PathBuf {
     PathBuf::from(DNS_DIR).join(format!("{}.zone", resource_group_id))
 }
@@ -152,6 +156,14 @@ async fn ensure_zone_file(resource_group_id: &str) -> Result<()> {
     write_zone_file(resource_group_id, &HashMap::new()).await
 }
 
+fn local_zone() -> String {
+    std::env::var("CSFX_LOCAL_ZONE")
+        .ok()
+        .map(|value| value.trim().trim_matches('.').to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_LOCAL_ZONE.to_string())
+}
+
 struct LocalForward {
     zone: String,
     servers: String,
@@ -168,22 +180,21 @@ fn local_forward_from_env() -> Option<LocalForward> {
                 .join(" ")
         })
         .filter(|value| !value.is_empty())?;
-    let zone = std::env::var("CSFX_LOCAL_ZONE")
-        .ok()
-        .map(|value| value.trim().trim_matches('.').to_ascii_lowercase())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_LOCAL_ZONE.to_string());
-    Some(LocalForward { zone, servers })
+    Some(LocalForward {
+        zone: local_zone(),
+        servers,
+    })
 }
 
 fn corefile_contents(
-    zone: &str,
+    zones: [&str; 2],
     listen_ip: &str,
     zone_path: &str,
     forward: Option<&LocalForward>,
 ) -> String {
+    let [service_zone, database_zone] = zones;
     let mut contents = format!(
-        "{zone}:53 {{\n    bind {listen_ip}\n    file {zone_path}\n    reload 2s\n    log\n    errors\n}}\n"
+        "{service_zone}:53 {database_zone}:53 {{\n    bind {listen_ip}\n    file {zone_path}\n    reload 2s\n    log\n    errors\n}}\n"
     );
     contents.push_str(&format!(
         ".:53 {{\n    bind {listen_ip}\n    forward . /etc/resolv.conf\n    cache {FORWARD_CACHE_SECS}\n    errors\n}}\n"
@@ -206,7 +217,10 @@ pub async fn write_corefile(resource_group_id: &str, listen_ip: &str) -> Result<
 
     let zone_path = zone_file_path(resource_group_id).display().to_string();
     let contents = corefile_contents(
-        &zone_name(resource_group_id),
+        [
+            &zone_name(resource_group_id),
+            &database_zone_name(resource_group_id),
+        ],
         listen_ip,
         &zone_path,
         local_forward_from_env().as_ref(),
@@ -233,6 +247,8 @@ pub async fn remove_zone_files(resource_group_id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ZONES: [&str; 2] = ["svc.rg.internal", "rg.db.csfx.internal"];
 
     #[test]
     fn service_names_must_be_lowercase_dns_labels() {
@@ -276,11 +292,11 @@ mod tests {
 
     #[test]
     fn corefile_without_platform_forward_still_forwards_everything_else() {
-        let contents = corefile_contents("svc.rg.internal", "10.0.0.2", "/z/rg.zone", None);
-        assert!(contents.contains("svc.rg.internal:53"));
+        let contents = corefile_contents(ZONES, "10.0.0.2", "/z/rg.zone", None);
+        assert!(contents.contains("svc.rg.internal:53 rg.db.csfx.internal:53 {"));
         assert!(contents.contains("file /z/rg.zone"));
         assert!(contents.contains(".:53 {\n    bind 10.0.0.2\n    forward . /etc/resolv.conf"));
-        assert!(!contents.contains("csfx.internal:53"));
+        assert!(!contents.contains("\ncsfx.internal:53"));
     }
 
     #[test]
@@ -289,8 +305,7 @@ mod tests {
             zone: "csfx.internal".to_string(),
             servers: "192.168.1.10 192.168.1.11".to_string(),
         };
-        let contents =
-            corefile_contents("svc.rg.internal", "10.0.0.2", "/z/rg.zone", Some(&forward));
+        let contents = corefile_contents(ZONES, "10.0.0.2", "/z/rg.zone", Some(&forward));
         assert!(contents.contains(
             "csfx.internal:53 {\n    bind 10.0.0.2\n    forward . 192.168.1.10 192.168.1.11"
         ));
@@ -300,6 +315,7 @@ mod tests {
     #[test]
     fn zone_name_embeds_the_resource_group() {
         assert_eq!(zone_name("rg1"), "svc.rg1.internal");
+        assert!(database_zone_name("rg1").starts_with("rg1.db."));
         assert!(corefile_path("rg1").ends_with("rg1.Corefile"));
         assert!(zone_file_path("rg1").ends_with("rg1.zone"));
     }

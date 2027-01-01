@@ -2,12 +2,15 @@ use anyhow::{Context, Result};
 use oci_client::config::ConfigFile;
 use oci_spec::runtime::{
     get_default_namespaces, Capabilities, Capability, LinuxBuilder, LinuxCapabilitiesBuilder,
-    LinuxNamespaceType, ProcessBuilder, RootBuilder, Spec, SpecBuilder, User, UserBuilder,
+    LinuxNamespaceType, PosixRlimitBuilder, PosixRlimitType, ProcessBuilder, RootBuilder, Spec,
+    SpecBuilder, User, UserBuilder,
 };
 use std::path::Path;
 use tracing::debug;
 
 use super::CONTAINER_ROOTFS_DIR;
+
+const OPEN_FILES_LIMIT: u64 = 65536;
 
 pub(super) async fn write_runtime_config(config_data: &[u8], extract_dir: &Path) -> Result<()> {
     let config_file: ConfigFile =
@@ -60,6 +63,13 @@ pub(super) fn build_runtime_spec(config: &oci_client::config::Config) -> Result<
         .build()
         .context("Failed to build runtime capabilities spec")?;
 
+    let open_files = PosixRlimitBuilder::default()
+        .typ(PosixRlimitType::RlimitNofile)
+        .soft(OPEN_FILES_LIMIT)
+        .hard(OPEN_FILES_LIMIT)
+        .build()
+        .context("Failed to build runtime limits spec")?;
+
     let mut process = ProcessBuilder::default()
         .terminal(false)
         .user(user)
@@ -67,6 +77,7 @@ pub(super) fn build_runtime_spec(config: &oci_client::config::Config) -> Result<
         .env(env)
         .cwd(cwd)
         .capabilities(capabilities)
+        .rlimits(vec![open_files])
         .build()
         .context("Failed to build runtime process spec")?;
     process.set_no_new_privileges(None);

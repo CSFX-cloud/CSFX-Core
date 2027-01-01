@@ -169,6 +169,7 @@ fn runtime_spec_uses_entrypoint_cmd_and_defaults() {
     );
     assert_eq!(process.cwd().to_str(), Some("/srv"));
     assert_eq!(process.user().uid(), 5);
+    assert_eq!(process.rlimits().as_ref().unwrap()[0].hard(), 65536);
     assert!(process
         .env()
         .as_ref()
@@ -281,6 +282,32 @@ fn whiteouts_with_parent_traversal_are_refused() {
     }
     assert_outside_untouched(&outside);
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn absolute_entries_only_touch_the_unpacked_image() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dest, outside) = sandbox();
+    let target = outside.join("keep.txt");
+    std::fs::write(&target, b"host").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o400)).unwrap();
+
+    let mut header = layer_header("placeholder", tar::EntryType::Regular, 0, 0o644);
+    let name = target.to_str().unwrap().as_bytes();
+    header.as_mut_bytes()[..100].fill(0);
+    header.as_mut_bytes()[..name.len()].copy_from_slice(name);
+    header.set_cksum();
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    builder.append(&header, std::io::empty()).unwrap();
+    let layer = builder.into_inner().unwrap().finish().unwrap();
+    extract_layer_blocking(&layer[..], &dest, u64::MAX, &mut Ownership::default()).unwrap();
+
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o400);
+    assert!(dest.join(target.strip_prefix("/").unwrap()).exists());
 }
 
 #[test]

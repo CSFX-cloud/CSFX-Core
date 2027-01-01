@@ -42,6 +42,7 @@ def member(entry: dict) -> dict:
         "state": entry["state"],
         "timeline": entry.get("timeline"),
         "lag_bytes": lag if isinstance(lag, int) else None,
+        "certificate": entry.get("tags", {}).get("certificate"),
     }
 
 

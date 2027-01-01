@@ -12,6 +12,7 @@ use tokio::time::timeout;
 use super::guest::{self, DatabaseStatus, GuestError};
 use super::plan::{desired_names, next_steps, progress, ObservedNode, Step};
 use super::provision::{ensure_foundation, is_outdated, start_node, Foundation};
+use super::server_identity;
 use super::spec::{DatabaseSpec, Retirement};
 use crate::managed_services::children::{delete_node, delete_volume, load_children, Children};
 use crate::managed_services::{outcome, Outcome, Progress};
@@ -274,6 +275,13 @@ pub async fn run(
         return Ok(unanswered(&service.status));
     };
     sync_settings(state, &spec, &children, &current).await?;
+    server_identity::distribute(
+        state,
+        &foundation.identity,
+        &current.members,
+        &children.workloads,
+    )
+    .await;
     Ok(live_outcome(service, &spec, &current))
 }
 

@@ -6,7 +6,7 @@ function newDatabase(groupId, request) {
     const nodes = Array.from({ length: request.replicas + 1 }, (_, index) => ({ id: `${request.name}-n${index}`, name: `${request.name}-${index}`, status: "running", agent_id: "n1" }));
     return {
         id: `db-${request.name}`, version: "17", database: "app", owner: "app", retirement: null, ...request,
-        restore: request.restore ?? null, status: "running", status_reason: null, host: `${request.name}.svc.${groupId}.internal`,
+        restore: request.restore ?? null, status: "running", status_reason: null, host: `${request.name}.${groupId}.db.csfx.internal`,
         address: "10.101.0.240", primary_port: 5432, replica_port: 5433, nodes, created_at: ago(200).replace("Z", ""),
     };
 }
@@ -101,7 +101,7 @@ function runSql({ sql }) {
 }
 
 function credentials(password) {
-    const url = `postgresql://app:${password}@orders.svc.g1.internal`;
+    const url = `postgresql://app:${password}@orders.g1.db.csfx.internal`;
     return { username: "app", database: "app", password, url: `${url}:5432/app?sslmode=require`, read_only_url: `${url}:5433/app?sslmode=require`, ca_certificate: "certificate" };
 }
 

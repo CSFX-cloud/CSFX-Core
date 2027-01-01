@@ -5,11 +5,13 @@ pub mod plan;
 pub mod provision;
 pub mod reconcile;
 pub mod secrets;
+pub mod server_identity;
 pub mod spec;
 
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+use crate::dns_sync;
 use crate::kubernetes::parse_images;
 
 pub const KIND: &str = "database";
@@ -20,5 +22,8 @@ pub fn images() -> BTreeMap<String, String> {
 }
 
 pub fn domain(resource_group_id: Uuid) -> String {
-    format!("svc.{resource_group_id}.internal")
+    format!(
+        "{resource_group_id}.{}",
+        dns_sync::database_zone(&dns_sync::zone_from_env())
+    )
 }

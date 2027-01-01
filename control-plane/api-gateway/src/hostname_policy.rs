@@ -48,7 +48,7 @@ pub async fn ensure_claimable(
     db: &DatabaseConnection,
     hostname: &str,
 ) -> Result<(), HostnameRejection> {
-    let platform_hostnames = dns_sync::reserved_hostnames(&dns_sync::zone_from_env());
+    let platform_hostnames = dns_sync::unclaimable_hostnames(&dns_sync::zone_from_env());
     if is_reserved(hostname, &platform_hostnames) {
         return Err(HostnameRejection::Reserved);
     }
@@ -90,6 +90,13 @@ mod tests {
         assert!(!is_reserved("myconsole.csfx.internal", PLATFORM));
         assert!(!is_reserved("console.csfx.internal.example.com", PLATFORM));
         assert!(!is_reserved("app.csfx.internal", PLATFORM));
+    }
+
+    #[test]
+    fn database_endpoints_are_reserved() {
+        let names = crate::dns_sync::unclaimable_hostnames("csfx.internal");
+        assert!(is_reserved("orders.group.db.csfx.internal", &names));
+        assert!(!is_reserved("mydb.csfx.internal", &names));
     }
 
     #[test]

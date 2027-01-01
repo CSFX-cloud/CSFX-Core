@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 from . import settings as paths
@@ -5,6 +6,7 @@ from .settings import Settings
 
 REPLICATION_USER = "csfx_replication"
 REWIND_USER = "csfx_rewind"
+ARCHIVE_PUSH_TIMEOUT_SECONDS = 10
 MAX_CONNECTIONS = 200
 MAX_REPLICA_LAG_BYTES = 16 * 1024 * 1024
 CLI = "/usr/local/bin/csfx-db"
@@ -28,8 +30,8 @@ def server_parameters(settings: Settings) -> dict[str, str]:
         **tuning(settings.memory_mb),
         "ssl": "on",
         "ssl_ca_file": str(paths.CA_FILE),
-        "ssl_cert_file": str(paths.CERTIFICATE_FILE),
-        "ssl_key_file": str(paths.KEY_FILE),
+        "ssl_cert_file": str(paths.SERVER_FILE),
+        "ssl_key_file": str(paths.SERVER_FILE),
         "ssl_min_protocol_version": "TLSv1.2",
         "password_encryption": "scram-sha-256",
         "shared_preload_libraries": "pg_stat_statements",
@@ -99,8 +101,8 @@ def peer_authentication(username: str, password: str) -> dict:
     return {
         "username": username,
         "password": password,
-        "sslmode": "verify-ca",
-        "sslrootcert": str(paths.CA_FILE),
+        "sslmode": "verify-full",
+        "sslrootcert": str(paths.SERVER_CA_FILE),
         "sslcert": str(paths.CERTIFICATE_FILE),
         "sslkey": str(paths.KEY_FILE),
     }
@@ -136,11 +138,16 @@ def postgresql(settings: Settings, replication_password: str, rewind_password: s
     return section
 
 
-def patroni(settings: Settings, replication_password: str, rewind_password: str) -> str:
+def certificate_tags(certificate: str) -> dict[str, str]:
+    return {"certificate": hashlib.sha256(certificate.encode()).hexdigest()}
+
+
+def patroni(settings: Settings, replication_password: str, rewind_password: str, server_certificate: str) -> str:
     tls = {"cacert": str(paths.CA_FILE), "certfile": str(paths.CERTIFICATE_FILE), "keyfile": str(paths.KEY_FILE)}
     document = {
         "scope": settings.cluster,
         "name": settings.node,
+        "tags": certificate_tags(server_certificate),
         "restapi": {
             "listen": f"0.0.0.0:{paths.PATRONI_PORT}",
             "connect_address": f"{settings.host(settings.node)}:{paths.PATRONI_PORT}",
@@ -235,8 +242,9 @@ def pgbouncer(settings: Settings) -> str:
             "max_prepared_statements = 200",
             "ignore_startup_parameters = extra_float_digits,options",
             "client_tls_sslmode = require",
-            f"client_tls_cert_file = {paths.CERTIFICATE_FILE}",
-            f"client_tls_key_file = {paths.KEY_FILE}",
+            f"client_tls_ca_file = {paths.SERVER_CA_FILE}",
+            f"client_tls_cert_file = {paths.SERVER_FILE}",
+            f"client_tls_key_file = {paths.SERVER_FILE}",
             "",
         ]
     )
@@ -271,6 +279,8 @@ def pgbackrest(settings: Settings, bucket: str, credentials: dict[str, str]) -> 
             "process-max=2",
             "log-level-console=warn",
             "log-level-file=off",
+            "[global:archive-push]",
+            f"archive-timeout={ARCHIVE_PUSH_TIMEOUT_SECONDS}",
             f"[{paths.STANZA}]",
             f"pg1-path={paths.DATA}",
             f"pg1-socket-path={paths.SOCKETS}",

@@ -467,7 +467,7 @@ pub async fn gateway_config(
         resolver.as_deref(),
         &crate::oidc::public_origin(&HeaderMap::new()),
     );
-    let platform = dns_sync::reserved_hostnames(&zone);
+    let platform = dns_sync::unclaimable_hostnames(&zone);
     let mut sans = ingress_sync::zone_hostnames(&targets, &zone);
     sans.retain(|hostname| !hostname_policy::is_platform_name(hostname, &platform));
     let certificate =
