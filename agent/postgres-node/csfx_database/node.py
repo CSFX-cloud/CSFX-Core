@@ -1,3 +1,4 @@
+import json
 import os
 import pwd
 import shutil
@@ -37,14 +38,19 @@ def storage_credentials(prefix: str) -> dict[str, str]:
 
 def configuration_files(settings: Settings) -> dict[Path, str]:
     certificate, key = secret("CERTIFICATE"), secret("KEY")
+    server = json.loads(secret("SERVER_IDENTITY"))
     files = {
         paths.SETTINGS_FILE: paths.serialise(settings),
         paths.CA_FILE: secret("CA"),
         paths.CERTIFICATE_FILE: certificate,
         paths.KEY_FILE: key,
         paths.BUNDLE_FILE: f"{certificate}\n{key}",
+        paths.SERVER_CA_FILE: secret("SERVER_CA"),
+        paths.SERVER_FILE: f"{server['cert_pem']}\n{server['key_pem']}",
         paths.OWNER_PASSWORD_FILE: secret("OWNER_PASSWORD"),
-        paths.PATRONI_FILE: render.patroni(settings, secret("REPLICATION_PASSWORD"), secret("REWIND_PASSWORD")),
+        paths.PATRONI_FILE: render.patroni(
+            settings, secret("REPLICATION_PASSWORD"), secret("REWIND_PASSWORD"), server["cert_pem"]
+        ),
         paths.HAPROXY_FILE: render.haproxy(settings),
         paths.PGBOUNCER_FILE: render.pgbouncer(settings),
     }

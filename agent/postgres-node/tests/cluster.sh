@@ -2,7 +2,7 @@
 set -euo pipefail
 
 major=${1:-17}
-image=${2:-csfx-postgres-node:$major}
+image=${2:-csfx-postgres-node:pg$major}
 run=csfx-db-test-$major-$$
 domain=$run.internal
 work=$(mktemp -d)
@@ -36,11 +36,29 @@ issue_certificate() {
     local names="DNS:localhost,DNS:db.$domain"
     for index in 0 1 2 3 4; do names+=",DNS:db-$index.$domain,DNS:copy-$index.$domain"; done
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=test-ca \
+        -addext keyUsage=critical,keyCertSign,digitalSignature \
         -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
     openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=db -keyout "$work/node.key" -out "$work/node.csr" 2>/dev/null
     printf 'subjectAltName=%s\n' "$names" > "$work/san"
     openssl x509 -req -in "$work/node.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -days 1 \
         -extfile "$work/san" -out "$work/node.crt" 2>/dev/null
+}
+
+issue_server_authority() {
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=platform-root \
+        -keyout "$work/root.key" -out "$work/root.crt" 2>/dev/null
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=zones-ca -keyout "$work/zones.key" -out "$work/zones.csr" 2>/dev/null
+    printf 'basicConstraints=critical,CA:TRUE\n' > "$work/zones.ext"
+    openssl x509 -req -in "$work/zones.csr" -CA "$work/root.crt" -CAkey "$work/root.key" -CAcreateserial -days 1 \
+        -extfile "$work/zones.ext" -out "$work/zones.crt" 2>/dev/null
+}
+
+issue_server_identity() {
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=server -keyout "$work/server.key" -out "$work/server.csr" 2>/dev/null
+    openssl x509 -req -in "$work/server.csr" -CA "$work/zones.crt" -CAkey "$work/zones.key" -CAcreateserial -days 1 \
+        -extfile "$work/san" -out "$work/server.crt" 2>/dev/null
+    cat "$work/zones.crt" >> "$work/server.crt"
+    server_identity=$(jq -nc --rawfile cert "$work/server.crt" --rawfile key "$work/server.key" '{cert_pem: $cert, key_pem: $key}')
 }
 
 start_storage() {
@@ -76,7 +94,8 @@ start_node() {
     docker run -d --name "$run-$cluster-$index" --label "csfx-db-test=$run" --network "$run" \
         --network-alias "$cluster-$index.$domain" --restart always \
         -e CSFX_DB_CONFIG="$config" -e CSFX_DB_CA="$(cat "$work/ca.crt")" -e CSFX_DB_CERTIFICATE="$(cat "$work/node.crt")" \
-        -e CSFX_DB_KEY="$(cat "$work/node.key")" -e CSFX_DB_OWNER_PASSWORD=owner-secret \
+        -e CSFX_DB_KEY="$(cat "$work/node.key")" -e CSFX_DB_SERVER_CA="$(cat "$work/root.crt")" \
+        -e CSFX_DB_SERVER_IDENTITY="$server_identity" -e CSFX_DB_OWNER_PASSWORD=owner-secret \
         -e CSFX_DB_REPLICATION_PASSWORD=replication-secret -e CSFX_DB_REWIND_PASSWORD=rewind-secret \
         -e CSFX_DB_BACKUP_KEY="$storage_key" -e CSFX_DB_BACKUP_SECRET="$storage_secret" -e CSFX_DB_BACKUP_CIPHER=cipher \
         -e CSFX_DB_RESTORE_KEY="$storage_key" -e CSFX_DB_RESTORE_SECRET="$storage_secret" -e CSFX_DB_RESTORE_CIPHER=cipher \
@@ -91,7 +110,7 @@ ask() {
 query() {
     local host=$1 port=$2 statement=$3
     docker exec -e PGCONNECT_TIMEOUT=2 -e PGPASSWORD=owner-secret "$run-client" \
-        psql "host=$host.$domain port=$port user=app dbname=app sslmode=require" -v ON_ERROR_STOP=1 -Atc "$statement"
+        psql "host=$host.$domain port=$port user=app dbname=app sslmode=verify-full sslrootcert=/tmp/root.crt" -v ON_ERROR_STOP=1 -Atc "$statement"
 }
 
 leader() {
@@ -106,10 +125,49 @@ healthy() { members 3; }
 has_backup() { ask "$(leader)" status | jq -e '.ok.backups.items | length > 0'; }
 writable() { query "$survivor" 5000 "INSERT INTO notes (body) VALUES ('after failover')"; }
 
+answers_https() {
+    docker exec -i "$run-client" python3 - "$@" <<'PYTHON'
+import ssl, sys, urllib.request
+context = ssl._create_unverified_context()
+if len(sys.argv) > 2:
+    context.load_cert_chain(sys.argv[2])
+urllib.request.urlopen(sys.argv[1], context=context, timeout=5)
+PYTHON
+}
+
+served_certificate() {
+    docker exec -i "$run-client" python3 - "$1.$domain" "$2" <<'PYTHON'
+import hashlib, socket, ssl, struct, sys
+connection = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=5)
+connection.sendall(struct.pack("!ii", 8, 80877103))
+assert connection.recv(1) == b"S"
+context = ssl._create_unverified_context()
+print(hashlib.sha256(context.wrap_socket(connection).getpeercert(True)).hexdigest())
+PYTHON
+}
+
+readers() {
+    for _ in $(seq 20); do query db-0 5001 "SELECT inet_server_addr()"; done | sort | uniq -c | awk '{print $1}'
+}
+balanced() { [ "$(readers | tr '\n' ' ')" = "10 10 " ]; }
+single_reader() { [ "$(readers)" = 20 ]; }
+leader_reads() { [ "$(query db-0 5001 "SELECT pg_is_in_recovery()")" = f ]; }
+receiver() { docker exec -u postgres "$run-$1" psql -qAtc "SELECT pid FROM pg_stat_wal_receiver"; }
+write_past_lag_limit() {
+    query db-0 5000 "CREATE TABLE ballast AS SELECT repeat('x', 900) FROM generate_series(1, 30000)" >/dev/null
+    query db-0 5000 "DROP TABLE ballast" >/dev/null
+}
+
 docker network create "$run" >/dev/null
 issue_certificate
+issue_server_authority
+issue_server_identity
 start_storage
 docker run -d --name "$run-client" --label "csfx-db-test=$run" --network "$run" --entrypoint sleep "$image" infinity >/dev/null
+cat "$work/node.crt" "$work/node.key" > "$work/node.pem"
+chmod 0644 "$work/node.pem"
+docker cp -q "$work/root.crt" "$run-client:/tmp/root.crt"
+docker cp -q "$work/node.pem" "$run-client:/tmp/node.pem"
 for index in 0 1 2; do start_node db "$index" 3 "" main; done
 
 retry 90 healthy || fail "cluster did not become healthy"
@@ -121,10 +179,57 @@ retry 10 query db-2 5001 "SELECT 1 / count(*) FROM notes" || fail "replica endpo
 [ "$(query db-2 5001 "SELECT pg_is_in_recovery()")" = t ] || fail "replica endpoint reached the leader"
 passed "endpoints split writes and reads"
 
-docker exec "$run-client" curl -sk "https://db-0.$domain:8008/patroni" >/dev/null 2>&1 && fail "patroni answers without a client certificate"
-docker exec "$run-client" curl -sk "https://db-0.$domain:2379/version" >/dev/null 2>&1 && fail "etcd answers without a client certificate"
+for endpoint in 8008/patroni 2379/version; do
+    answers_https "https://db-0.$domain:$endpoint" /tmp/node.pem >/dev/null 2>&1 || fail "$endpoint refuses its own certificate"
+    answers_https "https://db-0.$domain:$endpoint" >/dev/null 2>&1 && fail "$endpoint answers without a client certificate"
+done
 docker exec -e PGPASSWORD=owner-secret "$run-client" psql "host=db-0.$domain user=app dbname=app sslmode=disable" -c "SELECT 1" >/dev/null 2>&1 && fail "plain connections are accepted"
 passed "management ports and plain connections are closed"
+
+retry 20 balanced || fail "reads are not spread evenly over the replicas"
+passed "reads are spread evenly over both replicas"
+
+replicas=$(ask "$(leader)" status | jq -r '.ok.leader as $leader | .ok.members[].name | select(. != $leader)')
+declare -A receivers
+for replica in $replicas; do
+    receivers[$replica]=$(receiver "$replica")
+    docker exec "$run-$replica" bash -c "kill -STOP ${receivers[$replica]}"
+    write_past_lag_limit
+    if [ ${#receivers[@]} = 1 ]; then
+        retry 30 single_reader || fail "a lagging replica still serves reads"
+    else
+        retry 30 leader_reads || fail "the leader does not serve reads without healthy replicas"
+    fi
+done
+for replica in $replicas; do docker exec "$run-$replica" bash -c "kill -CONT ${receivers[$replica]}"; done
+retry 60 balanced || fail "recovered replicas do not serve reads"
+passed "lagging replicas leave the read pool and return"
+
+docker exec -e PGPASSWORD=owner-secret "$run-client" bash -c "
+    until [ -e /tmp/renewed ]; do echo 'SELECT 1;'; sleep 0.2; done |
+        psql 'host=db-0.$domain port=5000 user=app dbname=app sslmode=require' -v ON_ERROR_STOP=1 -q" >/dev/null &
+session=$!
+before=$(served_certificate db-0 5432)
+mismatched=$(jq -nc --rawfile cert "$work/server.crt" --rawfile key "$work/node.key" '{certificate: $cert, key: $key}')
+ask db-0 serve-certificate "$mismatched" | jq -e '.error' >/dev/null || fail "a certificate with a foreign key is accepted"
+[ "$(served_certificate db-0 5432)" = "$before" ] || fail "a refused certificate is served"
+issue_server_identity
+renewal=$(jq -c '{certificate: .cert_pem, key: .key_pem}' <<<"$server_identity")
+expected=$(openssl x509 -in "$work/server.crt" -outform der | sha256sum | cut -d' ' -f1)
+tag=$(sha256sum < <(jq -j .cert_pem <<<"$server_identity") | cut -d' ' -f1)
+for node in db-0 db-1 db-2; do
+    ask "$node" serve-certificate "$renewal" | jq -e '.ok' >/dev/null || fail "$node refuses a new certificate"
+    for port in 5432 6432; do
+        renewed() { [ "$(served_certificate "$node" "$port")" = "$expected" ]; }
+        retry 10 renewed || fail "$node serves the old certificate on port $port"
+    done
+done
+reported() { ask "$(leader)" status | jq -e --arg tag "$tag" '[.ok.members[] | select(.certificate == $tag)] | length == 3'; }
+retry 20 reported || fail "the members do not report the new certificate"
+docker exec "$run-client" touch /tmp/renewed
+wait "$session" || fail "a connection broke while the certificate was replaced"
+query db-0 5000 "SELECT 1" >/dev/null || fail "the new certificate is not trusted"
+passed "a renewed certificate is served without a restart"
 
 ask "$(leader)" schema | jq -e '(.ok.tables | map(.name) | contains(["authors", "notes"])) and (.ok.relations[0].source_columns == ["author"])' >/dev/null || fail "schema is incomplete"
 ask "$(leader)" rows '{"schema_name":"public","table":"notes"}' | jq -e '.ok.rows[0][2] == "first"' >/dev/null || fail "rows are missing"
@@ -195,6 +300,10 @@ for round in 1 2 3; do
     docker exec -u postgres "$run-$(leader)" psql -qAtc "SELECT pg_switch_wal()" >/dev/null
 done
 retry 90 stalled || fail "the archive outage is not reported"
+current=$(leader)
+asked=$SECONDS
+ask "$current" status | jq -e '.ok.backups.error' >/dev/null || fail "the backup outage is not reported"
+[ $((SECONDS - asked)) -lt 15 ] || fail "the status hangs without the backup storage"
 writable || fail "the leader is blocked by the backup storage"
 docker start "$run-s3" >/dev/null
 archiving() { ask "$(leader)" status | jq -e '.ok.database.archive_failing | not'; }
