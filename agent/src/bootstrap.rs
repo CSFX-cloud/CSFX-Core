@@ -97,6 +97,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
         ceph: crate::ceph::CephSync::default(),
         rg_dns,
         local_state,
+        fence: Arc::new(crate::fence::FenceGuard::from_env()),
     };
     heartbeat::run(reconciler, interval_secs, assignment_signal).await;
     Ok(())
