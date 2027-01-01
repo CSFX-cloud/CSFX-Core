@@ -167,21 +167,22 @@ fn tickets_are_bound_to_their_purpose() {
 
 #[tokio::test]
 async fn password_hashes_round_trip() {
-    let hashed = hash_password("hunter2-hunter2").await.unwrap();
+    let salt = Uuid::new_v4().to_string();
+    let password = Uuid::new_v4().to_string().repeat(3);
+    let hashed = hash_password(&password).await.unwrap();
+
     assert!(!is_legacy_hash(&hashed));
-    assert!(verify_password("hunter2-hunter2", "", &hashed)
+    assert!(verify_password(&password, &salt, &hashed).await.unwrap());
+    assert!(!verify_password(&password[1..], &salt, &hashed)
         .await
         .unwrap());
-    assert!(!verify_password("other", "", &hashed).await.unwrap());
-    assert!(verify_password("other", "", "$argon2id$broken")
+    let beyond_bcrypt_limit = &password[..password.len() - 1];
+    assert!(!verify_password(beyond_bcrypt_limit, &salt, &hashed)
+        .await
+        .unwrap());
+    assert!(verify_password(&password, &salt, "$argon2id$broken")
         .await
         .is_err());
-
-    let long_password = "a".repeat(100);
-    let hashed = hash_password(&long_password).await.unwrap();
-    assert!(!verify_password(&long_password[..99], "", &hashed)
-        .await
-        .unwrap());
 }
 
 #[test]
@@ -362,16 +363,16 @@ async fn pending_resource_group_deletions_are_completed_by_the_job() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn password_verification_does_not_block_async_workers() {
     const VERIFICATIONS: usize = 20;
-    let salt = "legacy-salt".to_string();
-    let hashed = bcrypt::hash(format!("hunter2-hunter2{salt}"), 12).unwrap();
+    let salt = Uuid::new_v4().to_string();
+    let password = Uuid::new_v4().to_string();
+    let hashed = bcrypt::hash(format!("{password}{salt}"), 12).unwrap();
     let completed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let verifications: Vec<_> = (0..VERIFICATIONS)
         .map(|_| {
-            let (salt, hashed, completed) = (salt.clone(), hashed.clone(), completed.clone());
+            let (password, salt) = (password.clone(), salt.clone());
+            let (hashed, completed) = (hashed.clone(), completed.clone());
             tokio::spawn(async move {
-                let valid = verify_password("hunter2-hunter2", &salt, &hashed)
-                    .await
-                    .unwrap();
+                let valid = verify_password(&password, &salt, &hashed).await.unwrap();
                 completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 valid
             })
