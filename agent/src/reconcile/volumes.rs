@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -9,6 +10,7 @@ use crate::state::Phase;
 use crate::{client, rbd};
 
 const VOLUME_MAP_TIMEOUT: Duration = Duration::from_secs(300);
+const MANAGED_IMAGE_PREFIX: &str = "csfx-vol-";
 const WAITING_FOR_VOLUMES: &str = "Waiting for volumes to be mounted";
 
 pub type MountedVolumes = Arc<Mutex<HashMap<String, String>>>;
@@ -85,6 +87,32 @@ impl Reconciler {
             self.volumes.lock().await.remove(&volume_id);
             info!(volume_id = %volume_id, "Volume released");
         }
+    }
+
+    pub(super) async fn release_orphaned_mappings(&self, assigned: &[client::AssignedVolume]) {
+        if self.mappings_checked.load(Ordering::SeqCst) {
+            return;
+        }
+        let mapped = match rbd::list_mapped().await {
+            Ok(mapped) => mapped,
+            Err(e) => {
+                warn!(error = %e, "Failed to list mapped volume devices");
+                return;
+            }
+        };
+        let mut all_released = true;
+        for orphan in mapped.iter().filter(|image| is_orphaned(image, assigned)) {
+            match rbd::unmap_device(&orphan.device).await {
+                Ok(()) => {
+                    info!(pool = %orphan.pool, image = %orphan.image, "Released volume mapped by an earlier agent run");
+                }
+                Err(e) => {
+                    warn!(pool = %orphan.pool, image = %orphan.image, error = %e, "Failed to release orphaned volume");
+                    all_released = false;
+                }
+            }
+        }
+        self.mappings_checked.store(all_released, Ordering::SeqCst);
     }
 
     pub(super) async fn volumes_ready(&self, workload: &client::AssignedWorkload) -> bool {
@@ -168,6 +196,13 @@ impl Reconciler {
     }
 }
 
+fn is_orphaned(mapped: &rbd::MappedImage, assigned: &[client::AssignedVolume]) -> bool {
+    mapped.image.starts_with(MANAGED_IMAGE_PREFIX)
+        && !assigned
+            .iter()
+            .any(|volume| volume.pool == mapped.pool && volume.image_name == mapped.image)
+}
+
 async fn grow_mapped_volumes(volumes: &[client::AssignedVolume], mounted: &MountedVolumes) {
     for volume in volumes.iter().filter(|volume| volume.size_gb > 0) {
         let Some(device) = mounted.lock().await.get(&volume.id).cloned() else {
@@ -238,6 +273,32 @@ mod tests {
             .insert("old".to_string(), "/dev/missing".to_string());
         reconciler.release_unassigned_volumes(&[]).await;
         assert!(reconciler.volumes.lock().await.contains_key("old"));
+    }
+
+    #[test]
+    fn only_managed_unassigned_images_are_orphaned() {
+        let mapped = |image: &str| rbd::MappedImage {
+            pool: "csfx".to_string(),
+            image: image.to_string(),
+            device: "/dev/rbd0".to_string(),
+        };
+        let assigned: Vec<client::AssignedVolume> = serde_json::from_value(serde_json::json!([{
+            "id": "v1", "pool": "csfx", "image_name": "csfx-vol-a", "status": "in_use"
+        }]))
+        .unwrap();
+
+        assert!(is_orphaned(&mapped("csfx-vol-b"), &assigned));
+        assert!(!is_orphaned(&mapped("csfx-vol-a"), &assigned));
+        assert!(!is_orphaned(&mapped("backup-of-an-admin"), &assigned));
+    }
+
+    #[tokio::test]
+    async fn orphaned_mappings_are_checked_once_after_a_successful_listing() {
+        let reconciler = reconciler(json_client(&[]).await, local_state());
+
+        reconciler.release_orphaned_mappings(&[]).await;
+
+        assert!(reconciler.mappings_checked.load(Ordering::SeqCst));
     }
 
     #[tokio::test]
