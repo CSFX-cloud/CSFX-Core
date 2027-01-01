@@ -114,6 +114,35 @@ async fn no_service_role_can_change_audit_records() {
 }
 
 #[tokio::test]
+async fn failover_controller_cannot_undo_a_revocation() {
+    let db = granted_database().await;
+    let role = "csfx_failover_controller";
+    for privilege in ["INSERT", "UPDATE", "DELETE", "TRUNCATE"] {
+        assert!(!allowed(&db, role, "certificate_revocations", privilege).await);
+    }
+    execute(
+        &db,
+        "INSERT INTO certificate_revocations (id, serial_number, agent_id, revoked_at, reason)
+         VALUES (gen_random_uuid(), -1, gen_random_uuid(), now() AT TIME ZONE 'utc', 'test')",
+    )
+    .await
+    .expect("revocation must be stored");
+    run_as(
+        &db,
+        role,
+        "DO $$ BEGIN
+             PERFORM prune_certificate_revocations('infinity');
+             SET LOCAL ROLE csfx_registry;
+             IF NOT EXISTS (SELECT 1 FROM certificate_revocations WHERE serial_number = -1) THEN
+                 RAISE EXCEPTION 'recent revocation was pruned';
+             END IF;
+         END $$",
+    )
+    .await
+    .expect("recent revocations must survive pruning");
+}
+
+#[tokio::test]
 async fn every_table_has_a_writing_service() {
     let db = granted_database().await;
     for table in public_tables(&db).await {

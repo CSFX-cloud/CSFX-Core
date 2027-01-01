@@ -11,17 +11,23 @@ FULL_INTERVAL = timedelta(days=7)
 DIFFERENTIAL_INTERVAL = timedelta(days=1)
 RETRY_DELAY = timedelta(minutes=5)
 POLL_SECONDS = 5
+CATALOGUE_TIMEOUT_SECONDS = 8
+MISSING_STANZA_CODES = (1, 3)
 REQUEST_FILE = paths.RUNTIME / "backup-requested"
 RUNNING_FILE = paths.RUNTIME / "backup-running"
 ERROR_FILE = paths.RUNTIME / "backup-error"
 
 
-def pgbackrest(*arguments: str, config=paths.BACKUP_FILE) -> str:
-    result = subprocess.run(
-        ["pgbackrest", f"--config={config}", f"--stanza={paths.STANZA}", *arguments],
-        capture_output=True,
-        text=True,
-    )
+def pgbackrest(*arguments: str, config=paths.BACKUP_FILE, timeout: int | None = None) -> str:
+    try:
+        result = subprocess.run(
+            ["pgbackrest", f"--config={config}", f"--stanza={paths.STANZA}", *arguments],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError("the backup storage does not answer") from error
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout).strip()[-500:])
     return result.stdout
@@ -43,9 +49,17 @@ def describe(backup: dict) -> dict:
     }
 
 
+def stored_stanzas() -> list[dict]:
+    return json.loads(pgbackrest("info", "--output=json", timeout=CATALOGUE_TIMEOUT_SECONDS))
+
+
 def catalogue() -> list[dict]:
-    stanzas = json.loads(pgbackrest("info", "--output=json"))
-    return [describe(backup) for stanza in stanzas for backup in stanza.get("backup", [])]
+    return [describe(backup) for stanza in stored_stanzas() for backup in stanza.get("backup", [])]
+
+
+def ensure_stanza() -> None:
+    if all(stanza["status"]["code"] in MISSING_STANZA_CODES for stanza in stored_stanzas()):
+        pgbackrest("stanza-create")
 
 
 def due_type(backups: list[dict], now: datetime) -> str | None:
@@ -67,7 +81,7 @@ def run_backup(kind: str) -> None:
 
 
 def back_up_if_due() -> None:
-    pgbackrest("stanza-create")
+    ensure_stanza()
     kind = due_type(catalogue(), datetime.now(timezone.utc))
     requested = REQUEST_FILE.exists()
     if kind or requested:

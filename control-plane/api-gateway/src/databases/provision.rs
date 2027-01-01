@@ -5,18 +5,18 @@ use entity::{
 use reqwest::Method;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{json, Value};
-use std::net::Ipv4Addr;
 use uuid::Uuid;
 
 use super::backup_storage::{self, bucket_of, create_key, ensure_bucket, restore_source};
 use super::spec::{DatabaseSpec, Restore, Tier};
-use super::{domain, secrets};
+use super::{domain, secrets, server_identity};
 use crate::managed_services::children::{
     call, create_node, create_vault, has_vault, ready_volume, Children,
 };
 use crate::routes::services::{create_in_group, CreateServiceRequest, ServicePort};
 use crate::service_client::Service;
-use crate::AppState;
+use crate::zone_cert::IssuedCertificate;
+use crate::{vault_service, AppState};
 
 const DATA_MOUNT: &str = "/var/lib/csfx-db";
 const ROOT_DISK_BYTES: i64 = 8 << 30;
@@ -26,6 +26,7 @@ const PROXY_REPLICA_PORT: u16 = 5001;
 
 pub struct Foundation {
     pub image: String,
+    pub identity: IssuedCertificate,
     pub bucket: Option<buckets::Model>,
     pub restore_bucket: Option<buckets::Model>,
 }
@@ -38,13 +39,13 @@ async fn ensure_endpoint(
     state: &AppState,
     group: &resource_groups::Model,
     service: &managed_services::Model,
-) -> anyhow::Result<Ipv4Addr> {
+) -> anyhow::Result<()> {
     let existing = Services::find()
         .filter(services::Column::ManagedServiceId.eq(service.id))
         .one(&state.db_conn)
         .await?;
-    if let Some(endpoint) = existing {
-        return Ok(endpoint.vip.parse()?);
+    if existing.is_some() {
+        return Ok(());
     }
     let ports = [
         (secrets::PRIMARY_PORT, PROXY_PRIMARY_PORT),
@@ -58,7 +59,7 @@ async fn ensure_endpoint(
             .to_vec(),
         health_path: None,
     };
-    let created = create_in_group(
+    create_in_group(
         &state.db_conn,
         group.id,
         &group.internal_cidr,
@@ -69,14 +70,13 @@ async fn ensure_endpoint(
     .map_err(|(code, body)| {
         anyhow::anyhow!("service address failed status={code} {}", body.0["error"])
     })?;
-    Ok(created.vip.parse()?)
+    Ok(())
 }
 
 async fn ensure_secrets(
     state: &AppState,
     service: &managed_services::Model,
     spec: &DatabaseSpec,
-    vip: Ipv4Addr,
     bucket: Option<&buckets::Model>,
 ) -> anyhow::Result<()> {
     if has_vault(state, service.id).await? {
@@ -98,7 +98,8 @@ async fn ensure_secrets(
         Some(restore) => Some(restore_source(state, service, restore).await?),
         None => None,
     };
-    let generated = secrets::generate(service, spec, vip, backup, restore)?;
+    let root_ca = vault_service::openbao(state)?.root_ca_pem();
+    let generated = secrets::generate(service, spec, root_ca, backup, restore)?;
     create_vault(state, service, format!("db-{}", service.name), generated).await
 }
 
@@ -121,15 +122,17 @@ pub async fn ensure_foundation(
     let image = super::images()
         .remove(&spec.version)
         .ok_or_else(|| anyhow::anyhow!("no database image for version {}", spec.version))?;
-    let vip = ensure_endpoint(state, group, service).await?;
+    ensure_endpoint(state, group, service).await?;
     let bucket = match spec.backup_retention_days {
         0 => None,
         _ => Some(ensure_bucket(state, service).await?),
     };
-    ensure_secrets(state, service, spec, vip, bucket.as_ref()).await?;
+    ensure_secrets(state, service, spec, bucket.as_ref()).await?;
+    let identity = server_identity::ensure(state, service).await?;
     let restore_bucket = restore_bucket(state, spec.restore.as_ref()).await?;
     Ok(Foundation {
         image,
+        identity,
         bucket,
         restore_bucket,
     })
@@ -181,7 +184,9 @@ fn node_env(
     let mut bind = |variable: &str, name: &str| {
         env[format!("CSFX_DB_{variable}")] = json!(format!("vault://{}/{name}", service.id));
     };
-    bind("CA", secrets::AUTHORITY);
+    bind("SERVER_CA", secrets::AUTHORITY);
+    bind("SERVER_IDENTITY", secrets::SERVER_IDENTITY);
+    bind("CA", secrets::NODE_AUTHORITY);
     bind("CERTIFICATE", secrets::CERTIFICATE);
     bind("KEY", secrets::KEY);
     bind("OWNER_PASSWORD", secrets::OWNER_PASSWORD);

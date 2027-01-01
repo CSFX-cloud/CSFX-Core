@@ -142,28 +142,28 @@ async fn certificates_and_their_revocations_expire_together() {
         "INSERT INTO agent_certificates (id, agent_id, serial_number, certificate_pem, public_key_pem, issued_at, expires_at, is_active) VALUES {}, {}, {}",
         certificate(base, -40 * DAY), certificate(base + 1, -DAY), certificate(base + 2, 10 * DAY)
     )).await;
-    let revocation = |serial: i64| {
+    let revocation = |serial: i64, age: i64| {
         format!(
             "('{}', {serial}, '{}', {}, 'test')",
             Uuid::new_v4(),
             agent.id,
-            stamp(DAY)
+            stamp(age)
         )
     };
     run(&db, format!(
-        "INSERT INTO certificate_revocations (id, serial_number, agent_id, revoked_at, reason) VALUES {}, {}, {}",
-        revocation(base), revocation(base + 1), revocation(base + 2)
+        "INSERT INTO certificate_revocations (id, serial_number, agent_id, revoked_at, reason) VALUES {}, {}, {}, {}",
+        revocation(base, 41 * DAY), revocation(base + 1, 31 * DAY), revocation(base + 2, 31 * DAY), revocation(base + 3, DAY)
     )).await;
 
     run_once(&db, &policy()).await;
 
-    let serials = format!("{base}, {}, {}", base + 1, base + 2);
+    let serials = format!("{base}, {}, {}, {}", base + 1, base + 2, base + 3);
     let certificates =
         format!("SELECT COUNT(*) FROM agent_certificates WHERE serial_number IN ({serials})");
     let revocations =
         format!("SELECT COUNT(*) FROM certificate_revocations WHERE serial_number IN ({serials})");
     assert_eq!(count(&db, certificates).await, 2);
-    assert_eq!(count(&db, revocations).await, 1);
+    assert_eq!(count(&db, revocations).await, 2);
 }
 
 #[tokio::test]

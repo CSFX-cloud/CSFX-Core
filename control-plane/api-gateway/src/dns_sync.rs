@@ -50,6 +50,15 @@ pub fn reserved_hostnames(zone: &str) -> [String; 2] {
     [platform_hostname(zone), storage_hostname(zone)]
 }
 
+pub fn database_zone(zone: &str) -> String {
+    format!("db.{zone}")
+}
+
+pub fn unclaimable_hostnames(zone: &str) -> [String; 3] {
+    let [platform, storage] = reserved_hostnames(zone);
+    [platform, storage, database_zone(zone)]
+}
+
 pub fn zone_from_env() -> String {
     std::env::var("CSFX_LOCAL_ZONE")
         .ok()

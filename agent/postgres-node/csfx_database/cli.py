@@ -6,7 +6,7 @@ import sys
 
 import psycopg2
 
-from . import backup, inspection, insights, node, operations, statements
+from . import backup, certificate, inspection, insights, node, operations, statements
 from . import settings as paths
 from .patroni_client import PatroniError
 
@@ -20,6 +20,7 @@ QUERIES = {
     "backup": operations.request_backup,
     "configure": operations.configure,
     "set-owner-password": operations.set_owner_password,
+    "serve-certificate": certificate.serve,
 }
 HOOKS = {
     "initialise": operations.initialise,

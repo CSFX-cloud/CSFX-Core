@@ -33,13 +33,7 @@ DELETE FROM failover_events WHERE ctid IN (
 )";
 
 const EXPIRE_REVOCATIONS: &str = "
-DELETE FROM certificate_revocations WHERE ctid IN (
-    SELECT r.ctid FROM certificate_revocations r
-    WHERE NOT EXISTS (
-        SELECT 1 FROM agent_certificates c
-        WHERE c.serial_number = r.serial_number AND c.expires_at > $1
-    ) LIMIT 10000
-)";
+SELECT id FROM prune_certificate_revocations($1) AS pruned(id) LIMIT 10000";
 
 const EXPIRE_CERTIFICATES: &str = "
 DELETE FROM agent_certificates WHERE ctid IN (
@@ -151,7 +145,7 @@ fn jobs(policy: &Policy, now: NaiveDateTime) -> Vec<Job> {
         Job {
             name: "certificate_revocations_expired",
             sql: EXPIRE_REVOCATIONS,
-            cutoff: now,
+            cutoff: days(policy.certificate_days),
         },
         Job {
             name: "agent_certificates_expired",

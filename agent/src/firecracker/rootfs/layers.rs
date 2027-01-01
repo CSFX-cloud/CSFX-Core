@@ -3,7 +3,7 @@ use flate2::read::GzDecoder;
 use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 
-use super::ownership::{keep_owner_access, Ownership};
+use super::ownership::{keep_owner_access, normalized, Ownership};
 use super::{WHITEOUT_OPAQUE_MARKER, WHITEOUT_PREFIX};
 
 pub(super) async fn extract_layer(
@@ -66,7 +66,7 @@ fn extract_entry(
     }
     if !entry.header().entry_type().is_hard_link() {
         ownership.record(&path, entry.header())?;
-        keep_owner_access(&dest.join(&path))?;
+        keep_owner_access(&dest.join(normalized(&path)))?;
     }
     Ok(())
 }
