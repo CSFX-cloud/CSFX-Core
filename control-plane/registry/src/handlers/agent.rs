@@ -283,7 +283,9 @@ pub async fn heartbeat(
                 message: "Heartbeat recorded".to_string(),
                 worker_releases,
                 ssh_enabled: read_ssh_enabled(&state).await,
-                signed_ssh_trust: trust.as_ref().and_then(ssh_trust::signed),
+                signed_ssh_trust: trust
+                    .as_ref()
+                    .and_then(|keys| ssh_trust::signed(keys, agent_id)),
                 ssh_user_ca: trust.map(|trust| trust.user_ca),
                 gateway_url: advertised_gateway_url(std::env::var(VIP_ADDRESS_VAR).ok().as_deref()),
             }))

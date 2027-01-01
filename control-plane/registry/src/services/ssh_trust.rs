@@ -10,22 +10,29 @@ use shared::{
     service_identity::{self, Credential},
     ttl_cache::TtlCache,
 };
+use uuid::Uuid;
 
 use super::ssh_keys;
+
+#[derive(Clone)]
+pub struct Keys {
+    pub user_ca: String,
+    sudo_keys: Vec<String>,
+}
 
 const CA_PATH: &str = "csfx-ssh/config/ca";
 const SUDO_KEYS_PATH: &str = "csfx-cluster/data/ssh-sudo-keys";
 const CACHE_KEY: &str = "trust";
 const CACHE_TTL: Duration = Duration::from_secs(300);
 
-static TRUST: LazyLock<TtlCache<Option<SshTrust>>> = LazyLock::new(|| TtlCache::new(CACHE_TTL));
+static TRUST: LazyLock<TtlCache<Option<Keys>>> = LazyLock::new(|| TtlCache::new(CACHE_TTL));
 
 fn public_key_of(response: &Value) -> Option<String> {
     let key = response["data"]["public_key"].as_str()?.trim();
     (!key.is_empty()).then(|| key.to_string())
 }
 
-async fn load(openbao: &OpenBao) -> Result<Option<SshTrust>, OpenBaoError> {
+async fn load(openbao: &OpenBao) -> Result<Option<Keys>, OpenBaoError> {
     let response = openbao.request(Method::GET, CA_PATH, None).await?;
     let Some(user_ca) = response.as_ref().and_then(public_key_of) else {
         return Ok(None);
@@ -34,10 +41,10 @@ async fn load(openbao: &OpenBao) -> Result<Option<SshTrust>, OpenBaoError> {
         .await?
         .into_values()
         .collect();
-    Ok(Some(SshTrust { user_ca, sudo_keys }))
+    Ok(Some(Keys { user_ca, sudo_keys }))
 }
 
-pub async fn current(openbao: &OpenBao) -> Option<SshTrust> {
+pub async fn current(openbao: &OpenBao) -> Option<Keys> {
     if let Some(cached) = TRUST.get(CACHE_KEY) {
         return cached;
     }
@@ -62,9 +69,15 @@ fn signed_by(credential: &Credential, trust: &SshTrust) -> anyhow::Result<String
     .join("."))
 }
 
-pub fn signed(trust: &SshTrust) -> Option<String> {
+pub fn signed(keys: &Keys, agent_id: Uuid) -> Option<String> {
     let credential = service_identity::current()?;
-    signed_by(&credential, trust)
+    let trust = SshTrust {
+        agent_id,
+        issued_at: chrono::Utc::now().timestamp(),
+        user_ca: keys.user_ca.clone(),
+        sudo_keys: keys.sudo_keys.clone(),
+    };
+    signed_by(&credential, &trust)
         .inspect_err(|error| tracing::warn!(error = %error, "ssh trust could not be signed"))
         .ok()
 }
