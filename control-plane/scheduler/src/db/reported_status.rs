@@ -45,7 +45,7 @@ pub async fn apply_reported_statuses(
          status_reason = NULLIF(v.reason, ''), \
          container_id = COALESCE(NULLIF(v.container_id, ''), w.container_id), updated_at = $2::timestamp \
          FROM (VALUES {rows}) AS v(id, status, container_id, reason) \
-         WHERE w.id = v.id AND w.assigned_agent_id = $1 AND (w.status IS DISTINCT FROM v.status \
+         WHERE w.id = v.id AND w.assigned_agent_id = $1 AND w.desired_state <> 'stopped' AND (w.status IS DISTINCT FROM v.status \
          OR w.replaces_workload_id IS NOT NULL \
          OR w.observed_status IS DISTINCT FROM v.status \
          OR w.status_reason IS DISTINCT FROM NULLIF(v.reason, '') \

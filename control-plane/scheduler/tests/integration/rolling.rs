@@ -3,7 +3,7 @@ use std::time::Duration;
 use chrono::Utc;
 use entity::entities::workloads as workload_rows;
 use scheduler::db::{reported_status, workloads};
-use scheduler::models::workload::UpdateWorkloadRequest;
+use scheduler::models::workload::{DesiredState, UpdateWorkloadRequest};
 use scheduler::services::scheduler::SchedulerService;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter};
@@ -162,4 +162,18 @@ async fn usage_peaks_only_grow_between_samples() {
     assert_eq!(stored.memory_usage_peak_bytes, Some(500));
     assert_eq!(stored.cpu_usage_percent, None);
     assert_eq!(stored.memory_usage_bytes, Some(100));
+}
+
+#[tokio::test]
+#[ignore = "requires postgres"]
+async fn a_late_heartbeat_does_not_revive_a_stopped_workload() {
+    let fixture = placing().await;
+    let id = running_workload(&fixture.service, &fixture.db).await;
+    workloads::set_desired_state(&fixture.db, id, DesiredState::Stopped)
+        .await
+        .unwrap();
+
+    set_status(&fixture.db, id, "running").await;
+
+    assert_eq!(fetch(&fixture.db, id).await.unwrap().status, "stopped");
 }
