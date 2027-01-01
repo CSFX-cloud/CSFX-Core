@@ -547,3 +547,22 @@ async fn a_fenced_node_starts_nothing_until_the_next_contact() {
         .await;
     assert_eq!(runtime.started.lock().await.len(), 1);
 }
+
+#[tokio::test]
+async fn an_unknown_assignment_leaves_the_mesh_untouched() {
+    let tools = crate::testing::FakeTools::install(&[
+        ("wg", "exit 0"),
+        ("ip", "exit 0"),
+        ("nft", "exit 0"),
+    ]);
+    let client = json_client(&[("/api/agents/mesh-peers", serde_json::json!([]))]).await;
+    let state = reconciler(client, local_state());
+
+    assert!(state.process_workloads().await.is_none());
+    state.reconcile().await;
+
+    assert!(!tools.calls("wg").iter().any(|call| call.starts_with("set")));
+    assert!(!tools
+        .calls("wg")
+        .contains(&"show wgmgmt0 peers".to_string()));
+}

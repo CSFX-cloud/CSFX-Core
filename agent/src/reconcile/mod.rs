@@ -63,15 +63,17 @@ impl Reconciler {
         if let Err(e) = rg_network::reconcile_bridges().await {
             error!(error = %e, "Failed to reconcile resource group bridges");
         }
-        rg_mesh::sync(
-            &self.client,
-            self.agent_id,
-            &resource_group_ids,
-            &self.rg_dns,
-            &self.local_state,
-        )
-        .await;
-        self.sync_mgmt_peers(&resource_group_ids).await;
+        if let Some(resource_group_ids) = &resource_group_ids {
+            rg_mesh::sync(
+                &self.client,
+                self.agent_id,
+                resource_group_ids,
+                &self.rg_dns,
+                &self.local_state,
+            )
+            .await;
+            self.sync_mgmt_peers(resource_group_ids).await;
+        }
         self.runtimes.firecracker.check_dns_liveness().await;
         self.runtimes.qemu.check_dhcp_liveness().await;
         self.cleanup_stale_resource_groups().await;

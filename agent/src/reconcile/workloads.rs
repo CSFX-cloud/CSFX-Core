@@ -11,10 +11,10 @@ use crate::state::{Kind, Phase, WorkloadEntry};
 use crate::{client, firecracker, qemu, spec, storage_cleanup};
 
 impl Reconciler {
-    pub(super) async fn process_workloads(&self) -> Vec<String> {
+    pub(super) async fn process_workloads(&self) -> Option<Vec<String>> {
         let Some(workloads) = self.desired_workloads().await else {
             self.adopt_running(&[]).await;
-            return Vec::new();
+            return None;
         };
 
         self.prepare_networks(&workloads).await;
@@ -24,7 +24,7 @@ impl Reconciler {
 
         let resource_group_ids = resource_group_ids(&workloads);
         self.spawn_starts(workloads).await;
-        resource_group_ids
+        Some(resource_group_ids)
     }
 
     async fn prune_stale_storage(&self, workloads: &[client::AssignedWorkload]) {
