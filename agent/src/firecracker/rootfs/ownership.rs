@@ -116,7 +116,7 @@ pub(super) fn keep_owner_access(path: &Path) -> Result<()> {
     .with_context(|| format!("Failed to keep owner access on {path:?}"))
 }
 
-fn normalized(path: &Path) -> PathBuf {
+pub(super) fn normalized(path: &Path) -> PathBuf {
     path.components()
         .filter_map(|component| match component {
             Component::Normal(name) => Some(name),
