@@ -5,3 +5,4 @@ pub mod jwt;
 pub mod middleware;
 pub mod rate_limit;
 pub mod rbac;
+pub mod route_scope;

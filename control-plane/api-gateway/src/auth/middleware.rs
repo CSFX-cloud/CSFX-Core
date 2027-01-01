@@ -3,10 +3,7 @@ use crate::{
     auth_service::SESSION_CUTOFF_PREFIX,
     AppState,
 };
-use axum::{
-    extract::FromRequestParts,
-    http::{request::Parts, HeaderMap, Method, StatusCode},
-};
+use axum::http::{request::Parts, HeaderMap, Method, StatusCode};
 use chrono::Utc;
 use entity::{InvalidJwt, User};
 use sea_orm::{ColumnTrait, Condition, DatabaseConnection, DbErr, EntityTrait, QueryFilter};
@@ -107,17 +104,4 @@ pub async fn authenticate(parts: &Parts, state: &AppState) -> Result<Claims, Sta
     }
     LIVE_SESSIONS.insert(&key, ());
     Ok(claims)
-}
-
-pub struct AuthenticatedUser(pub Claims);
-
-impl FromRequestParts<AppState> for AuthenticatedUser {
-    type Rejection = StatusCode;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
-        authenticate(parts, state).await.map(Self)
-    }
 }

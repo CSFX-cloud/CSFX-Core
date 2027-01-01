@@ -1,6 +1,6 @@
 use crate::{
     auth::{
-        group_scope::{self, GroupScope},
+        group_scope::{self, ensure_route_in_scope},
         jwt::Claims,
         middleware::authenticate,
     },
@@ -51,7 +51,10 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        authenticate(parts, state).await.map(Self)
+        let claims = authenticate(parts, state).await?;
+        let rbac = RbacService::new(state.db_conn.clone());
+        ensure_group_in_scope(parts, state, &rbac, &claims).await?;
+        Ok(Self(claims))
     }
 }
 
@@ -90,10 +93,7 @@ async fn ensure_group_in_scope(
     if matches!(access, ResourceGroupAccess::All) {
         return Ok(());
     }
-    match group_scope::resolve(parts, state).await? {
-        Some(GroupScope::Group(group)) if !access.allows(group) => Err(StatusCode::FORBIDDEN),
-        _ => Ok(()),
-    }
+    ensure_route_in_scope(parts, state, &access).await
 }
 
 macro_rules! impl_extractor {

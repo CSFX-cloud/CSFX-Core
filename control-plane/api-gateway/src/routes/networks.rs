@@ -2,13 +2,19 @@ use axum::{
     body::Bytes,
     extract::{Path, State},
     http::{HeaderMap, Method},
-    response::Response,
+    response::{Json, Response},
     routing::{delete, get},
     Router,
 };
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
 
 use crate::{
-    auth::rbac::{CanManageNetworks, CanViewNetworks},
+    auth::{
+        group_scope::{ensure_body_group_in_scope, ensure_workload_in_scope, restrict_listing},
+        rbac::{CanManageNetworks, CanViewNetworks},
+    },
     routes::proxy::{proxy, ProxyError},
     service_client::Service,
     AppState,
@@ -25,19 +31,21 @@ async fn sdn(
 }
 
 pub async fn list_networks(
-    CanViewNetworks(_claims): CanViewNetworks,
+    CanViewNetworks(claims): CanViewNetworks,
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ProxyError> {
-    sdn(&state, Method::GET, "/networks", &headers, Bytes::new()).await
+    let response = sdn(&state, Method::GET, "/networks", &headers, Bytes::new()).await?;
+    restrict_listing(&state, claims.user_id, response).await
 }
 
 pub async fn create_network(
-    CanManageNetworks(_claims): CanManageNetworks,
+    CanManageNetworks(claims): CanManageNetworks,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ProxyError> {
+    ensure_body_group_in_scope(&state, claims.user_id, &body).await?;
     sdn(&state, Method::POST, "/networks", &headers, body).await
 }
 
@@ -92,13 +100,20 @@ pub async fn list_members(
     sdn(&state, Method::GET, &path, &headers, Bytes::new()).await
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct NewMember {
+    workload_id: Uuid,
+}
+
 pub async fn add_member(
-    CanManageNetworks(_claims): CanManageNetworks,
+    CanManageNetworks(claims): CanManageNetworks,
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    Json(member): Json<NewMember>,
 ) -> Result<Response, ProxyError> {
+    ensure_workload_in_scope(&state, claims.user_id, member.workload_id).await?;
+    let body = Bytes::from(json!(member).to_string());
     let path = format!("/networks/{id}/members");
     sdn(&state, Method::POST, &path, &headers, body).await
 }

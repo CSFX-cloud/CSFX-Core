@@ -4,8 +4,8 @@ use sea_orm::{ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter, Sele
 use serde::Serialize;
 
 use crate::{
-    auth::rbac::AuthenticatedUser,
-    rbac_service::{RbacService, ResourceGroupAccess},
+    auth::{group_scope::scoped, rbac::AuthenticatedUser},
+    rbac_service::RbacService,
     AppState,
 };
 
@@ -18,19 +18,6 @@ struct ResourceCounts {
     containers: u64,
     volumes: u64,
     buckets: u64,
-}
-
-fn scoped<E: EntityTrait>(
-    query: Select<E>,
-    group_column: E::Column,
-    access: &ResourceGroupAccess,
-) -> Select<E> {
-    match access {
-        ResourceGroupAccess::All => query,
-        ResourceGroupAccess::Only(allowed) => {
-            query.filter(group_column.is_in(allowed.iter().copied()))
-        }
-    }
 }
 
 async fn count<E>(state: &AppState, query: Select<E>) -> Result<u64, DbErr>

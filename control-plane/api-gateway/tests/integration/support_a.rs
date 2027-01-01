@@ -12,7 +12,7 @@ use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use entity::entities::{
-    agent_api_keys, agent_metrics, agents, logs, resource_groups, volumes, workloads,
+    agent_api_keys, agent_metrics, agents, logs, networks, resource_groups, volumes, workloads,
 };
 use http_body_util::BodyExt;
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection};
@@ -31,6 +31,7 @@ pub const MISSING_PREFIX: u128 = 0x404f_0000;
 
 static ENV_LOCK: Mutex<()> = Mutex::const_new(());
 static GATEWAY_WORKLOADS: std::sync::Mutex<Vec<(Uuid, Uuid)>> = std::sync::Mutex::new(Vec::new());
+static LISTINGS: std::sync::Mutex<Vec<(&str, Value)>> = std::sync::Mutex::new(Vec::new());
 static SCRIPTED: OnceLock<String> = OnceLock::new();
 
 pub fn spawn_server(router: Router) -> SocketAddr {
@@ -79,6 +80,9 @@ fn scripted_status(method: &str, path: &str, body: &Value) -> StatusCode {
 }
 
 fn scripted_reply(method: &str, path: &str, query: Option<&str>, body: Value) -> Value {
+    if method == "GET" && LISTED_PATHS.contains(&path) {
+        return listing(path);
+    }
     let mut reply = json!({"method": method, "path": path, "query": query, "body": body});
     if path == "/internal/agent-proxy-ticket" {
         reply["payload"] = json!("scripted-payload");
@@ -111,6 +115,39 @@ pub fn expect_gateway_workload(group_id: Uuid, workload_id: Uuid) {
         .lock()
         .unwrap()
         .push((group_id, workload_id));
+}
+
+fn listing(path: &str) -> Value {
+    LISTINGS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(listed, _)| *listed == path)
+        .map(|(_, item)| item.clone())
+        .collect()
+}
+
+pub fn list_upstream(path: &'static str, item: Value) {
+    LISTINGS.lock().unwrap().push((path, item));
+}
+
+pub async fn insert_network(db: &DatabaseConnection, group_id: Option<Uuid>) -> networks::Model {
+    let network = networks::ActiveModel {
+        id: Set(Uuid::new_v4()),
+        name: Set(unique("network")),
+        cidr: Set("10.60.0.0/24".to_string()),
+        overlay_type: Set("vxlan".to_string()),
+        status: Set("active".to_string()),
+        organization_id: Set(None),
+        resource_group_id: Set(group_id),
+        created_at: Set(Utc::now().naive_utc()),
+        updated_at: Set(None),
+    }
+    .insert(db)
+    .await
+    .unwrap();
+    list_upstream("/networks", json!(network));
+    network
 }
 
 async fn scripted(request: Request<Body>) -> Response {
@@ -215,7 +252,13 @@ pub async fn plain_harness() -> Harness {
     harness().await
 }
 
-const SCRIPTED_SERVICES: [&str; 2] = ["REGISTRY_SERVICE_URL", "SCHEDULER_SERVICE_URL"];
+const LISTED_PATHS: [&str; 2] = ["/networks", "/events"];
+const SCRIPTED_SERVICES: [&str; 4] = [
+    "FAILOVER_CONTROLLER_URL",
+    "REGISTRY_SERVICE_URL",
+    "SCHEDULER_SERVICE_URL",
+    "SDN_CONTROLLER_URL",
+];
 
 pub async fn scripted_harness() -> Harness {
     start_agent_server();

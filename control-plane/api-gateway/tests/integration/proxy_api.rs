@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::common::harness;
+use crate::support_a::plain_harness;
 
 struct Case {
     method: Method,
@@ -115,7 +116,7 @@ fn forwarded_cases() -> Vec<Case> {
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn requests_are_forwarded_to_the_owning_service() {
-    let harness = harness().await;
+    let harness = plain_harness().await;
 
     for case in forwarded_cases() {
         let (status, body) = harness

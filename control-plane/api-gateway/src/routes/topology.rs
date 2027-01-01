@@ -9,7 +9,10 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
-    auth::rbac::{CanViewAgents, CanViewResourceGroups, CanViewVolumes, CanViewWorkloads},
+    auth::{
+        group_scope::{resource_group_access, scoped},
+        rbac::{CanViewAgents, CanViewResourceGroups, CanViewVolumes, CanViewWorkloads},
+    },
     AppState,
 };
 
@@ -163,29 +166,42 @@ pub async fn get_topology(
     _agents: CanViewAgents,
     _workloads: CanViewWorkloads,
     _volumes: CanViewVolumes,
-    _groups: CanViewResourceGroups,
+    CanViewResourceGroups(claims): CanViewResourceGroups,
     State(state): State<AppState>,
 ) -> Result<Json<TopologyResponse>, ApiError> {
     let db = &state.db_conn;
     let org_id = state.default_org_id;
+    let access = resource_group_access(&state, claims.user_id).await?;
 
     let agent_rows = agents::Entity::find().all(db).await.map_err(db_error)?;
-    let workload_rows = workloads::Entity::find()
-        .filter(workloads::Column::Status.ne(DELETED_STATUS))
-        .filter(org_scope(workloads::Column::OrganizationId, org_id))
-        .all(db)
-        .await
-        .map_err(db_error)?;
-    let volume_rows = volumes::Entity::find()
-        .filter(org_scope(volumes::Column::OrganizationId, org_id))
-        .all(db)
-        .await
-        .map_err(db_error)?;
-    let group_rows = resource_groups::Entity::find()
-        .filter(resource_groups::Column::OrganizationId.eq(org_id))
-        .all(db)
-        .await
-        .map_err(db_error)?;
+    let workload_rows = scoped(
+        workloads::Entity::find(),
+        workloads::Column::ResourceGroupId,
+        &access,
+    )
+    .filter(workloads::Column::Status.ne(DELETED_STATUS))
+    .filter(org_scope(workloads::Column::OrganizationId, org_id))
+    .all(db)
+    .await
+    .map_err(db_error)?;
+    let volume_rows = scoped(
+        volumes::Entity::find(),
+        volumes::Column::ResourceGroupId,
+        &access,
+    )
+    .filter(org_scope(volumes::Column::OrganizationId, org_id))
+    .all(db)
+    .await
+    .map_err(db_error)?;
+    let group_rows = scoped(
+        resource_groups::Entity::find(),
+        resource_groups::Column::Id,
+        &access,
+    )
+    .filter(resource_groups::Column::OrganizationId.eq(org_id))
+    .all(db)
+    .await
+    .map_err(db_error)?;
     let metrics = latest_metrics(&state).await?;
 
     let mut nodes = vec![TopologyNode {

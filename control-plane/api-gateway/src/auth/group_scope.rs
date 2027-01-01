@@ -1,15 +1,22 @@
 use axum::{
     body::{to_bytes, Body},
-    http::{header, request::Parts, Method, StatusCode},
+    extract::MatchedPath,
+    http::{header, request::Parts, response, Method, StatusCode},
     response::{Json, Response},
 };
-use entity::{Buckets, ManagedServices, Volumes, WorkloadStacks, Workloads};
-use sea_orm::EntityTrait;
+use entity::{Buckets, Exports, ManagedServices, Networks, Volumes, WorkloadStacks, Workloads};
+use sea_orm::{
+    sea_query::SelectStatement, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, QueryTrait,
+    Select,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::future::Future;
 use uuid::Uuid;
 
 use crate::{
+    auth::route_scope::{classify, RouteScope},
+    export::manifest::Scope,
     rbac_service::{RbacService, ResourceGroupAccess},
     routes::proxy::ProxyError,
     AppState,
@@ -17,12 +24,6 @@ use crate::{
 
 const MAX_LISTING_BYTES: usize = 64 * 1024 * 1024;
 const MAX_CREATE_BODY_BYTES: usize = 4 * 1024 * 1024;
-
-pub enum GroupScope {
-    Group(Uuid),
-    Creation,
-    Listing,
-}
 
 fn segments(parts: &Parts) -> Vec<&str> {
     let path = parts.uri.path();
@@ -40,46 +41,93 @@ fn path_id(segment: &str) -> Result<Option<Uuid>, StatusCode> {
     Ok(segment.parse().ok())
 }
 
-async fn group_of(state: &AppState, kind: &str, id: Uuid) -> Result<Option<Uuid>, StatusCode> {
+async fn group_of(
+    state: &AppState,
+    kind: &str,
+    id: Uuid,
+) -> Result<Option<Option<Uuid>>, StatusCode> {
     let db = &state.db_conn;
     let group = match kind {
         "workloads" => Workloads::find_by_id(id)
             .one(db)
             .await
-            .map(|row| row.and_then(|workload| workload.resource_group_id)),
+            .map(|row| row.map(|workload| workload.resource_group_id)),
         "workload-stacks" => WorkloadStacks::find_by_id(id)
             .one(db)
             .await
-            .map(|row| row.map(|stack| stack.resource_group_id)),
+            .map(|row| row.map(|stack| Some(stack.resource_group_id))),
         "volumes" => Volumes::find_by_id(id)
             .one(db)
             .await
-            .map(|row| row.and_then(|volume| volume.resource_group_id)),
+            .map(|row| row.map(|volume| volume.resource_group_id)),
         "buckets" => Buckets::find_by_id(id)
             .one(db)
             .await
-            .map(|row| row.and_then(|bucket| bucket.resource_group_id)),
-        _ => return Ok(None),
+            .map(|row| row.map(|bucket| bucket.resource_group_id)),
+        "networks" => Networks::find_by_id(id)
+            .one(db)
+            .await
+            .map(|row| row.map(|network| network.resource_group_id)),
+        _ => return Ok(Some(None)),
     };
     group.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-pub async fn resolve(parts: &Parts, state: &AppState) -> Result<Option<GroupScope>, StatusCode> {
-    let segments = segments(parts);
-    let creates = parts.method == Method::POST;
-    match segments.as_slice() {
-        ["resource-groups"] if parts.method == Method::GET => Ok(Some(GroupScope::Listing)),
-        ["resource-groups", id, ..] => Ok(path_id(id)?.map(GroupScope::Group)),
-        ["workloads" | "workload-stacks" | "volumes" | "buckets"] if creates => {
-            Ok(Some(GroupScope::Creation))
+async fn export_scope_group(
+    state: &AppState,
+    scope_kind: &str,
+    scope_id: Option<Uuid>,
+) -> Result<Option<Uuid>, StatusCode> {
+    let Some(id) = scope_id else {
+        return Ok(None);
+    };
+    let kind = match scope_kind {
+        "resource_group" => return Ok(Some(id)),
+        "workload" => "workloads",
+        "volume" => "volumes",
+        "bucket" => "buckets",
+        _ => return Ok(None),
+    };
+    Ok(group_of(state, kind, id).await?.flatten())
+}
+
+async fn export_group(state: &AppState, id: Uuid) -> Result<Option<Option<Uuid>>, StatusCode> {
+    let export = Exports::find_by_id(id)
+        .one(&state.db_conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    match export {
+        Some(export) => export_scope_group(state, &export.scope_kind, export.scope_id)
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
+}
+
+pub async fn ensure_route_in_scope(
+    parts: &Parts,
+    state: &AppState,
+    access: &ResourceGroupAccess,
+) -> Result<(), StatusCode> {
+    let route = parts.extensions.get::<MatchedPath>();
+    let kind = match route.and_then(|route| classify(route.as_str())) {
+        Some(RouteScope::HandlerScoped | RouteScope::Global) => return Ok(()),
+        Some(RouteScope::Group) => None,
+        Some(RouteScope::Resource(kind)) => Some(kind),
+        None => return Err(StatusCode::FORBIDDEN),
+    };
+    let id = segments(parts).get(1).copied().unwrap_or_default();
+    let id = path_id(id)?.ok_or(StatusCode::BAD_REQUEST)?;
+    let group = match kind {
+        None => Some(Some(id)),
+        Some("exports") => export_group(state, id).await?,
+        Some(kind) => group_of(state, kind, id).await?,
+    };
+    match group {
+        Some(group) if !group.is_some_and(|group| access.allows(group)) => {
+            Err(StatusCode::FORBIDDEN)
         }
-        [kind @ ("workloads" | "workload-stacks" | "volumes" | "buckets"), id, ..] => {
-            let Some(id) = path_id(id)? else {
-                return Ok(None);
-            };
-            Ok(group_of(state, kind, id).await?.map(GroupScope::Group))
-        }
-        _ => Ok(None),
+        _ => Ok(()),
     }
 }
 
@@ -164,7 +212,7 @@ fn denied() -> ProxyError {
     )
 }
 
-fn failed() -> ProxyError {
+pub fn failed() -> ProxyError {
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(json!({ "error": "permission check failed" })),
@@ -201,6 +249,65 @@ pub async fn ensure_body_group_in_scope(
     }
 }
 
+async fn ensure_owner_in_scope(
+    state: &AppState,
+    user_id: Uuid,
+    owner: impl Future<Output = Result<Option<Uuid>, StatusCode>>,
+) -> Result<(), ProxyError> {
+    let access = resource_group_access(state, user_id).await?;
+    if matches!(access, ResourceGroupAccess::All) {
+        return Ok(());
+    }
+    match owner.await.map_err(|_| failed())? {
+        Some(group) if access.allows(group) => Ok(()),
+        _ => Err(denied()),
+    }
+}
+
+pub async fn ensure_export_in_scope(
+    state: &AppState,
+    user_id: Uuid,
+    scope: &Scope,
+) -> Result<(), ProxyError> {
+    let owner = export_scope_group(state, scope.kind.as_str(), scope.id);
+    ensure_owner_in_scope(state, user_id, owner).await
+}
+
+pub async fn ensure_workload_in_scope(
+    state: &AppState,
+    user_id: Uuid,
+    workload_id: Uuid,
+) -> Result<(), ProxyError> {
+    let owner = async { Ok(group_of(state, "workloads", workload_id).await?.flatten()) };
+    ensure_owner_in_scope(state, user_id, owner).await
+}
+
+pub fn scoped<E: EntityTrait>(
+    query: Select<E>,
+    group_column: E::Column,
+    access: &ResourceGroupAccess,
+) -> Select<E> {
+    match access {
+        ResourceGroupAccess::All => query,
+        ResourceGroupAccess::Only(allowed) => {
+            query.filter(group_column.is_in(allowed.iter().copied()))
+        }
+    }
+}
+
+pub fn scoped_ids<E: EntityTrait>(
+    id_column: E::Column,
+    group_column: E::Column,
+    access: &ResourceGroupAccess,
+) -> SelectStatement {
+    scoped(
+        E::find().select_only().column(id_column),
+        group_column,
+        access,
+    )
+    .into_query()
+}
+
 fn visible_items(items: Vec<Value>, access: &ResourceGroupAccess) -> Vec<Value> {
     if matches!(access, ResourceGroupAccess::All) {
         return items;
@@ -216,6 +323,23 @@ fn visible_items(items: Vec<Value>, access: &ResourceGroupAccess) -> Vec<Value> 
         .collect()
 }
 
+pub async fn read_listing(response: Response) -> Result<(response::Parts, Vec<Value>), ProxyError> {
+    let (head, body) = response.into_parts();
+    let bytes = to_bytes(body, MAX_LISTING_BYTES)
+        .await
+        .map_err(|_| failed())?;
+    match serde_json::from_slice(&bytes) {
+        Ok(Value::Array(items)) => Ok((head, items)),
+        _ => Err(denied()),
+    }
+}
+
+pub fn write_listing(mut head: response::Parts, items: &[Value]) -> Result<Response, ProxyError> {
+    let payload = serde_json::to_vec(items).map_err(|_| failed())?;
+    head.headers.remove(header::CONTENT_LENGTH);
+    Ok(Response::from_parts(head, Body::from(payload)))
+}
+
 pub async fn restrict_listing(
     state: &AppState,
     user_id: Uuid,
@@ -225,17 +349,8 @@ pub async fn restrict_listing(
     if matches!(access, ResourceGroupAccess::All) || !response.status().is_success() {
         return Ok(response);
     }
-    let (mut head, body) = response.into_parts();
-    let bytes = to_bytes(body, MAX_LISTING_BYTES)
-        .await
-        .map_err(|_| failed())?;
-    let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(&bytes) else {
-        return Err(denied());
-    };
-    let visible = visible_items(items, &access);
-    let payload = serde_json::to_vec(&visible).map_err(|_| failed())?;
-    head.headers.remove(header::CONTENT_LENGTH);
-    Ok(Response::from_parts(head, Body::from(payload)))
+    let (head, items) = read_listing(response).await?;
+    write_listing(head, &visible_items(items, &access))
 }
 
 #[cfg(test)]
