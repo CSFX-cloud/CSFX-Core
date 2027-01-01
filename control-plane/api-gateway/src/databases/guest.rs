@@ -24,6 +24,8 @@ pub struct Member {
     pub state: String,
     pub timeline: Option<i64>,
     pub lag_bytes: Option<i64>,
+    #[serde(default, skip_serializing)]
+    pub certificate: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

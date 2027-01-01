@@ -8,7 +8,6 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::domain;
 use super::secrets::BACKUP_CIPHER;
 use super::spec::Restore;
 use crate::managed_services::children::call;
@@ -30,7 +29,7 @@ pub struct RestoreSource {
 }
 
 pub fn storage_host(resource_group_id: Uuid) -> String {
-    format!("s3.{}:{STORAGE_PORT}", domain(resource_group_id))
+    format!("s3.svc.{resource_group_id}.internal:{STORAGE_PORT}")
 }
 
 pub async fn bucket_of(

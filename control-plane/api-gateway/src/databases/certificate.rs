@@ -1,7 +1,4 @@
-use rcgen::{
-    CertificateParams, DnType, ExtendedKeyUsagePurpose, Issuer, KeyPair, KeyUsagePurpose, SanType,
-};
-use std::net::Ipv4Addr;
+use rcgen::{CertificateParams, DnType, ExtendedKeyUsagePurpose, Issuer, KeyPair, KeyUsagePurpose};
 use time::{Duration, OffsetDateTime};
 
 use crate::kubernetes::pki::{new_authority, Authority};
@@ -15,16 +12,15 @@ pub struct NodeIdentity {
     pub key_pem: String,
 }
 
-fn sign(authority: &Authority, hosts: &[String], vip: Ipv4Addr) -> anyhow::Result<NodeIdentity> {
+fn sign(authority: &Authority, hosts: &[String]) -> anyhow::Result<NodeIdentity> {
     let issuer = Issuer::from_ca_cert_pem(
         &authority.certificate_pem,
         KeyPair::from_pem(&authority.key_pem)?,
     )?;
     let key = KeyPair::generate()?;
-    let mut params = CertificateParams::new(hosts.to_vec())?;
-    params
-        .subject_alt_names
-        .push(SanType::IpAddress(vip.into()));
+    let names = std::iter::once("localhost".to_string()).chain(hosts.iter().cloned());
+    let mut params = CertificateParams::new(names.collect::<Vec<_>>())?;
+    params.use_authority_key_identifier_extension = true;
     params.distinguished_name = Default::default();
     params
         .distinguished_name
@@ -44,6 +40,34 @@ fn sign(authority: &Authority, hosts: &[String], vip: Ipv4Addr) -> anyhow::Resul
     })
 }
 
-pub fn issue(name: &str, hosts: &[String], vip: Ipv4Addr) -> anyhow::Result<NodeIdentity> {
-    sign(&new_authority(&format!("{name}-ca"))?, hosts, vip)
+pub fn issue(name: &str, hosts: &[String]) -> anyhow::Result<NodeIdentity> {
+    sign(&new_authority(&format!("{name}-ca"))?, hosts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x509_parser::extensions::ParsedExtension;
+    use x509_parser::pem::parse_x509_pem;
+
+    #[test]
+    fn node_certificates_pass_strict_verification() {
+        let identity = issue("orders", &["orders-0.db.internal".to_string()]).unwrap();
+        let (_, pem) = parse_x509_pem(identity.certificate_pem.as_bytes()).unwrap();
+        let certificate = pem.parse_x509().unwrap();
+        let has = |wanted: fn(&ParsedExtension) -> bool| {
+            certificate
+                .extensions()
+                .iter()
+                .any(|extension| wanted(extension.parsed_extension()))
+        };
+        assert!(has(|e| matches!(
+            e,
+            ParsedExtension::AuthorityKeyIdentifier(_)
+        )));
+        assert!(has(|e| matches!(
+            e,
+            ParsedExtension::SubjectAlternativeName(_)
+        )));
+    }
 }

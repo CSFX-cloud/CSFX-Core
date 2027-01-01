@@ -1,5 +1,4 @@
 use entity::entities::managed_services;
-use std::net::Ipv4Addr;
 use uuid::Uuid;
 
 use super::backup_storage::{BucketKey, RestoreSource};
@@ -9,6 +8,8 @@ use super::{certificate, domain};
 use crate::managed_services::children::random_secret;
 
 pub const AUTHORITY: &str = "ca";
+pub const SERVER_IDENTITY: &str = "server-identity";
+pub const NODE_AUTHORITY: &str = "node-ca";
 pub const CERTIFICATE: &str = "certificate";
 pub const KEY: &str = "key";
 pub const OWNER_PASSWORD: &str = "password";
@@ -51,29 +52,26 @@ pub fn owner_secrets(
     ]
 }
 
-fn certified_hosts(service: &managed_services::Model) -> Vec<String> {
+pub fn certified_hosts(service: &managed_services::Model) -> Vec<String> {
     let zone = domain(service.resource_group_id);
     let nodes = (0..MAX_NODES).map(|index| format!("{}.{zone}", node_name(&service.name, index)));
-    [
-        "localhost".to_string(),
-        endpoint_host(service.resource_group_id, &service.name),
-    ]
-    .into_iter()
-    .chain(nodes)
-    .collect()
+    std::iter::once(endpoint_host(service.resource_group_id, &service.name))
+        .chain(nodes)
+        .collect()
 }
 
 pub fn generate(
     service: &managed_services::Model,
     spec: &DatabaseSpec,
-    vip: Ipv4Addr,
+    root_ca_pem: &str,
     backup: Option<BucketKey>,
     restore: Option<RestoreSource>,
 ) -> anyhow::Result<Vec<(&'static str, String)>> {
-    let identity = certificate::issue(&service.name, &certified_hosts(service), vip)?;
+    let identity = certificate::issue(&service.name, &certified_hosts(service))?;
     let mut secrets = owner_secrets(service, spec, random_secret());
     secrets.extend([
-        (AUTHORITY, identity.authority_pem),
+        (AUTHORITY, root_ca_pem.to_string()),
+        (NODE_AUTHORITY, identity.authority_pem),
         (CERTIFICATE, identity.certificate_pem),
         (KEY, identity.key_pem),
         (REPLICATION_PASSWORD, random_secret()),
@@ -124,18 +122,19 @@ mod tests {
 
     #[test]
     fn workloads_can_bind_the_connection_but_not_the_private_keys() {
-        let secrets = generate(
-            &service(),
-            &spec(2),
-            Ipv4Addr::new(10, 0, 0, 254),
-            None,
-            None,
-        )
-        .unwrap();
+        let secrets = generate(&service(), &spec(2), "root", None, None).unwrap();
 
         let url = &secrets.iter().find(|(name, _)| *name == URL).unwrap().1;
-        assert!(url.contains("@orders.svc.00000000-0000-0000-0000-000000000002.internal:5432/app"));
-        for private in [KEY, REPLICATION_PASSWORD, REWIND_PASSWORD, BACKUP_CIPHER] {
+        assert!(
+            url.contains("@orders.00000000-0000-0000-0000-000000000002.db.csfx.internal:5432/app")
+        );
+        for private in [
+            SERVER_IDENTITY,
+            KEY,
+            REPLICATION_PASSWORD,
+            REWIND_PASSWORD,
+            BACKUP_CIPHER,
+        ] {
             assert!(!BINDABLE_SECRETS.contains(&private));
         }
         assert!(!secrets.iter().any(|(name, _)| *name == BACKUP_KEY));
