@@ -128,7 +128,6 @@ pub const SERVICE_ROLES: &[ServiceRole] = &[
             "agent_certificates",
             "agent_metrics",
             "agents",
-            "certificate_revocations",
             "failover_events",
             "invalid_jwt",
             "site_deployments",
@@ -142,7 +141,10 @@ pub const SERVICE_ROLES: &[ServiceRole] = &[
             "workloads",
         ],
         append: &[],
-        execute: &["ensure_vault_audit_partitions()"],
+        execute: &[
+            "ensure_vault_audit_partitions()",
+            "prune_certificate_revocations(timestamp)",
+        ],
         reads_everything: false,
     },
     ServiceRole {
