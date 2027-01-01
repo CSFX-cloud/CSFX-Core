@@ -21,12 +21,7 @@ pub fn effective_gateway_url(gateway_url: String) -> String {
 }
 
 pub fn join_ticket() -> Result<Option<join::JoinTicket>> {
-    let ticket = std::env::var("CSFX_JOIN")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .map(|value| join::JoinTicket::parse(&value))
-        .transpose()
-        .context("Invalid CSFX_JOIN")?;
+    let ticket = join::JoinTicket::from_env()?;
     if let Some(ticket) = &ticket {
         discard_foreign_registration(ticket)?;
     }

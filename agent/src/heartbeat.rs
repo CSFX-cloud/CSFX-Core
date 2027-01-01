@@ -4,7 +4,7 @@ use tracing::{error, info, warn};
 
 use crate::reconcile::Reconciler;
 use crate::system::{LiveMetricsCollector, SystemMetrics};
-use crate::{backoff, client, config, isolation, ssh_control, update_watch};
+use crate::{backoff, client, config, isolation, ssh_control, ssh_trust, update_watch};
 
 const FENCE_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 const HEARTBEAT_BACKOFF_CAP: Duration = Duration::from_secs(60);
@@ -78,7 +78,7 @@ impl Heartbeat {
         );
 
         if let Some(signed) = response.signed_ssh_trust.as_deref() {
-            ssh_control::apply_trust(signed).await;
+            ssh_trust::hand_over(signed).await;
         }
         if ssh_control::control_enabled() {
             ssh_control::apply(response.ssh_enabled).await;

@@ -40,6 +40,7 @@ pub mod runtime;
 pub mod server;
 pub mod spec;
 pub mod ssh_control;
+pub mod ssh_trust;
 pub mod start_tracker;
 pub mod state;
 pub mod storage_cleanup;
