@@ -155,6 +155,19 @@ async fn panicked_guests_are_reported_as_failed() {
 }
 
 #[tokio::test]
+async fn a_monitor_that_never_answers_is_given_up_on() {
+    let dir = temp_dir();
+    let socket = dir.join(QMP_SOCKET_NAME);
+    let _silent = tokio::net::UnixListener::bind(&socket).unwrap();
+
+    let started = std::time::Instant::now();
+    assert!(query_vm_status(&socket).await.is_none());
+
+    assert!(started.elapsed() < STATUS_QUERY_TIMEOUT * 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
 async fn balloon_target_is_clamped_to_the_minimum_memory() {
     let dir = temp_dir();
     let socket = dir.join(QMP_SOCKET_NAME);
