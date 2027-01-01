@@ -1,27 +1,5 @@
 [
   {
-    "sha": "1a1df97",
-    "date": "2026-11-06",
-    "lines": 78.46,
-    "crates": {
-      "agent": 74.42,
-      "api-gateway": 86.22,
-      "csfx-guest-init": 21.78,
-      "csfx-migrate": 0,
-      "csfx-updater": 43.77,
-      "entity": 17.68,
-      "failover-controller": 77.97,
-      "migration": 60.84,
-      "object-storage": 67.34,
-      "registry": 60.69,
-      "scheduler": 82.89,
-      "sdn-controller": 61.96,
-      "shared": 59.86,
-      "site-builder": 92.57,
-      "volume-manager": 90.19
-    }
-  },
-  {
     "sha": "eae4b46",
     "date": "2026-11-07",
     "lines": 78.15,
@@ -2408,6 +2386,31 @@
       "migration": 69.27,
       "object-storage": 64.99,
       "registry": 73.52,
+      "scheduler": 81.53,
+      "sdn-controller": 65.72,
+      "shared": 80.6,
+      "site-builder": 90.51,
+      "test-support": 98.67,
+      "volume-manager": 70.2
+    }
+  },
+  {
+    "sha": "e31daeb",
+    "date": "2027-01-01",
+    "lines": 76.19,
+    "crates": {
+      "agent": 68.69,
+      "agent-api": 100,
+      "api-gateway": 82.79,
+      "csfx-guest-init": 33.53,
+      "csfx-migrate": 0,
+      "csfx-release-notes": 77.05,
+      "csfx-updater": 45.15,
+      "entity": 28.79,
+      "failover-controller": 80.63,
+      "migration": 69.27,
+      "object-storage": 64.99,
+      "registry": 73.49,
       "scheduler": 81.53,
       "sdn-controller": 65.72,
       "shared": 80.6,
