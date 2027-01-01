@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tracing::{debug, info, warn};
 
 use super::site_registry::{SiteRegistry, SITE_IMAGE_HOST};
@@ -34,7 +34,7 @@ const ROOTFS_SIZE_MB: u64 = 2048;
 const MAX_LAYER_COUNT: usize = 128;
 const MAX_COMPRESSED_IMAGE_BYTES: u64 = ROOTFS_SIZE_MB * 1024 * 1024;
 const MAX_UNPACKED_IMAGE_BYTES: u64 = ROOTFS_SIZE_MB * 1024 * 1024;
-const MAX_CONFIG_BYTES: usize = 1024 * 1024;
+const MAX_CONFIG_BYTES: i64 = 1024 * 1024;
 const SOURCE_KEY_BYTES: usize = 8;
 const DIGEST_CACHE_TTL: Duration = Duration::from_secs(120);
 const GUEST_INIT_BINARY_PATH: &str = "/var/lib/csfx-agent/csfx-guest-init";
@@ -281,12 +281,16 @@ impl RootfsBuilder {
 
         info!(image = %image, digest = %digest, "Building rootfs image");
 
-        let (manifest, _, config) = self
+        let (manifest, _) = self
             .client
-            .pull_manifest_and_config(&reference, &auth)
+            .pull_image_manifest(&reference, &auth)
             .await
             .context("Failed to pull image manifest")?;
-        check_image_limits(&manifest, config.len())?;
+        check_image_limits(&manifest)?;
+        let mut config = Vec::new();
+        self.download_blob(&reference, &manifest.config, &mut config)
+            .await
+            .context("Failed to pull image config")?;
 
         let extract_dir = Path::new(ROOTFS_CACHE_DIR).join(format!("{}.extract", cache_key));
         if extract_dir.exists() {
@@ -336,43 +340,51 @@ impl RootfsBuilder {
         Ok(image_path)
     }
 
+    async fn download_blob(
+        &self,
+        reference: &Reference,
+        blob: &OciDescriptor,
+        target: &mut (impl AsyncWrite + Unpin),
+    ) -> Result<()> {
+        let mut stream = self
+            .client
+            .pull_blob_stream(reference, blob)
+            .await
+            .context("Failed to start blob download")?;
+        let mut received = 0u64;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.context("Failed to download image blob")?;
+            received += chunk.len() as u64;
+            anyhow::ensure!(
+                received <= blob.size.max(0) as u64,
+                "Blob exceeds its declared size digest={}",
+                blob.digest
+            );
+            target
+                .write_all(&chunk)
+                .await
+                .context("Failed to write image blob")?;
+        }
+        target.flush().await.context("Failed to flush image blob")
+    }
+
     async fn download_layer(
         &self,
         reference: &Reference,
         layer: &OciDescriptor,
         path: &Path,
     ) -> Result<()> {
-        let mut stream = self
-            .client
-            .pull_blob_stream(reference, layer)
-            .await
-            .context("Failed to start layer download")?;
         let mut file = tokio::fs::File::create(path)
             .await
             .context("Failed to create layer download file")?;
-        let mut received = 0u64;
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.context("Failed to download image layer")?;
-            received += chunk.len() as u64;
-            anyhow::ensure!(
-                received <= layer.size.max(0) as u64,
-                "Layer exceeds its declared size digest={}",
-                layer.digest
-            );
-            file.write_all(&chunk)
-                .await
-                .context("Failed to write layer download file")?;
-        }
-        file.flush()
-            .await
-            .context("Failed to flush layer download file")
+        self.download_blob(reference, layer, &mut file).await
     }
 
     async fn build_extracted_rootfs(
         &self,
         reference: &Reference,
         manifest: &OciImageManifest,
-        config: &str,
+        config: &[u8],
         extract_dir: &Path,
     ) -> Result<Ownership> {
         let bundle_dir = extract_dir.join(CONTAINER_BUNDLE_DIR);
@@ -406,7 +418,7 @@ impl RootfsBuilder {
             stage = "write_runtime_config",
             "Writing OCI runtime config.json"
         );
-        write_runtime_config(config.as_bytes(), &bundle_dir).await?;
+        write_runtime_config(config, &bundle_dir).await?;
 
         debug!(stage = "install_guest_init", "Installing guest-init binary");
         install_guest_init(extract_dir).await?;
@@ -421,15 +433,16 @@ impl RootfsBuilder {
     }
 }
 
-fn check_image_limits(manifest: &OciImageManifest, config_bytes: usize) -> Result<()> {
+fn check_image_limits(manifest: &OciImageManifest) -> Result<()> {
     anyhow::ensure!(
         manifest.layers.len() <= MAX_LAYER_COUNT,
         "Image has too many layers count={}",
         manifest.layers.len()
     );
     anyhow::ensure!(
-        config_bytes <= MAX_CONFIG_BYTES,
-        "Image config is too large bytes={config_bytes}"
+        manifest.config.size <= MAX_CONFIG_BYTES,
+        "Image config is too large bytes={}",
+        manifest.config.size
     );
     let mut total = 0u64;
     for layer in &manifest.layers {
