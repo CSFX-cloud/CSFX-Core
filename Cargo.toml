@@ -18,6 +18,7 @@ members = [
     "control-plane/shared/migration",
     "control-plane/shared/shared",
     "control-plane/shared/agent-api",
+    "control-plane/shared/tar-limits",
     "control-plane/shared/test-support",
 ]
 

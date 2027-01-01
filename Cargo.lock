@@ -1100,6 +1100,7 @@ dependencies = [
  "sha2 0.11.1",
  "sysinfo",
  "tar",
+ "tar-limits",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -4786,6 +4787,7 @@ dependencies = [
  "sha2 0.11.1",
  "shared",
  "tar",
+ "tar-limits",
  "thiserror 2.0.21",
  "tokio",
  "tower",
@@ -5201,6 +5203,14 @@ dependencies = [
  "filetime",
  "libc",
  "xattr",
+]
+
+[[package]]
+name = "tar-limits"
+version = "0.2.2"
+dependencies = [
+ "flate2",
+ "tar",
 ]
 
 [[package]]

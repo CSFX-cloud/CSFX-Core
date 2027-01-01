@@ -4,6 +4,7 @@ use super::ownership::Ownership;
 use super::runtime_spec::*;
 use super::*;
 use oci_spec::runtime::Capability;
+use std::convert::Infallible;
 use std::io::Write;
 
 #[test]
@@ -430,15 +431,17 @@ fn manifest_with_layers(sizes: &[i64], media_type: &str) -> OciImageManifest {
 fn image_limits_bound_layers_downloads_and_config() {
     let gzip = GZIP_LAYER_MEDIA_TYPES[0];
     let ok = manifest_with_layers(&[1024, 2048], gzip);
-    assert!(check_image_limits(&ok, 100).is_ok());
-    assert!(check_image_limits(&ok, MAX_CONFIG_BYTES + 1).is_err());
+    assert!(check_image_limits(&ok).is_ok());
+    let mut large_config = ok.clone();
+    large_config.config.size = MAX_CONFIG_BYTES + 1;
+    assert!(check_image_limits(&large_config).is_err());
     let huge = manifest_with_layers(&[MAX_COMPRESSED_IMAGE_BYTES as i64, 1], gzip);
-    assert!(check_image_limits(&huge, 100).is_err());
+    assert!(check_image_limits(&huge).is_err());
     let many = manifest_with_layers(&vec![1; MAX_LAYER_COUNT + 1], gzip);
-    assert!(check_image_limits(&many, 100).is_err());
-    assert!(check_image_limits(&manifest_with_layers(&[-1], gzip), 100).is_err());
+    assert!(check_image_limits(&many).is_err());
+    assert!(check_image_limits(&manifest_with_layers(&[-1], gzip)).is_err());
     let foreign = manifest_with_layers(&[1], "application/zip");
-    assert!(check_image_limits(&foreign, 100).is_err());
+    assert!(check_image_limits(&foreign).is_err());
 }
 
 #[test]
@@ -484,4 +487,46 @@ fn an_unresolvable_image_without_a_cache_keeps_the_original_error() {
     let error = cached_rootfs(&reference, "v-none", anyhow::anyhow!("registry down")).unwrap_err();
 
     assert_eq!(error.to_string(), "registry down");
+}
+
+async fn endless_registry() -> String {
+    let blob = || async {
+        let chunk = axum::body::Bytes::from_static(&[b'a'; 4096]);
+        let chunks = futures_util::stream::repeat_with(move || Ok::<_, Infallible>(chunk.clone()));
+        axum::body::Body::from_stream(chunks)
+    };
+    let router = axum::Router::new()
+        .route("/v2/", axum::routing::get(|| async {}))
+        .route("/v2/app/blobs/{digest}", axum::routing::get(blob));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    address
+}
+
+#[tokio::test]
+async fn blobs_larger_than_declared_are_refused_while_downloading() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let registry = endless_registry().await;
+    let builder = RootfsBuilder {
+        client: Client::new(ClientConfig {
+            protocol: ClientProtocol::Http,
+            ..Default::default()
+        }),
+        registry_mirror: None,
+        site_registry: None,
+    };
+    let reference: Reference = format!("{registry}/app:1").parse().unwrap();
+    let config = OciDescriptor {
+        digest: format!("sha256:{}", "0".repeat(64)),
+        size: MAX_CONFIG_BYTES,
+        ..Default::default()
+    };
+    let mut received = Vec::new();
+    let error = builder
+        .download_blob(&reference, &config, &mut received)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("declared size"), "{error:#}");
+    assert!(received.len() as i64 <= MAX_CONFIG_BYTES);
 }

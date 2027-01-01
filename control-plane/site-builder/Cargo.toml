@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 shared = { path = "../shared/shared" }
 entity = { path = "../shared/entity" }
+tar-limits = { path = "../shared/tar-limits" }
 
 tokio = { workspace = true, features = ["full"] }
 axum = { version = "0.8", features = ["macros"] }

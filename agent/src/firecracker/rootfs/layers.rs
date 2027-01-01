@@ -6,22 +6,6 @@ use std::path::{Component, Path, PathBuf};
 use super::ownership::{keep_owner_access, normalized, Ownership};
 use super::{WHITEOUT_OPAQUE_MARKER, WHITEOUT_PREFIX};
 
-pub(super) struct LimitedReader<R> {
-    inner: R,
-    remaining: u64,
-}
-
-impl<R: Read> Read for LimitedReader<R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let read = self.inner.read(buf)?;
-        self.remaining = self
-            .remaining
-            .checked_sub(read as u64)
-            .ok_or_else(|| std::io::Error::other("Unpacked image size limit exceeded"))?;
-        Ok(read)
-    }
-}
-
 pub(super) async fn extract_layer(
     archive_path: &Path,
     dest: &Path,
@@ -46,45 +30,45 @@ pub fn extract_layer_blocking(
     budget: u64,
     ownership: &mut Ownership,
 ) -> Result<u64> {
-    let decoder = LimitedReader {
-        inner: GzDecoder::new(gzip),
-        remaining: budget,
-    };
-    let mut archive = tar::Archive::new(decoder);
-    archive.set_preserve_ownerships(false);
-    archive.set_preserve_permissions(true);
-    let entries = archive.entries().context("Failed to read layer entries")?;
-    for entry in entries {
-        let mut entry = entry.context("Failed to read layer entry")?;
-        let path = entry.path().context("Invalid entry path")?.into_owned();
+    tar_limits::visit_entries(GzDecoder::new(gzip), budget, |entry| {
+        extract_entry(entry, dest, ownership)
+    })
+    .context("Failed to read layer entries")
+}
 
-        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            if name == WHITEOUT_OPAQUE_MARKER {
-                clear_opaque_directory(dest, &path)?;
-                ownership.forget_children(path.parent().unwrap_or_else(|| Path::new("")));
-                continue;
-            }
-            if let Some(deleted) = name.strip_prefix(WHITEOUT_PREFIX) {
-                apply_whiteout(dest, &path, deleted)?;
-                ownership.forget(&path.with_file_name(deleted));
-                continue;
-            }
+fn extract_entry(
+    entry: &mut tar::Entry<'_, impl Read>,
+    dest: &Path,
+    ownership: &mut Ownership,
+) -> Result<()> {
+    let path = entry.path().context("Invalid entry path")?.into_owned();
+
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        if name == WHITEOUT_OPAQUE_MARKER {
+            clear_opaque_directory(dest, &path)?;
+            ownership.forget_children(path.parent().unwrap_or_else(|| Path::new("")));
+            return Ok(());
         }
-
-        let unpacked = entry
-            .unpack_in(dest)
-            .with_context(|| format!("Failed to unpack {:?}", path))?;
-
-        if !unpacked {
-            anyhow::bail!("Refused to unpack unsafe layer entry path {:?}", path);
-        }
-        if !entry.header().entry_type().is_hard_link() {
-            ownership.record(&path, entry.header())?;
-            keep_owner_access(&dest.join(normalized(&path)))?;
+        if let Some(deleted) = name.strip_prefix(WHITEOUT_PREFIX) {
+            apply_whiteout(dest, &path, deleted)?;
+            ownership.forget(&path.with_file_name(deleted));
+            return Ok(());
         }
     }
 
-    Ok(budget - archive.into_inner().remaining)
+    entry.set_preserve_permissions(true);
+    let unpacked = entry
+        .unpack_in(dest)
+        .with_context(|| format!("Failed to unpack {:?}", path))?;
+
+    if !unpacked {
+        anyhow::bail!("Refused to unpack unsafe layer entry path {:?}", path);
+    }
+    if !entry.header().entry_type().is_hard_link() {
+        ownership.record(&path, entry.header())?;
+        keep_owner_access(&dest.join(normalized(&path)))?;
+    }
+    Ok(())
 }
 
 pub(super) fn resolve_directory_within(dest: &Path, relative: &Path) -> Result<PathBuf> {

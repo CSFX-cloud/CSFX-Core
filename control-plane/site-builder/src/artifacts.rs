@@ -6,12 +6,13 @@ use entity::{site_artifacts, SiteArtifacts};
 use flate2::read::GzDecoder;
 use sea_orm::{sea_query::OnConflict, DatabaseConnection, EntityTrait, PaginatorTrait, Set};
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{self, Read};
 use std::sync::Mutex;
 use uuid::Uuid;
 
 pub const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_STREAM_BYTES: u64 = 2 * MAX_UNPACKED_BYTES;
 
 #[derive(Clone)]
 pub struct Variant {
@@ -132,33 +133,30 @@ fn is_repository_metadata(name: &str) -> bool {
 }
 
 pub fn unpack(content: &[u8]) -> Result<Archive, ServiceError> {
-    let invalid = |error: std::io::Error| ServiceError::Archive(error.to_string());
-    let mut archive = tar::Archive::new(GzDecoder::new(content));
     let mut files = HashMap::new();
     let mut total: u64 = 0;
-    for entry in archive.entries().map_err(invalid)? {
-        let entry = entry.map_err(invalid)?;
+    tar_limits::visit_entries(GzDecoder::new(content), MAX_STREAM_BYTES, |entry| {
         if !entry.header().entry_type().is_file() {
-            continue;
+            return Ok(());
         }
-        let path = entry.path().map_err(invalid)?.into_owned();
-        let Some(name) = clean_path(&path) else {
-            return Err(ServiceError::Archive("unsafe path in archive".to_string()));
+        let Some(name) = clean_path(&entry.path()?) else {
+            return Err(io::Error::other("unsafe path in archive"));
         };
         if is_repository_metadata(&name) {
-            continue;
+            return Ok(());
         }
         let mut data = Vec::new();
         entry
             .take(MAX_UNPACKED_BYTES.saturating_sub(total) + 1)
-            .read_to_end(&mut data)
-            .map_err(invalid)?;
-        total += data.len() as u64;
+            .read_to_end(&mut data)?;
+        total += (name.len() + data.len()) as u64;
         if total > MAX_UNPACKED_BYTES {
-            return Err(ServiceError::Archive("archive is too large".to_string()));
+            return Err(io::Error::other("archive is too large"));
         }
         files.insert(name, Bytes::from(data));
-    }
+        Ok(())
+    })
+    .map_err(|error: io::Error| ServiceError::Archive(error.to_string()))?;
     Ok(Archive::new(files))
 }
 

@@ -1,0 +1,11 @@
+[package]
+name = "tar-limits"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tar = "0.4"
+
+[dev-dependencies]
+flate2 = "1"
