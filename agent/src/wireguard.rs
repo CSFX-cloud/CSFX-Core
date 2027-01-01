@@ -1,6 +1,5 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
 use tracing::{info, warn};
 
 use crate::cmd;
@@ -221,28 +220,13 @@ async fn list_peer_public_keys(iface: &str) -> Result<Vec<String>> {
 }
 
 async fn set_private_key(iface: &str, private_key_b64: &str) -> Result<()> {
-    let mut child = tokio::process::Command::new("wg")
-        .args(["set", iface, "private-key", "/dev/stdin"])
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .context("failed to spawn wg set private-key")?;
-
-    let mut stdin = child.stdin.take().context("failed to open wg stdin")?;
-    stdin
-        .write_all(private_key_b64.as_bytes())
-        .await
-        .context("failed to write private key to wg stdin")?;
-    drop(stdin);
-
-    let status = child
-        .wait()
-        .await
-        .context("failed to wait on wg set private-key")?;
-
-    if !status.success() {
-        anyhow::bail!("wg set private-key failed iface={}", iface);
-    }
-
+    let args = ["set", iface, "private-key", "/dev/stdin"];
+    let output = cmd::run_with_input("wg", &args, private_key_b64).await?;
+    anyhow::ensure!(
+        output.status.success(),
+        "wg set private-key failed iface={iface} stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     Ok(())
 }
 

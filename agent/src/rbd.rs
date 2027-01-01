@@ -5,6 +5,8 @@ use std::time::Duration;
 use tokio::process::Command;
 use tracing::info;
 
+use crate::cmd;
+
 pub use units::{grow_filesystem, grow_filesystem_in_unit, map_device, run_in_unit, unmap_device};
 
 mod local;
@@ -208,11 +210,7 @@ fn parse_showmapped(raw: &[u8]) -> Result<Vec<MappedImage>> {
 }
 
 pub async fn ensure_filesystem(device: &str, label: &str) -> Result<()> {
-    let probe = Command::new("blkid")
-        .args(["-p", device])
-        .output()
-        .await
-        .context("Failed to execute blkid")?;
+    let probe = cmd::run("blkid", &["-p", device]).await?;
 
     match probe.status.code() {
         Some(0) => return Ok(()),
