@@ -69,3 +69,13 @@ test('restores an unsigned export only after an explicit confirmation', async ({
 	expect((await request).postDataJSON()).toMatchObject({ scope: { kind: 'config', id: null }, allow_unverified: true });
 	await expect(page.getByText('Restore completed')).toBeVisible();
 });
+
+test('keeps the action menu on screen for a row at the bottom edge', async ({ page }) => {
+	await openBackups(page);
+	const trigger = page.getByRole('button', { name: 'Actions for export 3f7a0c52' });
+	const bounds = await trigger.boundingBox();
+	if (!bounds) throw new Error('action menu trigger is not rendered');
+	await page.setViewportSize({ width: 1280, height: Math.ceil(bounds.y + bounds.height) + 10 });
+	await trigger.click();
+	await expect(page.getByRole('menuitem', { name: 'Restore' })).toBeInViewport({ ratio: 1 });
+});
