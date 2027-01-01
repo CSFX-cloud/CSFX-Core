@@ -7,7 +7,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 
-use crate::common::{harness, recorded_requests, Harness};
+use crate::common::{harness, recorded_requests, Harness, PRESIGNED_URL};
 use crate::support_a::{
     insert_agent, insert_api_key, insert_group, insert_metrics, insert_volume, insert_workload,
     keyed, plain_harness, serve, update_agent, WorkloadSpec,
@@ -315,6 +315,14 @@ async fn self_workloads_include_group_cidr_and_skip_stopped() {
     let mut loose_spec = WorkloadSpec::new(group.id, Some(agent.id), "running");
     loose_spec.group_id = None;
     let loose = insert_workload(&harness.db, loose_spec).await;
+    let bucket_vm = insert_workload(
+        &harness.db,
+        WorkloadSpec::new(group.id, Some(agent.id), "running"),
+    )
+    .await;
+    let mut active: workloads::ActiveModel = bucket_vm.clone().into();
+    active.image = Set(format!("bucket://{}/os.iso", Uuid::new_v4()));
+    active.update(&harness.db).await.unwrap();
     let stopped = insert_workload(
         &harness.db,
         WorkloadSpec::new(group.id, Some(agent.id), "running"),
@@ -334,10 +342,13 @@ async fn self_workloads_include_group_cidr_and_skip_stopped() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let rows = rows.as_array().unwrap();
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
     let find = |id: Uuid| rows.iter().find(|row| row["id"] == id.to_string()).unwrap();
     assert_eq!(find(grouped.id)["resource_group_cidr"], group.internal_cidr);
     assert!(find(loose.id)["resource_group_cidr"].is_null());
+    assert_eq!(find(grouped.id)["image_from_bucket"], false);
+    assert_eq!(find(bucket_vm.id)["image_from_bucket"], true);
+    assert_eq!(find(bucket_vm.id)["image"], PRESIGNED_URL);
 }
 
 #[tokio::test]

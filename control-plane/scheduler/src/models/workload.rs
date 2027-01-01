@@ -222,6 +222,9 @@ impl CreateWorkloadRequest {
         {
             return Err(format!("replicas must be between 1 and {}", MAX_REPLICAS));
         }
+        if self.runtime_class == RuntimeClass::Vm {
+            shared::validate::vm_image(&self.image)?;
+        }
         self.validate_vm_config()?;
         self.validate_bucket_permissions()?;
         if self
@@ -480,6 +483,15 @@ mod tests {
         equal.cpu_limit_millicores = Some(100);
         equal.memory_limit_bytes = Some(1024);
         assert!(equal.validate().is_ok());
+    }
+
+    #[test]
+    fn only_virtual_machines_restrict_their_image_source() {
+        let mut request = request();
+        request.runtime_class = RuntimeClass::Vm;
+        assert!(request.validate().unwrap_err().contains("vm image"));
+        request.image = "https://releases.example.com/os.iso".to_string();
+        assert!(request.validate().is_ok());
     }
 
     #[test]

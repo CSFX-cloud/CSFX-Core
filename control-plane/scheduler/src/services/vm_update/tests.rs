@@ -56,6 +56,25 @@ fn the_architecture_cannot_change() {
 }
 
 #[test]
+fn the_iso_checksum_survives_edits_that_keep_the_image() {
+    let checksum = |value: &str| VmConfig {
+        iso_sha256: Some(value.to_string()),
+        ..Default::default()
+    };
+    let unset = VmConfig::default();
+    let stored = Some(checksum("old"));
+    assert_eq!(
+        iso_checksum(stored.clone(), &unset, false).as_deref(),
+        Some("old")
+    );
+    assert_eq!(iso_checksum(stored.clone(), &unset, true), None);
+    assert_eq!(
+        iso_checksum(stored, &checksum("new"), false).as_deref(),
+        Some("new")
+    );
+}
+
+#[test]
 fn capacity_counts_only_the_growth_beyond_the_current_size() {
     assert!(!exceeds(2, 4, Some(6)));
     assert!(exceeds(1, 4, Some(6)));

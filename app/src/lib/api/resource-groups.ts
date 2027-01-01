@@ -177,6 +177,7 @@ export interface VmConfig {
     nic_model?: string;
     guest_ip?: string | null;
     extra_nics?: { ip: string | null }[];
+    iso_sha256?: string;
 }
 
 export interface CreateWorkloadRequest {

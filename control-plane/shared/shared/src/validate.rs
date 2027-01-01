@@ -1,3 +1,4 @@
+use crate::images::bucket_image_reference;
 use public_address::is_public_host;
 use reqwest::Url;
 
@@ -26,6 +27,17 @@ pub fn repo_url(value: &str) -> Result<(), &'static str> {
 
 fn has_credentials(url: &Url) -> bool {
     !url.username().is_empty() || url.password().is_some()
+}
+
+pub fn vm_image(value: &str) -> Result<(), &'static str> {
+    let is_public_download = |url: Url| {
+        url.scheme() == "https"
+            && !has_credentials(&url)
+            && url.host_str().is_some_and(is_public_host)
+    };
+    (bucket_image_reference(value).is_some() || Url::parse(value).is_ok_and(is_public_download))
+        .then_some(())
+        .ok_or("vm image must be a bucket object or a public https url without credentials")
 }
 
 pub fn repo_url_syntax(value: &str) -> Result<(), &'static str> {
@@ -147,6 +159,28 @@ mod tests {
             "https://token@github.com/org/repo",
         ] {
             assert!(repo_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn vm_images_are_bucket_objects_or_public_https_urls() {
+        let bucket = format!("bucket://{}/disk.iso", uuid::Uuid::nil());
+        for good in [bucket.as_str(), "https://releases.example.com/os.iso"] {
+            assert!(vm_image(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "",
+            "os.iso",
+            "bucket://nope/disk.iso",
+            "http://releases.example.com/os.iso",
+            "file:///etc/passwd",
+            "https://user:pass@example.com/os.iso",
+            "https://localhost/os.iso",
+            "https://169.254.169.254/latest",
+            "https://0x7f.1/os.iso",
+            "https://[::ffff:10.0.0.1]/os.iso",
+        ] {
+            assert!(vm_image(bad).is_err(), "{bad}");
         }
     }
 

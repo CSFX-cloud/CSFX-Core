@@ -14,9 +14,9 @@ pub async fn resolve_bucket_image(
     state: &AppState,
     headers: &HeaderMap,
     workload: &mut workloads::Model,
-) {
+) -> bool {
     let Some((bucket_id, key)) = bucket_image_reference(&workload.image) else {
-        return;
+        return false;
     };
     let key = utf8_percent_encode(key, KEY_ENCODE_SET);
     let path = presign_path(
@@ -31,6 +31,7 @@ pub async fn resolve_bucket_image(
         Ok((status, Some(body))) if status.is_success() => {
             if let Some(url) = body["url"].as_str() {
                 workload.image = url.to_string();
+                return true;
             }
         }
         Ok((status, _)) => {
@@ -40,4 +41,5 @@ pub async fn resolve_bucket_image(
             tracing::warn!(workload = %workload.id, bucket = %bucket_id, error = %error, "failed to presign bucket image");
         }
     }
+    false
 }
