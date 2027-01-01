@@ -9,7 +9,6 @@ use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode};
 use axum::routing::any;
 use axum::{Json, Router};
-use base64::Engine;
 use http_body_util::BodyExt;
 use migration::{Migrator, MigratorTrait};
 use sea_orm::{
@@ -324,19 +323,6 @@ impl Harness {
     }
 }
 
-pub fn encrypt_password(public_key_pem: &str, password: &str) -> String {
-    use rsa::pkcs1::DecodeRsaPublicKey;
-    use rsa::rand_core::OsRng;
-    use rsa::sha2::Sha256;
-    use rsa::{Oaep, RsaPublicKey};
-
-    let key = RsaPublicKey::from_pkcs1_pem(public_key_pem).unwrap();
-    let encrypted = key
-        .encrypt(&mut OsRng, Oaep::new::<Sha256>(), password.as_bytes())
-        .unwrap();
-    base64::engine::general_purpose::STANDARD.encode(encrypted)
-}
-
 impl Harness {
     pub async fn limited_token(&self) -> String {
         let role_id = create_role(&self.db, self.org_id).await;
@@ -380,11 +366,6 @@ impl Harness {
             .unwrap()
             .expect("permission must be seeded")
             .id
-    }
-
-    pub async fn encrypted(&self, password: &str) -> String {
-        let (_, body) = self.send(Method::GET, "/api/public-key", None, None).await;
-        encrypt_password(body["public_key"].as_str().unwrap(), password)
     }
 
     pub async fn user_with_token(&self) -> (Uuid, String, String) {

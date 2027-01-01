@@ -9,12 +9,7 @@ pub async fn initialize_database(
 ) -> Result<uuid::Uuid, Box<dyn std::error::Error>> {
     tracing::info!("Initializing database with default data...");
 
-    // 1. Create RSA key pair if not exists
-    crate::auth_service::AuthService::new(db.clone())
-        .get_or_create_rsa_key("main")
-        .await?;
-
-    // 2. Create default organization
+    // 1. Create default organization
     let default_org_exists = Organization::find()
         .order_by_asc(organization::Column::CreatedAt)
         .one(db)
@@ -41,7 +36,7 @@ pub async fn initialize_database(
         org_id
     };
 
-    // 3. Create default permissions
+    // 2. Create default permissions
     let permissions_to_create = vec![
         (
             "organization.view",
@@ -259,7 +254,7 @@ pub async fn initialize_database(
 
     inherit_vault_permissions(db, &permission_map, &created_permissions).await?;
 
-    // 4. Create default roles
+    // 3. Create default roles
     let admin_role_exists = Role::find()
         .filter(role::Column::Name.eq("Admin"))
         .filter(role::Column::OrganizationId.eq(default_org_id))
@@ -316,7 +311,7 @@ pub async fn initialize_database(
         );
     }
 
-    // 4b. Create Operator role
+    // 3b. Create Operator role
     let operator_role_exists = Role::find()
         .filter(role::Column::Name.eq("Operator"))
         .filter(role::Column::OrganizationId.eq(default_org_id))
@@ -376,7 +371,7 @@ pub async fn initialize_database(
         tracing::info!("Operator role created");
     }
 
-    // 4c. Create Viewer role
+    // 3c. Create Viewer role
     let viewer_role_exists = Role::find()
         .filter(role::Column::Name.eq("Viewer"))
         .filter(role::Column::OrganizationId.eq(default_org_id))

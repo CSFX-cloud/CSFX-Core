@@ -1,20 +1,17 @@
-use api_gateway::auth::crypto::{
-    decrypt_password, hash_password, is_legacy_hash, verify_password, RsaKeyPair,
-};
+use api_gateway::auth::crypto::{hash_password, is_legacy_hash, verify_password};
 use api_gateway::auth::jwt::{
     create_ticket, verify_ticket, EXEC_PURPOSE, NODE_METRICS_PURPOSE, SERIAL_PURPOSE, VNC_PURPOSE,
 };
 use api_gateway::auth::rate_limit::{JwtOrIpKeyExtractor, RateLimitKey};
-use api_gateway::auth_service::AuthService;
 use api_gateway::rbac_service::RbacService;
 use api_gateway::{init, recovery, tls, vault_service, vault_store, vip};
 use axum::http::{Method, Request, StatusCode};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use tower_governor::key_extractor::KeyExtractor;
 use uuid::Uuid;
 
-use crate::common::{create_role, create_user, encrypt_password, harness};
+use crate::common::{create_role, create_user, harness};
 use crate::support_b::{full_harness, full_state, resource_group};
 
 #[tokio::test]
@@ -169,7 +166,7 @@ fn tickets_are_bound_to_their_purpose() {
 }
 
 #[tokio::test]
-async fn passwords_and_rsa_round_trip() {
+async fn password_hashes_round_trip() {
     let hashed = hash_password("hunter2-hunter2").await.unwrap();
     assert!(!is_legacy_hash(&hashed));
     assert!(verify_password("hunter2-hunter2", "", &hashed)
@@ -185,21 +182,6 @@ async fn passwords_and_rsa_round_trip() {
     assert!(!verify_password(&long_password[..99], "", &hashed)
         .await
         .unwrap());
-
-    let pair = RsaKeyPair::generate().await.unwrap();
-    let encrypted = encrypt_password(&pair.public_key, "secret-value");
-    assert_eq!(
-        decrypt_password(&encrypted, &pair).await.unwrap(),
-        "secret-value"
-    );
-    assert_eq!(
-        RsaKeyPair::from_private_key(&pair.private_key)
-            .unwrap()
-            .public_key,
-        pair.public_key
-    );
-    assert!(decrypt_password("not-base64!", &pair).await.is_err());
-    assert!(RsaKeyPair::from_private_key("garbage").is_err());
 }
 
 #[test]
@@ -375,31 +357,6 @@ async fn pending_resource_group_deletions_are_completed_by_the_job() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     panic!("resource group was not removed by the deletion job");
-}
-
-#[tokio::test]
-#[ignore = "requires postgres via DATABASE_URL"]
-async fn concurrent_key_creation_yields_one_row_and_one_key() {
-    let harness = harness().await;
-    let name = format!("race-{}", Uuid::new_v4().simple());
-    let handles: Vec<_> = (0..4)
-        .map(|_| {
-            let service = AuthService::new(harness.db.clone());
-            let name = name.clone();
-            tokio::spawn(async move { service.get_or_create_rsa_key(&name).await.unwrap() })
-        })
-        .collect();
-    let mut public_keys = Vec::new();
-    for handle in handles {
-        public_keys.push(handle.await.unwrap().public_key.clone());
-    }
-    let rows = entity::Key::find()
-        .filter(entity::key::Column::Name.eq(name))
-        .count(&harness.db)
-        .await
-        .unwrap();
-    assert_eq!(rows, 1);
-    assert!(public_keys.windows(2).all(|pair| pair[0] == pair[1]));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

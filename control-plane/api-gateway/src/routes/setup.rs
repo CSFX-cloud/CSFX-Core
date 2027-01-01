@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 
 use crate::{
     auth::jwt::create_jwt,
-    auth_service::AuthService,
     console_pin,
     routes::users::{session_parts, AuthResponse},
     setup::{
@@ -34,8 +33,8 @@ pub struct SetupRequest {
     pub setup_code: String,
     pub organization_name: String,
     pub admin_email: String,
-    pub encrypted_password: String,
-    pub encrypted_console_pin: String,
+    pub password: String,
+    pub console_pin: String,
 }
 
 #[derive(Deserialize)]
@@ -121,17 +120,6 @@ fn verify_setup_code(provided: &str) -> Result<(), SetupError> {
     Err(SetupError::InvalidCode)
 }
 
-async fn decrypt_field(
-    auth_service: &AuthService,
-    encrypted: &str,
-    field: &str,
-) -> Result<String, ApiError> {
-    auth_service
-        .decrypt_client_password(encrypted)
-        .await
-        .map_err(|_| error_response(StatusCode::BAD_REQUEST, &format!("invalid {field} payload")))
-}
-
 pub async fn submit_setup(
     State(state): State<AppState>,
     Json(request): Json<SetupRequest>,
@@ -140,21 +128,17 @@ pub async fn submit_setup(
         return Err(map_setup_error(SetupError::AlreadyCompleted));
     }
     verify_setup_code(&request.setup_code).map_err(map_setup_error)?;
-    let auth_service = AuthService::new(state.db_conn.clone());
-    let password = decrypt_field(&auth_service, &request.encrypted_password, "password").await?;
-    let console_pin =
-        decrypt_field(&auth_service, &request.encrypted_console_pin, "console pin").await?;
     let admin_email = request.admin_email.trim().to_string();
     let input = SetupInput {
         organization_name: request.organization_name,
         admin_email: admin_email.clone(),
-        password,
-        console_pin: console_pin.clone(),
+        password: request.password,
+        console_pin: request.console_pin.clone(),
     };
     let admin_id = complete_setup(&state.db_conn, input)
         .await
         .map_err(map_setup_error)?;
-    let recovery_key = provision_console_pin(console_pin).await?;
+    let recovery_key = provision_console_pin(request.console_pin).await?;
     tracing::info!(target: "csfx::audit", event = "setup.completed", admin = %admin_email);
     let token = create_jwt(admin_id, admin_email).map_err(internal_error)?;
     let (cookie, session) = session_parts(token, false, false)

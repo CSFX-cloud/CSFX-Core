@@ -185,7 +185,6 @@ dependencies = [
  "regex",
  "reqwest",
  "ring",
- "rsa 0.9.10",
  "rustls",
  "sea-orm",
  "serde",

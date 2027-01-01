@@ -17,8 +17,8 @@ use crate::{auth::rbac::AuthenticatedUser, auth_service::AuthService, AppState};
 pub struct LoginRequest {
     /// Username for login
     pub username: String,
-    /// RSA encrypted password
-    pub encrypted_password: String,
+    /// Password
+    pub password: String,
     /// Optional 2FA code
     pub two_factor_code: Option<String>,
 }
@@ -35,12 +35,6 @@ pub struct AuthResponse {
     pub two_factor_enabled: bool,
     /// Whether the user must change their password
     pub force_password_change: bool,
-}
-
-#[derive(Serialize, ToSchema)]
-pub struct PublicKeyResponse {
-    /// RSA public key in PEM format
-    pub public_key: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -75,9 +69,7 @@ pub fn users_routes() -> Router<AppState> {
 
 // Define the public, unauthenticated routes for the users module
 pub fn public_users_routes() -> Router<AppState> {
-    Router::new()
-        .route("/login", post(login_user))
-        .route("/public-key", get(get_public_key))
+    Router::new().route("/login", post(login_user))
 }
 
 const SESSION_COOKIE: &str = "auth_token";
@@ -151,11 +143,7 @@ pub async fn login_user(
     let username = payload.username.clone();
 
     match auth_service
-        .login_user(
-            payload.username,
-            payload.encrypted_password,
-            payload.two_factor_code,
-        )
+        .login_user(payload.username, payload.password, payload.two_factor_code)
         .await
     {
         Ok((token, two_factor_enabled, force_password_change)) => {
@@ -221,30 +209,6 @@ pub async fn logout_user(
         )),
         Err(err) => {
             tracing::error!("Logout failed: {}", err);
-            Err(StatusCode::INTERNAL_SERVER_ERROR)
-        }
-    }
-}
-
-/// Get RSA public key for encryption
-#[utoipa::path(
-    get,
-    path = "/api/public-key",
-    responses(
-        (status = 200, description = "Public key retrieved successfully", body = PublicKeyResponse),
-        (status = 500, description = "Internal server error")
-    ),
-    tag = "Encryption"
-)]
-pub async fn get_public_key(
-    State(state): State<AppState>,
-) -> Result<Json<PublicKeyResponse>, StatusCode> {
-    let auth_service = AuthService::new(state.db_conn.clone());
-
-    match auth_service.get_public_key("main").await {
-        Ok(public_key) => Ok(Json(PublicKeyResponse { public_key })),
-        Err(err) => {
-            tracing::error!("Failed to get public key: {}", err);
             Err(StatusCode::INTERNAL_SERVER_ERROR)
         }
     }

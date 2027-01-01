@@ -49,8 +49,8 @@ async fn submit(
         "setup_code": code,
         "organization_name": organization,
         "admin_email": "owner@csfx.test",
-        "encrypted_password": harness.encrypted(password).await,
-        "encrypted_console_pin": harness.encrypted(pin).await,
+        "password": password,
+        "console_pin": pin,
     });
     let response = raw(harness, Method::POST, "/api/setup", &[], Some(body)).await;
     (response.status, response.body)
@@ -120,7 +120,7 @@ async fn setup_validates_code_and_input_before_completing() {
     .await;
     let blank = submit(&harness, SETUP_CODE, "long-enough-password", "123456", "  ").await;
     let short = submit(&harness, SETUP_CODE, "short", "123456", "Org").await;
-    let undecryptable = json!({
+    let legacy_payload = json!({
         "setup_code": SETUP_CODE, "organization_name": "Org", "admin_email": "a@b.co",
         "encrypted_password": "not-base64", "encrypted_console_pin": "x",
     });
@@ -129,7 +129,7 @@ async fn setup_validates_code_and_input_before_completing() {
         Method::POST,
         "/api/setup",
         &[],
-        Some(undecryptable),
+        Some(legacy_payload),
     )
     .await;
 
@@ -147,7 +147,7 @@ async fn setup_validates_code_and_input_before_completing() {
     assert_eq!(wrong.0, StatusCode::UNAUTHORIZED);
     assert_eq!(blank.0, StatusCode::BAD_REQUEST);
     assert_eq!(short.0, StatusCode::BAD_REQUEST);
-    assert_eq!(broken.status, StatusCode::BAD_REQUEST);
+    assert_eq!(broken.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(wrong_join, StatusCode::UNAUTHORIZED);
     assert_eq!(bad_join, StatusCode::BAD_REQUEST);
     assert_eq!(good_join, StatusCode::ACCEPTED);

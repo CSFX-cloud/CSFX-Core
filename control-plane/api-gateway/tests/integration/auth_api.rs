@@ -42,18 +42,15 @@ fn current_code(secret: &str, username: &str) -> String {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn public_key_is_served_without_authentication() {
+async fn health_probe_of_older_updaters_still_succeeds() {
     let harness = harness().await;
 
     let (status, body) = harness
         .send(Method::GET, "/api/public-key", None, None)
         .await;
 
-    assert_eq!(status, StatusCode::OK);
-    assert!(body["public_key"]
-        .as_str()
-        .unwrap()
-        .contains("RSA PUBLIC KEY"));
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(body.is_null());
 }
 
 #[tokio::test]
@@ -78,14 +75,14 @@ async fn profile_requires_a_valid_token() {
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn login_issues_a_session_token() {
     let harness = harness().await;
-    let encrypted = harness.encrypted(ADMIN_PASSWORD).await;
+    let encrypted = ADMIN_PASSWORD.to_string();
 
     let (status, body) = harness
         .send(
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": harness.admin_name, "encrypted_password": encrypted})),
+            Some(json!({"username": harness.admin_name, "password": encrypted})),
         )
         .await;
 
@@ -114,14 +111,14 @@ async fn login_upgrades_legacy_bcrypt_hashes() {
     legacy.password = Set(bcrypt::hash(format!("{ADMIN_PASSWORD}legacy-salt"), 4).unwrap());
     legacy.salt = Set("legacy-salt".to_string());
     let legacy = legacy.update(&harness.db).await.unwrap();
-    let wrong = harness.encrypted("not-the-password").await;
-    let right = harness.encrypted(ADMIN_PASSWORD).await;
+    let wrong = "not-the-password".to_string();
+    let right = ADMIN_PASSWORD.to_string();
     let login = |password: &str| {
         harness.send(
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": name, "encrypted_password": password})),
+            Some(json!({"username": name, "password": password})),
         )
     };
 
@@ -142,15 +139,15 @@ async fn login_upgrades_legacy_bcrypt_hashes() {
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn login_rejects_bad_credentials() {
     let harness = harness().await;
-    let wrong = harness.encrypted("not-the-password").await;
-    let right = harness.encrypted(ADMIN_PASSWORD).await;
+    let wrong = "not-the-password".to_string();
+    let right = ADMIN_PASSWORD.to_string();
 
     let (status, _) = harness
         .send(
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": harness.admin_name, "encrypted_password": wrong})),
+            Some(json!({"username": harness.admin_name, "password": wrong})),
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -160,20 +157,10 @@ async fn login_rejects_bad_credentials() {
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": "nobody", "encrypted_password": right})),
+            Some(json!({"username": "nobody", "password": right})),
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    let (status, _) = harness
-        .send(
-            Method::POST,
-            "/api/login",
-            None,
-            Some(json!({"username": harness.admin_name, "encrypted_password": "###"})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
 }
 
 #[tokio::test]
@@ -184,9 +171,9 @@ async fn two_factor_lifecycle_gates_login() {
     let call = |method, uri: &'static str, body| {
         harness.send(method, uri, Some(token.as_str()), Some(body))
     };
-    let encrypted = harness.encrypted(ADMIN_PASSWORD).await;
+    let encrypted = ADMIN_PASSWORD.to_string();
 
-    for password in [String::new(), harness.encrypted("wrong-password").await] {
+    for password in [String::new(), "wrong-password".to_string()] {
         let (status, _) = call(
             Method::POST,
             "/api/2fa/setup",
@@ -222,7 +209,7 @@ async fn two_factor_lifecycle_gates_login() {
             None,
             Some(json!({
                 "username": name,
-                "encrypted_password": encrypted,
+                "password": encrypted,
                 "two_factor_code": code
             })),
         )
@@ -295,10 +282,10 @@ async fn password_change_replaces_credentials() {
     let harness = harness().await;
     let (id, name, token) = harness.user_with_token().await;
     let stale_token = token_issued_at(id, &name, chrono::Utc::now().timestamp() - 60);
-    let old = harness.encrypted(ADMIN_PASSWORD).await;
-    let new = harness.encrypted("a-brand-new-secret").await;
+    let old = ADMIN_PASSWORD.to_string();
+    let new = "a-brand-new-secret".to_string();
 
-    let wrong = harness.encrypted("wrong-old-password").await;
+    let wrong = "wrong-old-password".to_string();
     for rejected in [wrong, String::new()] {
         let (status, _) = harness
             .send(
@@ -327,7 +314,7 @@ async fn password_change_replaces_credentials() {
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": name, "encrypted_password": encrypted})),
+            Some(json!({"username": name, "password": encrypted})),
         )
     };
     assert_eq!(login(old).await.0, StatusCode::UNAUTHORIZED);
@@ -349,9 +336,9 @@ async fn email_and_gravatar_updates_are_persisted() {
     let harness = harness().await;
     let (_, _, token) = harness.user_with_token().await;
     let address = format!("{}@csfx.test", uuid::Uuid::new_v4().simple());
-    let password = harness.encrypted(ADMIN_PASSWORD).await;
+    let password = ADMIN_PASSWORD.to_string();
 
-    for rejected in [String::new(), harness.encrypted("wrong-password").await] {
+    for rejected in [String::new(), "wrong-password".to_string()] {
         let (status, _) = harness
             .send(
                 Method::POST,

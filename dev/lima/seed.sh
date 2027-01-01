@@ -30,32 +30,10 @@ response_status() {
   tail -n 1
 }
 
-fetch_public_key() {
-  local key_file="$1" attempt
-  for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    curl -skf "$API/api/public-key" | jq -er .public_key > "$key_file" 2> /dev/null && return 0
-    log WARN "public key unavailable attempt=$attempt"
-    sleep 3
-  done
-  rm -f "$key_file"
-  die "public key fetch failed api=$API"
-}
-
-encrypt() {
-  local key_file
-  key_file="$(mktemp)"
-  until curl -skf -m 5 "$API/api/public-key" | jq -er .public_key > "$key_file"; do
-    sleep 3
-  done
-  printf '%s' "$1" | openssl pkeyutl -encrypt -pubin -inkey "$key_file" \
-    -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 | base64 | tr -d '\n'
-  rm -f "$key_file"
-}
-
 login() {
   local reply
-  reply="$(request POST /api/login "$(jq -n --arg user "$CSFX_ADMIN_EMAIL" --arg password "$(encrypt "$CSFX_ADMIN_PASSWORD")" \
-    '{username: $user, encrypted_password: $password}')")"
+  reply="$(request POST /api/login "$(jq -n --arg user "$CSFX_ADMIN_EMAIL" --arg password "$CSFX_ADMIN_PASSWORD" \
+    '{username: $user, password: $password}')")"
   [ "$(echo "$reply" | response_status)" = 200 ] || die "login failed user=$CSFX_ADMIN_EMAIL"
   TOKEN="$(echo "$reply" | response_body | jq -r .token)"
 }
@@ -64,10 +42,10 @@ setup() {
   local reply status
   reply="$(request POST /api/setup "$(jq -n \
     --arg code "$CSFX_SETUP_CODE" \
-    --arg password "$(encrypt "$CSFX_ADMIN_PASSWORD")" \
-    --arg pin "$(encrypt "$CSFX_CONSOLE_PIN")" \
+    --arg password "$CSFX_ADMIN_PASSWORD" \
+    --arg pin "$CSFX_CONSOLE_PIN" \
     --arg email "$CSFX_ADMIN_EMAIL" \
-    '{setup_code: $code, organization_name: "CSFX Dev", admin_email: $email, encrypted_password: $password, encrypted_console_pin: $pin}')")"
+    '{setup_code: $code, organization_name: "CSFX Dev", admin_email: $email, password: $password, console_pin: $pin}')")"
   status="$(echo "$reply" | response_status)"
   case "$status" in
     201) log INFO "setup completed email=$CSFX_ADMIN_EMAIL" ;;

@@ -53,7 +53,6 @@ tracing-subscriber = { workspace = true }
 jsonwebtoken = { workspace = true }
 argon2 = { workspace = true }
 bcrypt = { workspace = true }
-rsa = { workspace = true }
 totp-rs = { workspace = true }
 
 # Utilities
