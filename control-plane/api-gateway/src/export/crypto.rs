@@ -213,8 +213,8 @@ pub struct Encryptor {
 }
 
 impl Encryptor {
-    fn seal(&mut self, chunk: &[u8], last: bool) -> Result<Vec<u8>, CryptoError> {
-        let nonce = nonce(&self.prefix, self.counter, last);
+    fn seal(&mut self, chunk: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        let nonce = nonce(&self.prefix, self.counter, self.buffer.is_empty());
         self.counter = self.counter.checked_add(1).ok_or(CryptoError::Parameters)?;
         self.cipher
             .encrypt(Nonce::from_slice(&nonce), payload(chunk, &self.context))
@@ -226,14 +226,14 @@ impl Encryptor {
         let mut out = Vec::new();
         while self.buffer.len() > CHUNK_SIZE {
             let chunk: Vec<u8> = self.buffer.drain(..CHUNK_SIZE).collect();
-            out.extend(self.seal(&chunk, false)?);
+            out.extend(self.seal(&chunk)?);
         }
         Ok(out)
     }
 
     pub fn finish(mut self) -> Result<Vec<u8>, CryptoError> {
         let chunk = std::mem::take(&mut self.buffer);
-        self.seal(&chunk, true)
+        self.seal(&chunk)
     }
 }
 
@@ -246,9 +246,9 @@ pub struct Decryptor {
 }
 
 impl Decryptor {
-    fn open(&mut self, chunk: &[u8], last: bool) -> Result<Vec<u8>, CryptoError> {
+    fn open(&mut self, chunk: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let prefix = self.prefix.ok_or(CryptoError::Corrupt)?;
-        let nonce = nonce(&prefix, self.counter, last);
+        let nonce = nonce(&prefix, self.counter, self.buffer.is_empty());
         self.counter = self.counter.checked_add(1).ok_or(CryptoError::Corrupt)?;
         self.cipher
             .decrypt(Nonce::from_slice(&nonce), payload(chunk, &self.context))
@@ -274,14 +274,14 @@ impl Decryptor {
         let mut out = Vec::new();
         while self.prefix.is_some() && self.buffer.len() > CHUNK_SIZE + TAG_LENGTH {
             let chunk: Vec<u8> = self.buffer.drain(..CHUNK_SIZE + TAG_LENGTH).collect();
-            out.extend(self.open(&chunk, false)?);
+            out.extend(self.open(&chunk)?);
         }
         Ok(out)
     }
 
     pub fn finish(mut self) -> Result<Vec<u8>, CryptoError> {
         let chunk = std::mem::take(&mut self.buffer);
-        self.open(&chunk, true)
+        self.open(&chunk)
     }
 }
 
