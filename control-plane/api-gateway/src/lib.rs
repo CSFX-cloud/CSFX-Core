@@ -56,14 +56,13 @@ pub mod workload_images;
 pub mod workload_secrets;
 pub mod zone_cert;
 
-use routes::users::{AuthResponse, LoginRequest, PublicKeyResponse, UserProfileResponse};
+use routes::users::{AuthResponse, LoginRequest, UserProfileResponse};
 
 #[derive(OpenApi)]
 #[openapi(
     paths(
         routes::users::login_user,
         routes::users::logout_user,
-        routes::users::get_public_key,
         routes::users::get_user_profile,
         routes::users::validate_session,
         routes::users::setup_2fa,
@@ -76,13 +75,11 @@ use routes::users::{AuthResponse, LoginRequest, PublicKeyResponse, UserProfileRe
         schemas(
             LoginRequest,
             AuthResponse,
-            PublicKeyResponse,
             UserProfileResponse,
         )
     ),
     tags(
         (name = "Authentication", description = "User authentication and session management"),
-        (name = "Encryption", description = "RSA public key for password encryption"),
         (name = "Agents", description = "Agent listing and metrics"),
         (name = "Volumes", description = "Volume lifecycle management (proxied to volume-manager)"),
         (name = "Workloads", description = "Workload scheduling (proxied to scheduler)"),

@@ -28,7 +28,7 @@ async fn expire_lock(harness: &Harness, id: uuid::Uuid) {
 }
 
 async fn login(harness: &Harness, name: &str, encrypted: &str, code: Option<&str>) -> StatusCode {
-    let body = json!({"username": name, "encrypted_password": encrypted, "two_factor_code": code});
+    let body = json!({"username": name, "password": encrypted, "two_factor_code": code});
     let peer = format!(
         "10.1.{}.{}:4000",
         rand::random::<u8>(),
@@ -77,18 +77,15 @@ fn current_code(secret: &str, username: &str) -> String {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn public_key_is_served_without_authentication() {
+async fn health_probe_of_older_updaters_still_succeeds() {
     let harness = harness().await;
 
     let (status, body) = harness
         .send(Method::GET, "/api/public-key", None, None)
         .await;
 
-    assert_eq!(status, StatusCode::OK);
-    assert!(body["public_key"]
-        .as_str()
-        .unwrap()
-        .contains("RSA PUBLIC KEY"));
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(body.is_null());
 }
 
 #[tokio::test]
@@ -113,14 +110,14 @@ async fn profile_requires_a_valid_token() {
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn login_issues_a_session_token() {
     let harness = harness().await;
-    let encrypted = harness.encrypted(ADMIN_PASSWORD).await;
+    let encrypted = ADMIN_PASSWORD.to_string();
 
     let (status, body) = harness
         .send(
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": harness.admin_name, "encrypted_password": encrypted})),
+            Some(json!({"username": harness.admin_name, "password": encrypted})),
         )
         .await;
 
@@ -135,17 +132,48 @@ async fn login_issues_a_session_token() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
+async fn login_upgrades_legacy_bcrypt_hashes() {
+    let harness = harness().await;
+    let (id, name, _) = harness.user_with_token().await;
+    let salt = uuid::Uuid::new_v4().to_string();
+    let mut legacy: entity::user::ActiveModel = stored_user(&harness, id).await.into();
+    legacy.password = Set(bcrypt::hash(format!("{ADMIN_PASSWORD}{salt}"), 4).unwrap());
+    legacy.salt = Set(salt);
+    let legacy = legacy.update(&harness.db).await.unwrap();
+    let wrong = uuid::Uuid::new_v4().to_string();
+
+    assert_eq!(
+        login(&harness, &name, &wrong, None).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(stored_user(&harness, id).await.password, legacy.password);
+
+    assert_eq!(
+        login(&harness, &name, ADMIN_PASSWORD, None).await,
+        StatusCode::OK
+    );
+    let upgraded = stored_user(&harness, id).await;
+    assert!(upgraded.password.starts_with("$argon2id$"));
+    assert!(upgraded.salt.is_empty());
+    assert_eq!(
+        login(&harness, &name, ADMIN_PASSWORD, None).await,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
 async fn login_rejects_bad_credentials() {
     let harness = harness().await;
-    let wrong = harness.encrypted("not-the-password").await;
-    let right = harness.encrypted(ADMIN_PASSWORD).await;
+    let wrong = "not-the-password".to_string();
+    let right = ADMIN_PASSWORD.to_string();
 
     let (status, _) = harness
         .send(
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": harness.admin_name, "encrypted_password": wrong})),
+            Some(json!({"username": harness.admin_name, "password": wrong})),
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -155,20 +183,10 @@ async fn login_rejects_bad_credentials() {
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": "nobody", "encrypted_password": right})),
+            Some(json!({"username": "nobody", "password": right})),
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    let (status, _) = harness
-        .send(
-            Method::POST,
-            "/api/login",
-            None,
-            Some(json!({"username": harness.admin_name, "encrypted_password": "###"})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
 }
 
 #[tokio::test]
@@ -179,9 +197,9 @@ async fn two_factor_lifecycle_gates_login() {
     let call = |method, uri: &'static str, body| {
         harness.send(method, uri, Some(token.as_str()), Some(body))
     };
-    let encrypted = harness.encrypted(ADMIN_PASSWORD).await;
+    let encrypted = ADMIN_PASSWORD.to_string();
 
-    for password in [String::new(), harness.encrypted("wrong-password").await] {
+    for password in [String::new(), "wrong-password".to_string()] {
         let (status, _) = call(
             Method::POST,
             "/api/2fa/setup",
@@ -261,10 +279,8 @@ async fn two_factor_lifecycle_gates_login() {
 async fn repeated_failures_lock_the_account_with_growing_delay() {
     let harness = harness().await;
     let (id, name, _) = harness.user_with_token().await;
-    let right = harness.encrypted(ADMIN_PASSWORD).await;
-    let wrong = harness
-        .encrypted(&api_gateway::auth::crypto::generate_salt())
-        .await;
+    let right = ADMIN_PASSWORD.to_string();
+    let wrong = uuid::Uuid::new_v4().to_string();
     let remaining = || async {
         let until = stored_user(&harness, id).await.locked_until?;
         Some((until.to_utc() - chrono::Utc::now()).num_seconds())
@@ -314,7 +330,7 @@ async fn parallel_code_guesses_cannot_outrun_the_lock() {
 async fn legacy_totp_secrets_keep_working_and_get_sealed() {
     let harness = harness().await;
     let (id, name, _) = harness.user_with_token().await;
-    let encrypted = harness.encrypted(ADMIN_PASSWORD).await;
+    let encrypted = ADMIN_PASSWORD.to_string();
     let secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
     let mut active: entity::user::ActiveModel = stored_user(&harness, id).await.into();
     active.two_factor_enabled = Set(true);
@@ -385,10 +401,10 @@ async fn password_change_replaces_credentials() {
     let harness = harness().await;
     let (id, name, token) = harness.user_with_token().await;
     let stale_token = token_issued_at(id, &name, chrono::Utc::now().timestamp() - 60);
-    let old = harness.encrypted(ADMIN_PASSWORD).await;
-    let new = harness.encrypted("a-brand-new-secret").await;
+    let old = ADMIN_PASSWORD.to_string();
+    let new = "a-brand-new-secret".to_string();
 
-    let wrong = harness.encrypted("wrong-old-password").await;
+    let wrong = "wrong-old-password".to_string();
     for rejected in [wrong, String::new()] {
         let (status, _) = harness
             .send(
@@ -417,7 +433,7 @@ async fn password_change_replaces_credentials() {
             Method::POST,
             "/api/login",
             None,
-            Some(json!({"username": name, "encrypted_password": encrypted})),
+            Some(json!({"username": name, "password": encrypted})),
         )
     };
     assert_eq!(login(old).await.0, StatusCode::UNAUTHORIZED);
@@ -439,9 +455,9 @@ async fn email_and_gravatar_updates_are_persisted() {
     let harness = harness().await;
     let (_, _, token) = harness.user_with_token().await;
     let address = format!("{}@csfx.test", uuid::Uuid::new_v4().simple());
-    let password = harness.encrypted(ADMIN_PASSWORD).await;
+    let password = ADMIN_PASSWORD.to_string();
 
-    for rejected in [String::new(), harness.encrypted("wrong-password").await] {
+    for rejected in [String::new(), "wrong-password".to_string()] {
         let (status, _) = harness
             .send(
                 Method::POST,

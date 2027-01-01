@@ -1,4 +1,3 @@
-import { constants, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { createServer } from "node:http";
 import { databaseRoute } from "./mock-databases.mjs";
 
@@ -10,12 +9,6 @@ const TOTP_USERNAME = "totp";
 const FINGERPRINT = Array.from({ length: 32 }, (_, index) =>
     ((index * 37 + 11) % 256).toString(16).padStart(2, "0").toUpperCase(),
 ).join(":");
-
-const { publicKey, privateKey } = generateKeyPairSync("rsa", {
-    modulusLength: 2048,
-    publicKeyEncoding: { type: "pkcs1", format: "pem" },
-    privateKeyEncoding: { type: "pkcs8", format: "pem" },
-});
 
 const GIB = 1024 ** 3;
 const NODES = [
@@ -281,13 +274,6 @@ const EVENTS = [
     { id: "e2", agent_id: "n1", event_type: "cluster_initialized", affected_workloads: null, duration_ms: null, created_at: new Date(Date.now() - 6 * 86_400_000).toISOString(), severity: "info", status: "resolved", resolved_at: null, message: "fra-node-01 set up as the first node" },
 ];
 
-function decrypt(encoded) {
-    return privateDecrypt(
-        { key: privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
-        Buffer.from(encoded, "base64"),
-    ).toString("utf8");
-}
-
 function session(username) {
     return {
         token: "mock-token",
@@ -327,15 +313,13 @@ function handleSetup(body, response) {
 }
 
 function handleLogin(body, response) {
-    const password = decrypt(body.encrypted_password);
     const needsCode = body.username === TOTP_USERNAME && ![TOTP_CODE, RECOVERY_CODE].includes(body.two_factor_code);
     if (needsCode && body.two_factor_code === null) return send(response, 403, { error: "two factor required" });
-    if (needsCode || password === "wrong") return send(response, 401, { error: "invalid credentials" });
+    if (needsCode || body.password === "wrong") return send(response, 401, { error: "invalid credentials" });
     send(response, 200, session(body.username), { "Set-Cookie": SET_SESSION_COOKIE });
 }
 
 const routes = {
-    "GET /api/public-key": (_body, response) => send(response, 200, { public_key: publicKey }),
     "GET /api/setup/status": (_body, response) =>
         send(response, 200, {
             state: setupCompleted ? "ready" : "setup_required",

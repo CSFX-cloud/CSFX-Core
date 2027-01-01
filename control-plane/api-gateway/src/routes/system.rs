@@ -92,7 +92,9 @@ pub struct HistoryRangeQuery {
 }
 
 pub fn readiness_routes() -> Router<AppState> {
-    Router::new().route("/ready", get(readiness))
+    Router::new()
+        .route("/ready", get(readiness))
+        .route("/public-key", get(readiness))
 }
 
 pub fn routes() -> Router<AppState> {

@@ -1,25 +1,17 @@
 use chrono::{DateTime, Duration, Utc};
-use entity::{
-    invalid_jwt, key, user, user_recovery_codes, InvalidJwt, Key, User, UserRecoveryCodes,
-};
+use entity::{invalid_jwt, user, user_recovery_codes, InvalidJwt, User, UserRecoveryCodes};
 use sea_orm::{
-    sea_query::{Expr, OnConflict},
-    ActiveModelTrait, ActiveValue, ColumnTrait, Condition, DatabaseConnection, DbErr, EntityTrait,
-    QueryFilter, Set, TransactionTrait,
+    sea_query::Expr, ActiveModelTrait, ActiveValue, ColumnTrait, Condition, DatabaseConnection,
+    EntityTrait, QueryFilter, Set, TransactionTrait,
 };
 use shared::env_secrets::{self, EnvSecretError};
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, RwLock};
 use thiserror::Error;
 use tracing::warn;
 use uuid::Uuid;
 
 use crate::auth::{
     attempts,
-    crypto::{
-        decrypt_password, generate_salt, hash_password, verify_password, CryptoError, RsaKeyPair,
-        UNKNOWN_USER_HASH,
-    },
+    crypto::{hash_password, is_legacy_hash, verify_password, CryptoError},
     jwt::{create_jwt, TOKEN_LIFETIME_HOURS},
     two_factor,
 };
@@ -59,20 +51,6 @@ pub fn session_cutoff_token(user_id: Uuid, cutoff: i64) -> String {
     format!("{SESSION_CUTOFF_PREFIX}{user_id}:{cutoff}")
 }
 
-static KEY_CACHE: LazyLock<RwLock<HashMap<String, Arc<RsaKeyPair>>>> =
-    LazyLock::new(Default::default);
-
-fn cached_key(key_name: &str) -> Option<Arc<RsaKeyPair>> {
-    KEY_CACHE.read().ok()?.get(key_name).cloned()
-}
-
-fn cache_key(key_name: &str, key_pair: Arc<RsaKeyPair>) -> Arc<RsaKeyPair> {
-    match KEY_CACHE.write() {
-        Ok(mut cache) => Arc::clone(cache.entry(key_name.to_string()).or_insert(key_pair)),
-        Err(_) => key_pair,
-    }
-}
-
 #[derive(Clone)]
 pub struct AuthService {
     db: DatabaseConnection,
@@ -86,7 +64,7 @@ impl AuthService {
     pub async fn login_user(
         &self,
         username: String,
-        encrypted_password: String,
+        password: String,
         two_factor_code: Option<String>,
     ) -> AuthResult<(String, bool, bool)> {
         let user = User::find()
@@ -95,7 +73,6 @@ impl AuthService {
             .await?
             .filter(|user| user.auth_source == "local");
 
-        let password = self.decrypt_client_password(&encrypted_password).await?;
         let user = match (self.check_password(user.as_ref(), &password).await?, user) {
             (true, Some(user)) => user,
             _ => {
@@ -116,9 +93,25 @@ impl AuthService {
             attempts::reset(&self.db, user.id).await?;
         }
 
+        if is_legacy_hash(&user.password) {
+            self.upgrade_password_hash(&user, &password).await?;
+        }
+
         // Create JWT token
         let token = create_jwt(user.id, user.name)?;
         Ok((token, user.two_factor_enabled, user.force_password_change))
+    }
+
+    async fn upgrade_password_hash(&self, user: &user::Model, password: &str) -> AuthResult<()> {
+        let hashed_password = hash_password(password).await?;
+        User::update_many()
+            .col_expr(user::Column::Password, Expr::value(hashed_password))
+            .col_expr(user::Column::Salt, Expr::value(""))
+            .filter(user::Column::Id.eq(user.id))
+            .filter(user::Column::Password.eq(&user.password))
+            .exec(&self.db)
+            .await?;
+        Ok(())
     }
 
     pub async fn logout_user(&self, jti: Uuid, exp: DateTime<Utc>) -> AuthResult<()> {
@@ -156,66 +149,14 @@ impl AuthService {
             .ok_or(AuthError::UserNotFound)
     }
 
-    pub async fn get_or_create_rsa_key(&self, key_name: &str) -> AuthResult<Arc<RsaKeyPair>> {
-        if let Some(cached) = cached_key(key_name) {
-            return Ok(cached);
-        }
-        let stored = match self.find_key(key_name).await? {
-            Some(stored) => stored,
-            None => self.insert_new_key(key_name).await?,
-        };
-        let key_pair = Arc::new(RsaKeyPair::from_private_key(&stored.private_key)?);
-        Ok(cache_key(key_name, key_pair))
-    }
-
-    async fn find_key(&self, key_name: &str) -> AuthResult<Option<key::Model>> {
-        Ok(Key::find()
-            .filter(key::Column::Name.eq(key_name))
-            .one(&self.db)
-            .await?)
-    }
-
-    async fn insert_new_key(&self, key_name: &str) -> AuthResult<key::Model> {
-        let key_pair = RsaKeyPair::generate().await?;
-        let new_key = key::ActiveModel {
-            id: ActiveValue::Set(Uuid::new_v4()),
-            name: ActiveValue::Set(key_name.to_string()),
-            private_key: ActiveValue::Set(key_pair.private_key),
-        };
-        Key::insert(new_key)
-            .on_conflict(
-                OnConflict::column(key::Column::Name)
-                    .do_nothing()
-                    .to_owned(),
-            )
-            .exec_without_returning(&self.db)
-            .await?;
-        self.find_key(key_name)
-            .await?
-            .ok_or(AuthError::DatabaseError(DbErr::RecordNotFound(
-                key_name.to_string(),
-            )))
-    }
-
-    pub async fn decrypt_client_password(&self, encrypted_password: &str) -> AuthResult<String> {
-        let rsa_key = self.get_or_create_rsa_key("main").await?;
-        Ok(decrypt_password(encrypted_password, &rsa_key).await?)
-    }
-
-    pub async fn get_public_key(&self, key_name: &str) -> AuthResult<String> {
-        let key_pair = self.get_or_create_rsa_key(key_name).await?;
-        Ok(key_pair.public_key.clone())
-    }
-
     // 2FA Methods
     pub async fn generate_2fa_secret(
         &self,
         user_id: Uuid,
-        encrypted_password: String,
+        password: String,
     ) -> AuthResult<(String, String)> {
         let user = self.get_user_by_id(user_id).await?;
-        self.verify_current_password(&user, &encrypted_password)
-            .await?;
+        self.verify_current_password(&user, &password).await?;
 
         let (secret, qr_code) =
             two_factor::new_secret(&user.name).map_err(AuthError::TwoFactorSecret)?;
@@ -352,13 +293,15 @@ impl AuthService {
 
     /// Runs the same steps for a missing user, so the response time does not reveal it.
     async fn check_password(&self, user: Option<&user::Model>, password: &str) -> AuthResult<bool> {
-        let unknown_salt = generate_salt();
-        let (id, salt, hash) = user.map_or(
-            (Uuid::nil(), unknown_salt.as_str(), UNKNOWN_USER_HASH),
-            |user| (user.id, &user.salt, &user.password),
-        );
+        let id = user.map_or(Uuid::nil(), |user| user.id);
         let admitted = attempts::reserve(&self.db, id).await?;
-        let valid = verify_password(password, salt, hash).await?;
+        let valid = match user {
+            Some(user) => verify_password(password, &user.salt, &user.password).await?,
+            None => {
+                hash_password(password).await?;
+                false
+            }
+        };
         if user.is_some() && !admitted {
             warn!(user_id = %id, "password check refused, account is temporarily locked");
         }
@@ -370,16 +313,11 @@ impl AuthService {
     }
 
     // Password and Email Management
-    async fn verify_current_password(
-        &self,
-        user: &user::Model,
-        encrypted_password: &str,
-    ) -> AuthResult<()> {
-        if encrypted_password.is_empty() {
+    async fn verify_current_password(&self, user: &user::Model, password: &str) -> AuthResult<()> {
+        if password.is_empty() {
             return Err(AuthError::InvalidCredentials);
         }
-        let password = self.decrypt_client_password(encrypted_password).await?;
-        if !self.check_password(Some(user), &password).await? {
+        if !self.check_password(Some(user), password).await? {
             return Err(AuthError::InvalidCredentials);
         }
         Ok(())
@@ -402,26 +340,21 @@ impl AuthService {
     pub async fn change_password(
         &self,
         user_id: Uuid,
-        old_encrypted_password: String,
-        new_encrypted_password: String,
+        old_password: String,
+        new_password: String,
     ) -> AuthResult<String> {
         let user = self.get_user_by_id(user_id).await?;
-        let rsa_key = self.get_or_create_rsa_key("main").await?;
 
         if !user.force_password_change {
-            self.verify_current_password(&user, &old_encrypted_password)
-                .await?;
+            self.verify_current_password(&user, &old_password).await?;
         }
 
-        // Hash new password with new salt
-        let new_salt = generate_salt();
-        let new_password = decrypt_password(&new_encrypted_password, &rsa_key).await?;
-        let hashed_password = hash_password(&new_password, &new_salt).await?;
+        let hashed_password = hash_password(&new_password).await?;
 
         let username = user.name.clone();
         let mut user_active: user::ActiveModel = user.into();
         user_active.password = Set(hashed_password);
-        user_active.salt = Set(new_salt);
+        user_active.salt = Set(String::new());
         user_active.force_password_change = Set(false);
         user_active.update(&self.db).await?;
 
@@ -433,11 +366,10 @@ impl AuthService {
         &self,
         user_id: Uuid,
         new_email: String,
-        encrypted_password: String,
+        password: String,
     ) -> AuthResult<()> {
         let user = self.get_user_by_id(user_id).await?;
-        self.verify_current_password(&user, &encrypted_password)
-            .await?;
+        self.verify_current_password(&user, &password).await?;
 
         // Check if email is already in use
         if let Some(_existing) = User::find()
