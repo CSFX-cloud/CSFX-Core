@@ -25,10 +25,14 @@ fn own_ips(workload: &workloads::Model) -> Vec<String> {
 }
 
 pub fn validate(workload: &workloads::Model, req: &UpdateWorkloadRequest) -> Result<(), String> {
+    let is_vm = workload.runtime_class == RuntimeClass::Vm.name();
+    if let Some(image) = req.image.as_deref().filter(|_| is_vm) {
+        shared::validate::vm_image(image)?;
+    }
     if !req.touches_vm() {
         return Ok(());
     }
-    if workload.runtime_class != RuntimeClass::Vm.name() {
+    if !is_vm {
         return Err("only virtual machines can change cpu, memory, disk or network".to_string());
     }
     validate_resources(workload.disk_bytes, req)?;
@@ -67,6 +71,17 @@ fn validate_config(
         return Err("the architecture of a vm cannot change".to_string());
     }
     Ok(())
+}
+
+fn iso_checksum(
+    stored: Option<VmConfig>,
+    requested: &VmConfig,
+    image_changes: bool,
+) -> Option<String> {
+    let retained = stored
+        .filter(|_| !image_changes)
+        .and_then(|stored| stored.iso_sha256);
+    requested.iso_sha256.clone().or(retained)
 }
 
 fn exceeds(free: i64, current: i64, wanted: Option<i64>) -> bool {
@@ -129,9 +144,10 @@ impl SchedulerService {
         workload: &workloads::Model,
         req: &mut UpdateWorkloadRequest,
     ) -> Result<(), String> {
-        let Some(config) = req.vm_config.clone() else {
+        let Some(mut config) = req.vm_config.clone() else {
             return Ok(());
         };
+        config.iso_sha256 = iso_checksum(stored_config(workload), &config, req.image.is_some());
         let group = workload
             .resource_group_id
             .ok_or_else(|| "ip addresses require a resource group".to_string())?;

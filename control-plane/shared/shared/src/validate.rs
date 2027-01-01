@@ -1,4 +1,6 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use crate::images::bucket_image_reference;
+use public_address::is_public_host;
+use reqwest::Url;
 
 const MAX_URL_LENGTH: usize = 2048;
 const MAX_REF_LENGTH: usize = 255;
@@ -13,17 +15,29 @@ pub fn repo_url(value: &str) -> Result<(), &'static str> {
         return Err("repository url must start with https://");
     }
     repo_url_syntax(value)?;
-    let url = reqwest::Url::parse(value).map_err(|_| "repository url is invalid")?;
-    if !url.username().is_empty() || url.password().is_some() {
+    let url = Url::parse(value).map_err(|_| "repository url is invalid")?;
+    if has_credentials(&url) {
         return Err("repository url must not contain credentials");
     }
-    let host = url.host_str().ok_or(REPOSITORY_NOT_ALLOWED)?;
-    let literal = host.trim_start_matches('[').trim_end_matches(']');
-    let allowed = match literal.parse::<IpAddr>() {
-        Ok(address) => is_public_address(address),
-        Err(_) => !is_local_name(host),
+    url.host_str()
+        .is_some_and(is_public_host)
+        .then_some(())
+        .ok_or(REPOSITORY_NOT_ALLOWED)
+}
+
+fn has_credentials(url: &Url) -> bool {
+    !url.username().is_empty() || url.password().is_some()
+}
+
+pub fn vm_image(value: &str) -> Result<(), &'static str> {
+    let is_public_download = |url: Url| {
+        url.scheme() == "https"
+            && !has_credentials(&url)
+            && url.host_str().is_some_and(is_public_host)
     };
-    allowed.then_some(()).ok_or(REPOSITORY_NOT_ALLOWED)
+    (bucket_image_reference(value).is_some() || Url::parse(value).is_ok_and(is_public_download))
+        .then_some(())
+        .ok_or("vm image must be a bucket object or a public https url without credentials")
 }
 
 pub fn repo_url_syntax(value: &str) -> Result<(), &'static str> {
@@ -38,53 +52,6 @@ pub fn repo_url_syntax(value: &str) -> Result<(), &'static str> {
         return Err("repository url must not contain whitespace");
     }
     Ok(())
-}
-
-fn is_local_name(name: &str) -> bool {
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    name == "localhost" || name.ends_with(".localhost")
-}
-
-pub fn is_public_address(address: IpAddr) -> bool {
-    match address {
-        IpAddr::V4(address) => is_public_v4(address),
-        IpAddr::V6(address) => match address.to_ipv4_mapped() {
-            Some(mapped) => is_public_v4(mapped),
-            None => is_public_v6(address),
-        },
-    }
-}
-
-fn is_public_v4(address: Ipv4Addr) -> bool {
-    let [first, second, third, _] = address.octets();
-    let carrier_grade_nat = first == 100 && (64..=127).contains(&second);
-    let protocol_assignments = first == 192 && second == 0 && third == 0;
-    let benchmarking = first == 198 && (18..=19).contains(&second);
-    let reserved = first >= 240;
-    !(first == 0
-        || address.is_loopback()
-        || address.is_private()
-        || address.is_link_local()
-        || address.is_broadcast()
-        || address.is_documentation()
-        || address.is_multicast()
-        || carrier_grade_nat
-        || protocol_assignments
-        || benchmarking
-        || reserved)
-}
-
-fn is_public_v6(address: Ipv6Addr) -> bool {
-    let first = address.segments()[0];
-    let unique_local = first & 0xfe00 == 0xfc00;
-    let link_local = first & 0xffc0 == 0xfe80;
-    let documentation = first == 0x2001 && address.segments()[1] == 0x0db8;
-    !(address.is_unspecified()
-        || address.is_loopback()
-        || address.is_multicast()
-        || unique_local
-        || link_local
-        || documentation)
 }
 
 pub fn branch(value: &str) -> Result<(), &'static str> {
@@ -196,19 +163,24 @@ mod tests {
     }
 
     #[test]
-    fn address_classification_matches_the_reserved_ranges() {
-        for private in [
-            "127.0.0.1",
-            "10.1.2.3",
-            "192.168.0.1",
-            "169.254.1.1",
-            "::1",
-            "fc00::1",
-        ] {
-            assert!(!is_public_address(private.parse().unwrap()), "{private}");
+    fn vm_images_are_bucket_objects_or_public_https_urls() {
+        let bucket = format!("bucket://{}/disk.iso", uuid::Uuid::nil());
+        for good in [bucket.as_str(), "https://releases.example.com/os.iso"] {
+            assert!(vm_image(good).is_ok(), "{good}");
         }
-        for public in ["1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"] {
-            assert!(is_public_address(public.parse().unwrap()), "{public}");
+        for bad in [
+            "",
+            "os.iso",
+            "bucket://nope/disk.iso",
+            "http://releases.example.com/os.iso",
+            "file:///etc/passwd",
+            "https://user:pass@example.com/os.iso",
+            "https://localhost/os.iso",
+            "https://169.254.169.254/latest",
+            "https://0x7f.1/os.iso",
+            "https://[::ffff:10.0.0.1]/os.iso",
+        ] {
+            assert!(vm_image(bad).is_err(), "{bad}");
         }
     }
 

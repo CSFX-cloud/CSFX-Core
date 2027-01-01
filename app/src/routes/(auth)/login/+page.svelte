@@ -79,7 +79,7 @@
             } else {
                 toast.error("Invalid credentials", {
                     description:
-                        "Check your username and password and try again",
+                        "Check your username and password. After several failed attempts, sign-in pauses for up to 15 minutes",
                 });
             }
         }

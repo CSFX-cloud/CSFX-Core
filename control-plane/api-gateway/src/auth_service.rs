@@ -1,17 +1,19 @@
 use chrono::{DateTime, Duration, Utc};
-use entity::{invalid_jwt, user, InvalidJwt, User};
+use entity::{invalid_jwt, user, user_recovery_codes, InvalidJwt, User, UserRecoveryCodes};
 use sea_orm::{
-    sea_query::Expr, ActiveModelTrait, ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait,
-    QueryFilter, Set,
+    sea_query::Expr, ActiveModelTrait, ActiveValue, ColumnTrait, Condition, DatabaseConnection,
+    EntityTrait, QueryFilter, Set, TransactionTrait,
 };
+use shared::env_secrets::{self, EnvSecretError};
 use thiserror::Error;
-use totp_rs::{Algorithm, Secret, TOTP};
 use tracing::warn;
 use uuid::Uuid;
 
 use crate::auth::{
+    attempts,
     crypto::{hash_password, is_legacy_hash, verify_password, CryptoError},
     jwt::{create_jwt, TOKEN_LIFETIME_HOURS},
+    two_factor,
 };
 use crate::cache_sync;
 
@@ -33,6 +35,12 @@ pub enum AuthError {
     TwoFactorRequired,
     #[error("Invalid 2FA code")]
     InvalidTwoFactorCode,
+    #[error("2FA is already enabled")]
+    TwoFactorAlreadyEnabled,
+    #[error("2FA secret error: {0}")]
+    TwoFactorSecret(String),
+    #[error("2FA secret error: {0}")]
+    SecretStorage(#[from] EnvSecretError),
 }
 
 pub type AuthResult<T> = Result<T, AuthError>;
@@ -59,31 +67,30 @@ impl AuthService {
         password: String,
         two_factor_code: Option<String>,
     ) -> AuthResult<(String, bool, bool)> {
-        // Find user
         let user = User::find()
             .filter(user::Column::Name.eq(&username))
             .one(&self.db)
             .await?
-            .ok_or(AuthError::UserNotFound)?;
+            .filter(|user| user.auth_source == "local");
 
-        if user.auth_source != "local" {
-            return Err(AuthError::InvalidCredentials);
-        }
-
-        if !verify_password(&password, &user.salt, &user.password).await? {
-            warn!(username = %username, "failed login attempt");
-            return Err(AuthError::InvalidCredentials);
-        }
-
-        // Check if 2FA is enabled
-        if user.two_factor_enabled {
-            if let Some(code) = two_factor_code {
-                if !self.verify_2fa_code(&user, &code)? {
-                    return Err(AuthError::InvalidTwoFactorCode);
-                }
-            } else {
-                return Err(AuthError::TwoFactorRequired);
+        let user = match (self.check_password(user.as_ref(), &password).await?, user) {
+            (true, Some(user)) => user,
+            _ => {
+                warn!(username = %username, "failed login attempt");
+                return Err(AuthError::InvalidCredentials);
             }
+        };
+
+        if user.two_factor_enabled {
+            // The CLI sends an empty code when it does not have one yet.
+            let code = two_factor_code
+                .filter(|code| !code.is_empty())
+                .ok_or(AuthError::TwoFactorRequired)?;
+            if !self.verify_2fa_code(&user, &code).await? {
+                return Err(AuthError::InvalidTwoFactorCode);
+            }
+        } else {
+            attempts::reset(&self.db, user.id).await?;
         }
 
         if is_legacy_hash(&user.password) {
@@ -151,50 +158,58 @@ impl AuthService {
         let user = self.get_user_by_id(user_id).await?;
         self.verify_current_password(&user, &password).await?;
 
-        // Generate a new TOTP secret using raw bytes
-        let secret_bytes: Vec<u8> = (0..20).map(|_| rand::random::<u8>()).collect();
-        let secret = Secret::Raw(secret_bytes);
+        let (secret, qr_code) =
+            two_factor::new_secret(&user.name).map_err(AuthError::TwoFactorSecret)?;
+        let sealed = env_secrets::seal_text(&secret, &env_secrets::user_totp(user.id))?;
 
-        let totp = TOTP::new(
-            Algorithm::SHA1,
-            6,
-            1,
-            30,
-            secret.to_bytes().unwrap(),
-            Some("CSFX-Core".to_string()),
-            user.name.clone(),
-        )
-        .unwrap();
+        // An active second factor can only be replaced after disabling it with a valid code.
+        let stored = User::update_many()
+            .col_expr(user::Column::TwoFactorSecret, Expr::value(sealed))
+            .col_expr(
+                user::Column::TwoFactorLastStep,
+                Expr::value(Option::<i64>::None),
+            )
+            .filter(user::Column::Id.eq(user.id))
+            .filter(user::Column::TwoFactorEnabled.eq(false))
+            .exec(&self.db)
+            .await?;
+        if stored.rows_affected == 0 {
+            return Err(AuthError::TwoFactorAlreadyEnabled);
+        }
 
-        let secret_string = secret.to_encoded().to_string();
-        let qr_code_url = totp.get_qr_base64().unwrap();
-
-        // Store the secret in the database but don't enable 2FA yet
-        let mut user_active: user::ActiveModel = user.into();
-        user_active.two_factor_secret = Set(Some(secret_string.clone()));
-        user_active.update(&self.db).await?;
-
-        Ok((secret_string, qr_code_url))
+        Ok((secret, qr_code))
     }
 
-    pub async fn enable_2fa(&self, user_id: Uuid, code: String) -> AuthResult<()> {
+    pub async fn enable_2fa(&self, user_id: Uuid, code: String) -> AuthResult<Vec<String>> {
         let user = self.get_user_by_id(user_id).await?;
-
-        if user.two_factor_secret.is_none() {
+        if !self.verify_2fa_code(&user, &code).await? {
             return Err(AuthError::InvalidTwoFactorCode);
         }
 
-        // Verify the code before enabling
-        if !self.verify_2fa_code(&user, &code)? {
+        let codes = two_factor::new_recovery_codes();
+        let txn = self.db.begin().await?;
+        let enabled = User::update_many()
+            .col_expr(user::Column::TwoFactorEnabled, Expr::value(true))
+            .filter(user::Column::Id.eq(user_id))
+            .filter(user::Column::TwoFactorSecret.eq(user.two_factor_secret))
+            .exec(&txn)
+            .await?;
+        if enabled.rows_affected == 0 {
             return Err(AuthError::InvalidTwoFactorCode);
         }
+        UserRecoveryCodes::delete_many()
+            .filter(user_recovery_codes::Column::UserId.eq(user_id))
+            .exec(&txn)
+            .await?;
+        UserRecoveryCodes::insert_many(codes.iter().map(|code| user_recovery_codes::ActiveModel {
+            user_id: Set(user_id),
+            code_hash: Set(two_factor::recovery_code_hash(code)),
+        }))
+        .exec_without_returning(&txn)
+        .await?;
+        txn.commit().await?;
 
-        // Enable 2FA
-        let mut user_active: user::ActiveModel = user.into();
-        user_active.two_factor_enabled = Set(true);
-        user_active.update(&self.db).await?;
-
-        Ok(())
+        Ok(codes)
     }
 
     pub async fn disable_2fa(&self, user_id: Uuid, code: String) -> AuthResult<()> {
@@ -205,36 +220,96 @@ impl AuthService {
         }
 
         // Verify the code before disabling
-        if !self.verify_2fa_code(&user, &code)? {
+        if !self.verify_2fa_code(&user, &code).await? {
             return Err(AuthError::InvalidTwoFactorCode);
         }
 
         // Disable 2FA and remove secret
+        let txn = self.db.begin().await?;
         let mut user_active: user::ActiveModel = user.into();
         user_active.two_factor_enabled = Set(false);
         user_active.two_factor_secret = Set(None);
-        user_active.update(&self.db).await?;
+        user_active.update(&txn).await?;
+        UserRecoveryCodes::delete_many()
+            .filter(user_recovery_codes::Column::UserId.eq(user_id))
+            .exec(&txn)
+            .await?;
+        txn.commit().await?;
 
         Ok(())
     }
 
-    pub fn verify_2fa_code(&self, user: &user::Model, code: &str) -> AuthResult<bool> {
-        if let Some(secret) = &user.two_factor_secret {
-            let totp = TOTP::new(
-                Algorithm::SHA1,
-                6,
-                1,
-                30,
-                Secret::Encoded(secret.clone()).to_bytes().unwrap(),
-                Some("CSFX-Core".to_string()),
-                user.name.clone(),
-            )
-            .unwrap();
-
-            Ok(totp.check_current(code).unwrap_or(false))
-        } else {
-            Ok(false)
+    /// Accepts an unused authenticator or recovery code and consumes it.
+    pub async fn verify_2fa_code(&self, user: &user::Model, code: &str) -> AuthResult<bool> {
+        let Some(stored) = &user.two_factor_secret else {
+            return Ok(false);
+        };
+        if !attempts::reserve(&self.db, user.id).await? {
+            warn!(user_id = %user.id, "2FA check refused, account is temporarily locked");
+            return Ok(false);
         }
+        let accepted = if two_factor::is_totp_code(code) {
+            self.consume_totp(user.id, stored, code).await?
+        } else {
+            self.consume_recovery_code(user.id, code).await?
+        };
+        if accepted {
+            attempts::reset(&self.db, user.id).await?;
+        }
+        Ok(accepted)
+    }
+
+    async fn consume_totp(&self, user_id: Uuid, stored: &str, code: &str) -> AuthResult<bool> {
+        let secret = env_secrets::open_text(stored, &env_secrets::user_totp(user_id))?;
+        let now = Utc::now().timestamp() as u64;
+        let Some(step) =
+            two_factor::matching_step(&secret, code, now).map_err(AuthError::TwoFactorSecret)?
+        else {
+            return Ok(false);
+        };
+        let consumed = User::update_many()
+            .col_expr(user::Column::TwoFactorLastStep, Expr::value(step))
+            .filter(user::Column::Id.eq(user_id))
+            .filter(
+                Condition::any()
+                    .add(user::Column::TwoFactorLastStep.is_null())
+                    .add(user::Column::TwoFactorLastStep.lt(step)),
+            )
+            .exec(&self.db)
+            .await?;
+        Ok(consumed.rows_affected == 1)
+    }
+
+    async fn consume_recovery_code(&self, user_id: Uuid, code: &str) -> AuthResult<bool> {
+        let hash = two_factor::recovery_code_hash(code);
+        let consumed = UserRecoveryCodes::delete_by_id((user_id, hash))
+            .exec(&self.db)
+            .await?;
+        if consumed.rows_affected == 1 {
+            warn!(user_id = %user_id, "recovery code used");
+        }
+        Ok(consumed.rows_affected == 1)
+    }
+
+    /// Runs the same steps for a missing user, so the response time does not reveal it.
+    async fn check_password(&self, user: Option<&user::Model>, password: &str) -> AuthResult<bool> {
+        let id = user.map_or(Uuid::nil(), |user| user.id);
+        let admitted = attempts::reserve(&self.db, id).await?;
+        let valid = match user {
+            Some(user) => verify_password(password, &user.salt, &user.password).await?,
+            None => {
+                hash_password(password).await?;
+                false
+            }
+        };
+        if user.is_some() && !admitted {
+            warn!(user_id = %id, "password check refused, account is temporarily locked");
+        }
+        if !(admitted && valid) {
+            return Ok(false);
+        }
+        attempts::release(&self.db, id).await?;
+        Ok(true)
     }
 
     // Password and Email Management
@@ -242,7 +317,7 @@ impl AuthService {
         if password.is_empty() {
             return Err(AuthError::InvalidCredentials);
         }
-        if !verify_password(password, &user.salt, &user.password).await? {
+        if !self.check_password(Some(user), password).await? {
             return Err(AuthError::InvalidCredentials);
         }
         Ok(())
@@ -325,4 +400,26 @@ impl AuthService {
 
         Ok(())
     }
+}
+
+pub async fn seal_legacy_totp(db: &DatabaseConnection) -> AuthResult<u64> {
+    let rows = User::find()
+        .filter(user::Column::TwoFactorSecret.not_like("enc:v1:%"))
+        .all(db)
+        .await?;
+    let mut sealed = 0;
+    for row in rows {
+        let Some(plain) = row.two_factor_secret else {
+            continue;
+        };
+        let replacement = env_secrets::seal_text(&plain, &env_secrets::user_totp(row.id))?;
+        let applied = User::update_many()
+            .col_expr(user::Column::TwoFactorSecret, Expr::value(replacement))
+            .filter(user::Column::Id.eq(row.id))
+            .filter(user::Column::TwoFactorSecret.eq(plain))
+            .exec(db)
+            .await?;
+        sealed += applied.rows_affected;
+    }
+    Ok(sealed)
 }

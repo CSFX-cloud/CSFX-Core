@@ -4,6 +4,7 @@ import { databaseRoute } from "./mock-databases.mjs";
 const PORT = Number(process.env.MOCK_API_PORT ?? 8000);
 const SETUP_CODE = "TEST1234";
 const TOTP_CODE = "123456";
+const RECOVERY_CODE = "abcd-efgh-jkmn-pqrs";
 const TOTP_USERNAME = "totp";
 const FINGERPRINT = Array.from({ length: 32 }, (_, index) =>
     ((index * 37 + 11) % 256).toString(16).padStart(2, "0").toUpperCase(),
@@ -312,7 +313,7 @@ function handleSetup(body, response) {
 }
 
 function handleLogin(body, response) {
-    const needsCode = body.username === TOTP_USERNAME && body.two_factor_code !== TOTP_CODE;
+    const needsCode = body.username === TOTP_USERNAME && ![TOTP_CODE, RECOVERY_CODE].includes(body.two_factor_code);
     if (needsCode && body.two_factor_code === null) return send(response, 403, { error: "two factor required" });
     if (needsCode || body.password === "wrong") return send(response, 401, { error: "invalid credentials" });
     send(response, 200, session(body.username), { "Set-Cookie": SET_SESSION_COOKIE });

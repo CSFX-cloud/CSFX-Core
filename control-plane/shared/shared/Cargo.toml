@@ -8,6 +8,7 @@ license.workspace = true
 # Database
 sea-orm = { workspace = true }
 entity = { path = "../entity" }
+public-address = { path = "../public-address" }
 
 # Async
 etcd-client = { workspace = true }

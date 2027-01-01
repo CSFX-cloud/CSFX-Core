@@ -96,6 +96,8 @@ pub struct VmConfig {
     pub nic_model: Option<String>,
     #[serde(default)]
     pub extra_nics: Vec<ExtraNic>,
+    #[serde(default)]
+    pub iso_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -109,6 +111,7 @@ pub struct VmSpec {
     pub boot_disk_path: String,
     pub boot_disk_size_bytes: i64,
     pub iso_url: Option<String>,
+    pub iso_from_bucket: bool,
     pub config: VmConfig,
 }
 

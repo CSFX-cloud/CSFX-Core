@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard};
 
+use crate::join::hex;
+
 const PERSISTENT_HANDLE: &str = "0x81010010";
 const DEVICE: &str = "/dev/tpmrm0";
 const TCTI_ENV: &str = "TPM2TOOLS_TCTI";
@@ -171,10 +173,6 @@ pub fn sign(message: &[u8]) -> Result<Vec<u8>> {
         ],
     )?;
     read(&signature)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 pub fn quote(qualifying_data: &[u8]) -> Result<Quote> {

@@ -1,5 +1,8 @@
-use std::sync::{Arc, Mutex};
+use std::future::Future;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 use tracing::{error, info, warn};
 
 use crate::reconcile::Reconciler;
@@ -7,12 +10,15 @@ use crate::system::{LiveMetricsCollector, SystemMetrics};
 use crate::{backoff, client, config, isolation, ssh_control, ssh_trust, update_watch};
 
 const FENCE_CHECK_INTERVAL: Duration = Duration::from_secs(10);
+const COLLECT_TIMEOUT: Duration = Duration::from_secs(4);
+const SSH_ACCESS_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT_BACKOFF_CAP: Duration = Duration::from_secs(60);
 
+#[derive(Clone)]
 struct Heartbeat {
     reconciler: Reconciler,
     metrics: Arc<Mutex<LiveMetricsCollector>>,
-    failures: u32,
+    failures: Arc<AtomicU32>,
 }
 
 impl Heartbeat {
@@ -20,42 +26,50 @@ impl Heartbeat {
         Self {
             reconciler,
             metrics: Arc::new(Mutex::new(LiveMetricsCollector::new())),
-            failures: 0,
+            failures: Arc::default(),
         }
     }
 
-    async fn tick(&mut self) {
-        if !self.reconciler.fence.is_fenced() {
-            self.reconciler.reconcile().await;
-        }
-        let statuses = self.reconciler.container_statuses().await;
-        self.reconciler.push_workload_stats().await;
-        let Some(metrics) = self.sample_metrics().await else {
-            return;
-        };
-        self.send(statuses, metrics).await;
+    fn failures(&self) -> u32 {
+        self.failures.load(Ordering::SeqCst)
+    }
+
+    async fn tick(&self) {
+        let (statuses, metrics) = tokio::join!(
+            within(
+                COLLECT_TIMEOUT,
+                "workload statuses",
+                self.reconciler.container_statuses()
+            ),
+            within(COLLECT_TIMEOUT, "metrics", self.sample_metrics()),
+        );
+        self.send(statuses, metrics.flatten()).await;
     }
 
     async fn sample_metrics(&self) -> Option<SystemMetrics> {
         let collector = Arc::clone(&self.metrics);
-        let sampled = tokio::task::spawn_blocking(move || {
-            collector
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .sample()
+        let sampled = tokio::task::spawn_blocking(move || match collector.try_lock() {
+            Ok(mut collector) => Some(collector.sample()),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().sample()),
+            Err(TryLockError::WouldBlock) => None,
         })
         .await;
         sampled
             .inspect_err(|error| error!(error = %error, "metrics collection task failed"))
             .ok()
+            .flatten()
     }
 
-    async fn send(&mut self, statuses: Vec<client::ContainerStatus>, metrics: SystemMetrics) {
+    async fn send(
+        &self,
+        statuses: Option<Vec<client::ContainerStatus>>,
+        metrics: Option<SystemMetrics>,
+    ) {
         let requested_at = Instant::now();
         let reconciler = &self.reconciler;
         let result = reconciler
             .client
-            .heartbeat(reconciler.agent_id, Some(statuses), Some(metrics))
+            .heartbeat(reconciler.agent_id, statuses, metrics)
             .await;
         match result {
             Ok(response) => self.on_success(response, requested_at).await,
@@ -63,12 +77,12 @@ impl Heartbeat {
         }
     }
 
-    async fn on_success(&mut self, response: client::HeartbeatResponse, requested_at: Instant) {
+    async fn on_success(&self, response: client::HeartbeatResponse, requested_at: Instant) {
         let agent_id = self.reconciler.agent_id;
         self.reconciler.fence.record_contact(requested_at);
-        if self.failures > 0 {
-            info!(agent_id = %agent_id, failures = self.failures, "Heartbeat recovered");
-            self.failures = 0;
+        let failures = self.failures.swap(0, Ordering::SeqCst);
+        if failures > 0 {
+            info!(agent_id = %agent_id, failures, "Heartbeat recovered");
         }
 
         info!(
@@ -77,12 +91,12 @@ impl Heartbeat {
             "heartbeat ok"
         );
 
-        if let Some(signed) = response.signed_ssh_trust.as_deref() {
-            ssh_trust::hand_over(signed).await;
-        }
-        if ssh_control::control_enabled() {
-            ssh_control::apply(response.ssh_enabled).await;
-        }
+        within(
+            SSH_ACCESS_TIMEOUT,
+            "ssh access",
+            apply_ssh_access(&response),
+        )
+        .await;
 
         adopt_advertised_gateway(
             self.reconciler.client.gateway_url(),
@@ -94,10 +108,39 @@ impl Heartbeat {
         }
     }
 
-    fn on_failure(&mut self, error: anyhow::Error) {
+    fn on_failure(&self, error: anyhow::Error) {
         let agent_id = self.reconciler.agent_id;
-        self.failures += 1;
-        warn!(agent_id = %agent_id, failures = self.failures, error = %error, "Heartbeat failed");
+        let failures = self.failures.fetch_add(1, Ordering::SeqCst) + 1;
+        warn!(agent_id = %agent_id, failures, error = %error, "Heartbeat failed");
+    }
+}
+
+async fn within<T>(limit: Duration, step: &str, work: impl Future<Output = T>) -> Option<T> {
+    tokio::time::timeout(limit, work)
+        .await
+        .inspect_err(|_| warn!(step, limit = ?limit, "Heartbeat step took too long, skipping it"))
+        .ok()
+}
+
+async fn apply_ssh_access(response: &client::HeartbeatResponse) {
+    if let Some(signed) = response.signed_ssh_trust.as_deref() {
+        ssh_trust::hand_over(signed).await;
+    }
+    if ssh_control::control_enabled() {
+        ssh_control::apply(response.ssh_enabled).await;
+    }
+}
+
+async fn send_periodically(heartbeat: Heartbeat, period: Duration, state_changed: Arc<Notify>) {
+    let mut next = tokio::time::Instant::now() + backoff::jitter(period);
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep_until(next) => {}
+            _ = state_changed.notified() => {}
+        }
+        let started = tokio::time::Instant::now();
+        heartbeat.tick().await;
+        next = started + next_tick_delay(period, heartbeat.failures());
     }
 }
 
@@ -152,11 +195,18 @@ pub async fn run(
     let completed = Arc::clone(&reconciler.starts.completed);
     let agent_id = reconciler.agent_id;
     tokio::spawn(watch_fence(reconciler.clone()));
-    let mut heartbeat = Heartbeat::new(reconciler);
+    let heartbeat = Heartbeat::new(reconciler.clone());
+    let state_changed = Arc::new(Notify::new());
+    tokio::spawn(send_periodically(
+        heartbeat.clone(),
+        period,
+        Arc::clone(&state_changed),
+    ));
 
     loop {
+        let mut is_periodic = false;
         tokio::select! {
-            _ = interval.tick() => {}
+            _ = interval.tick() => is_periodic = true,
             signal = assignment_signal.recv() => {
                 if signal.is_none() {
                     warn!(agent_id = %agent_id, "assignment signal channel closed");
@@ -172,13 +222,20 @@ pub async fn run(
                 break;
             }
         }
-        heartbeat.tick().await;
-        interval.reset_after(next_tick_delay(period, heartbeat.failures));
+        if !reconciler.fence.is_fenced() {
+            reconciler.reconcile().await;
+        }
+        if !is_periodic {
+            state_changed.notify_one();
+        }
+        reconciler.push_workload_stats().await;
+        interval.reset_after(next_tick_delay(period, heartbeat.failures()));
     }
 
-    if heartbeat.failures > 0 {
+    let failures = heartbeat.failures();
+    if failures > 0 {
         error!(
-            failures = heartbeat.failures,
+            failures,
             "Agent shutting down with unresolved heartbeat failures"
         );
     }
@@ -191,12 +248,13 @@ mod tests {
     use crate::reconcile::fixtures::{local_state, reconciler, serve};
     use axum::routing::{get, post};
     use axum::Router;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
+
+    const HEARTBEAT_ROUTE: &str = "/api/registry/agents/{id}/heartbeat";
 
     struct TickOutcome {
         failures: u32,
         heartbeats: usize,
-        reconciles: usize,
     }
 
     async fn run_tick(
@@ -204,54 +262,109 @@ mod tests {
         guard: Arc<FenceGuard>,
         starting_failures: u32,
     ) -> TickOutcome {
-        let _tools = crate::testing::FakeTools::install(&[
-            ("wg", "exit 0"),
-            ("ip", "exit 0"),
-            ("nft", "exit 0"),
-        ]);
+        let _tools = crate::testing::FakeTools::install(&[("ip", "exit 0")]);
         let heartbeats = Arc::new(AtomicUsize::new(0));
         let counter = heartbeats.clone();
-        let reconciles = Arc::new(AtomicUsize::new(0));
-        let reconcile_counter = reconciles.clone();
-        let empty = || async { axum::Json(serde_json::json!([])) };
-        let app = Router::new()
-            .route(
-                "/api/agents/self/volumes",
-                get(move || {
-                    reconcile_counter.fetch_add(1, Ordering::SeqCst);
-                    empty()
-                }),
-            )
-            .route("/api/agents/self/workloads", get(empty))
-            .route("/api/agents/mesh-peers", get(empty))
-            .route("/api/resource-groups/agent/active-ids", get(empty))
-            .route(
-                "/api/registry/agents/{id}/heartbeat",
-                post(move || {
-                    let counter = counter.clone();
-                    let response = response.clone();
-                    async move {
-                        counter.fetch_add(1, Ordering::SeqCst);
-                        match response {
-                            Some(body) => Ok(axum::Json(body)),
-                            None => Err(axum::http::StatusCode::SERVICE_UNAVAILABLE),
-                        }
+        let app = Router::new().route(
+            HEARTBEAT_ROUTE,
+            post(move || {
+                let counter = counter.clone();
+                let response = response.clone();
+                async move {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    match response {
+                        Some(body) => Ok(axum::Json(body)),
+                        None => Err(axum::http::StatusCode::SERVICE_UNAVAILABLE),
                     }
-                }),
-            );
-        let mut heartbeat = Heartbeat::new(Reconciler {
+                }
+            }),
+        );
+        let heartbeat = Heartbeat::new(Reconciler {
             fence: guard,
             ..reconciler(serve(app).await, local_state())
         });
-        heartbeat.failures = starting_failures;
+        heartbeat
+            .failures
+            .store(starting_failures, Ordering::SeqCst);
 
         heartbeat.tick().await;
 
         TickOutcome {
-            failures: heartbeat.failures,
+            failures: heartbeat.failures(),
             heartbeats: heartbeats.load(Ordering::SeqCst),
-            reconciles: reconciles.load(Ordering::SeqCst),
         }
+    }
+
+    async fn reconciles_after_heartbeats(
+        guard: Arc<FenceGuard>,
+        beats: usize,
+        status: axum::http::StatusCode,
+    ) -> usize {
+        let _tools = crate::testing::FakeTools::install(&[("ip", "exit 0")]);
+        let heartbeats = Arc::new(AtomicUsize::new(0));
+        let reconciles = Arc::new(AtomicUsize::new(0));
+        let (beat, pass) = (heartbeats.clone(), reconciles.clone());
+        let app = Router::new()
+            .route(
+                "/api/agents/self/volumes",
+                get(move || {
+                    pass.fetch_add(1, Ordering::SeqCst);
+                    std::future::pending::<()>()
+                }),
+            )
+            .route(
+                HEARTBEAT_ROUTE,
+                post(move || {
+                    beat.fetch_add(1, Ordering::SeqCst);
+                    async move { (status, axum::Json(serde_json::json!({}))) }
+                }),
+            );
+        let reconciler = Reconciler {
+            fence: guard,
+            ..reconciler(serve(app).await, local_state())
+        };
+        let (_signal, assignments) = tokio::sync::mpsc::unbounded_channel();
+        let beating = async {
+            while heartbeats.load(Ordering::SeqCst) < beats {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::select! {
+            _ = run(reconciler, 1, assignments) => panic!("the agent loop ended"),
+            beaten = tokio::time::timeout(Duration::from_secs(20), beating) => beaten.unwrap(),
+        }
+        reconciles.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn a_hanging_reconcile_does_not_hold_back_heartbeats() {
+        let guard = Arc::new(FenceGuard::new(0, Instant::now()));
+
+        let status = axum::http::StatusCode::OK;
+        assert_eq!(reconciles_after_heartbeats(guard, 4, status).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_fenced_node_sends_heartbeats_without_reconciling() {
+        let start = Instant::now() - Duration::from_secs(120);
+        let guard = Arc::new(FenceGuard::new(1, start));
+        guard.record_probe(start, true);
+        assert!(guard.record_probe(start + Duration::from_secs(60), true));
+
+        let status = axum::http::StatusCode::SERVICE_UNAVAILABLE;
+        assert_eq!(reconciles_after_heartbeats(guard, 2, status).await, 0);
+    }
+
+    #[tokio::test]
+    async fn steps_that_hang_are_skipped() {
+        let hanging = std::future::pending::<()>();
+        assert!(within(Duration::from_millis(10), "test", hanging)
+            .await
+            .is_none());
+        assert_eq!(
+            within(Duration::from_secs(1), "test", async { 7 }).await,
+            Some(7)
+        );
     }
 
     #[tokio::test]
@@ -287,18 +400,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_fenced_node_only_sends_heartbeats_until_one_succeeds() {
+    async fn an_accepted_heartbeat_lifts_the_fence() {
         let start = Instant::now() - Duration::from_secs(120);
         let guard = Arc::new(FenceGuard::new(1, start));
         guard.record_probe(start, true);
         assert!(guard.record_probe(start + Duration::from_secs(60), true));
 
         let rejected = run_tick(None, guard.clone(), 0).await;
-        assert_eq!((rejected.heartbeats, rejected.reconciles), (1, 0));
+        assert_eq!(rejected.heartbeats, 1);
         assert!(guard.is_fenced());
 
         let accepted = run_tick(Some(serde_json::json!({})), guard.clone(), 1).await;
-        assert_eq!((accepted.heartbeats, accepted.reconciles), (1, 0));
+        assert_eq!(accepted.heartbeats, 1);
         assert!(!guard.is_fenced());
     }
 

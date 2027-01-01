@@ -81,7 +81,8 @@ export async function setup2FA(password: string): Promise<Setup2FAResponse> {
     return api<Setup2FAResponse>('POST', '/2fa/setup', { password });
 }
 
-export const enable2FA = (code: string) => api<void>('POST', '/2fa/enable', { code });
+export const enable2FA = (code: string) =>
+    api<{ recovery_codes: string[] }>('POST', '/2fa/enable', { code });
 
 export const disable2FA = (code: string) => api<void>('POST', '/2fa/disable', { code });
 

@@ -1,8 +1,6 @@
+use crate::cmd;
 use crate::spec::PortProtocol;
 use anyhow::{Context, Result};
-use std::process::Stdio;
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 use tracing::debug;
 
 const TABLE_NAME: &str = "csfx";
@@ -128,25 +126,12 @@ fn snat_rules(bridges: &[BridgeRules]) -> Vec<String> {
 }
 
 pub async fn apply_script(script: &str) -> Result<()> {
-    let mut child = Command::new("nft")
-        .args(["-f", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("failed to execute nft")?;
-    let mut stdin = child.stdin.take().context("nft stdin is unavailable")?;
-    let written = stdin.write_all(script.as_bytes()).await;
-    drop(stdin);
-    let output = child
-        .wait_with_output()
-        .await
-        .context("failed to wait for nft")?;
+    let output = cmd::run_with_input("nft", &["-f", "-"], script).await?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         anyhow::bail!("nft ruleset failed stderr={}", stderr);
     }
-    written.context("failed to send ruleset to nft")
+    Ok(())
 }
 
 fn ensure_node_port_in_range(node_port: u16) -> Result<()> {
@@ -292,9 +277,7 @@ fn bridge_dnat_comment(bridge_name: &str) -> String {
 }
 
 async fn list_chain(family: &str, table: &str, chain: &str) -> Result<String> {
-    let output = Command::new("nft")
-        .args(["-a", "list", "chain", family, table, chain])
-        .output()
+    let output = cmd::run("nft", &["-a", "list", "chain", family, table, chain])
         .await
         .context("failed to list nftables rules")?;
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -332,21 +315,7 @@ fn rule_handles(listing: &str, needle: &str) -> Vec<u32> {
 }
 
 async fn run_nft(args: &[&str]) -> Result<()> {
-    let output = Command::new("nft")
-        .args(args)
-        .output()
-        .await
-        .context("failed to execute nft")?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("File exists") {
-            return Ok(());
-        }
-        anyhow::bail!("nft command failed args={:?} stderr={}", args, stderr);
-    }
-
-    Ok(())
+    cmd::run_ok("nft", args, &[cmd::ALREADY_EXISTS]).await
 }
 
 pub mod services;

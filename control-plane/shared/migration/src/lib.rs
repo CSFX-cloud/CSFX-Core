@@ -102,6 +102,7 @@ mod m20261224_010000_add_function_operations;
 mod m20261224_010000_add_services;
 mod m20261224_020000_add_managed_service_alerts;
 mod m20270101_000000_add_revocation_pruning;
+mod m20270101_010000_add_login_hardening;
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -203,6 +204,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261224_000000_add_functions::Migration),
             Box::new(m20261224_010000_add_function_operations::Migration),
             Box::new(m20270101_000000_add_revocation_pruning::Migration),
+            Box::new(m20270101_010000_add_login_hardening::Migration),
         ]
     }
 }

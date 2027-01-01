@@ -128,7 +128,12 @@ fn volumes() -> serde_json::Value {
 #[tokio::test]
 async fn cluster_ca_and_master_endpoints() {
     let client = serve(gateway()).await;
-    assert_eq!(fetch_cluster_ca(client.gateway_url()).await.unwrap(), "PEM");
+    assert_eq!(
+        fetch_unverified_cluster_ca(client.gateway_url())
+            .await
+            .unwrap(),
+        "PEM"
+    );
     let plan = client.request_join_plan().await.unwrap();
     assert_eq!(plan.etcd_name, "etcd1");
     assert_eq!(plan.vip.unwrap().router_id, 7);
@@ -267,7 +272,9 @@ async fn push_endpoints_skip_empty_payloads() {
 #[tokio::test]
 async fn every_endpoint_reports_server_errors() {
     let client = failing_client().await;
-    assert!(fetch_cluster_ca(client.gateway_url()).await.is_err());
+    assert!(fetch_unverified_cluster_ca(client.gateway_url())
+        .await
+        .is_err());
     assert!(client.request_join_plan().await.is_err());
     assert!(client.fetch_cluster_vip().await.is_err());
     assert!(client.promote_master().await.is_err());
@@ -440,4 +447,40 @@ fn http_client_validates_the_cluster_ca() {
         .self_signed(&key)
         .unwrap();
     assert!(build_http_client(Some(&cert.pem())).is_ok());
+}
+
+fn serve_self_signed(responses: usize) -> String {
+    install_test_crypto_provider();
+    let signed = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
+    let key =
+        rustls::pki_types::PrivateKeyDer::try_from(signed.signing_key.serialize_der()).unwrap();
+    let config = Arc::new(
+        rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![signed.cert.der().clone()], key)
+            .unwrap(),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for _ in 0..responses {
+            let (socket, _) = listener.accept().unwrap();
+            let connection = rustls::ServerConnection::new(config.clone()).unwrap();
+            let mut stream = rustls::StreamOwned::new(connection, socket);
+            let mut request = [0u8; 1024];
+            if std::io::Read::read(&mut stream, &mut request).is_ok() {
+                let reply = b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\nconnection: close\r\n\r\nPEM";
+                std::io::Write::write_all(&mut stream, reply).unwrap();
+            }
+        }
+    });
+    url
+}
+
+#[tokio::test]
+async fn only_the_cluster_ca_download_accepts_an_unknown_certificate() {
+    let url = serve_self_signed(2);
+    let refused = build_http_client(None).unwrap().get(&url).send().await;
+    assert!(refused.unwrap_err().is_connect());
+    assert_eq!(fetch_unverified_cluster_ca(&url).await.unwrap(), "PEM");
 }

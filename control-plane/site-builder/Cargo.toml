@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 shared = { path = "../shared/shared" }
 entity = { path = "../shared/entity" }
+public-address = { path = "../shared/public-address" }
 tar-limits = { path = "../shared/tar-limits" }
 
 tokio = { workspace = true, features = ["full"] }

@@ -1,10 +1,11 @@
+use futures_util::future::join_all;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tracing::warn;
 
 use super::Reconciler;
-use crate::state::Phase;
+use crate::state::{Kind, Phase};
 use crate::{client, local_state, spec};
 
 const READINESS_TIMEOUT: Duration = Duration::from_secs(1);
@@ -20,32 +21,12 @@ impl Reconciler {
     pub async fn container_statuses(&self) -> Vec<client::ContainerStatus> {
         let probes = readiness_probes(&self.local_state).await;
         let running = self.workloads.running().await;
-        let mut statuses = Vec::with_capacity(running.len());
-
-        for (workload_id, kind, container_id) in running {
-            let runtime = self.runtimes.get(kind);
-            let mut status = match runtime.inspect_status(&container_id).await {
-                Ok(status) => status,
-                Err(e) => {
-                    warn!(workload_id = %workload_id, container_id = %container_id, error = %e, "Failed to inspect workload");
-                    "failed".to_string()
-                }
-            };
-            let mut reason = None;
-            if status == "running" && !is_ready(&probes, &workload_id).await {
-                status = "starting".to_string();
-                reason = Some("Waiting for the service to accept connections".to_string());
-            }
-            if status != "creating" {
-                self.workloads.clear_phase(&workload_id).await;
-            }
-            statuses.push(client::ContainerStatus {
-                workload_id,
-                container_id,
-                status,
-                reason,
-            });
-        }
+        let mut statuses = join_all(running.into_iter().map(
+            |(workload_id, kind, container_id)| {
+                self.running_status(&probes, workload_id, kind, container_id)
+            },
+        ))
+        .await;
 
         statuses.extend(
             self.workloads
@@ -55,6 +36,36 @@ impl Reconciler {
                 .map(pending_status),
         );
         statuses
+    }
+
+    async fn running_status(
+        &self,
+        probes: &ReadinessProbes,
+        workload_id: String,
+        kind: Kind,
+        container_id: String,
+    ) -> client::ContainerStatus {
+        let mut status = match self.runtimes.get(kind).inspect_status(&container_id).await {
+            Ok(status) => status,
+            Err(e) => {
+                warn!(workload_id = %workload_id, container_id = %container_id, error = %e, "Failed to inspect workload");
+                "failed".to_string()
+            }
+        };
+        let mut reason = None;
+        if status == "running" && !is_ready(probes, &workload_id).await {
+            status = "starting".to_string();
+            reason = Some("Waiting for the service to accept connections".to_string());
+        }
+        if status != "creating" {
+            self.workloads.clear_phase(&workload_id).await;
+        }
+        client::ContainerStatus {
+            workload_id,
+            container_id,
+            status,
+            reason,
+        }
     }
 
     pub async fn push_workload_stats(&self) {
@@ -161,7 +172,6 @@ async fn accepts_connections(address: &str, ports: &[u16]) -> bool {
 mod tests {
     use super::super::fixtures::{json_client, local_state, reconciler};
     use super::*;
-    use crate::state::Kind;
 
     #[tokio::test]
     async fn readiness_accepts_any_listening_port_and_rejects_closed_ones() {

@@ -14,8 +14,16 @@ impl Reconciler {
         let Some(mut wg_peers) = self.fetch_mesh_wg_peers().await else {
             return;
         };
-        wg_peers.extend(self.fetch_vpn_wg_peers(resource_group_ids).await);
-        wg_peers.extend(self.fetch_site_wg_peers(resource_group_ids).await);
+        let client_peers = self.fetch_client_wg_peers(resource_group_ids).await;
+        let is_complete = client_peers.iter().all(Option::is_some);
+        wg_peers.extend(client_peers.into_iter().flatten().flatten());
+
+        if !is_complete {
+            if let Err(e) = wireguard::add_mgmt_peers(&wg_peers).await {
+                warn!(error = %e, "Failed to add management WireGuard peers");
+            }
+            return;
+        }
 
         if let Err(e) = wireguard::apply_mgmt_peers(&wg_peers).await {
             warn!(error = %e, "Failed to sync management WireGuard peers");
@@ -70,6 +78,31 @@ impl Reconciler {
         }
     }
 
+    pub(super) async fn ensure_guest_dhcp(&self, workloads: &[client::AssignedWorkload]) {
+        for workload in workloads {
+            let (Some(group), Some(cidr)) =
+                (&workload.resource_group_id, &workload.resource_group_cidr)
+            else {
+                continue;
+            };
+            let config = workload.vm_config.clone().unwrap_or_default();
+            let ensured = self
+                .runtimes
+                .qemu
+                .ensure_guest_dhcp(
+                    &workload.id,
+                    group,
+                    cidr,
+                    workload.guest_ip.as_deref(),
+                    &config.extra_nics,
+                )
+                .await;
+            if let Err(e) = ensured {
+                warn!(workload_id = %workload.id, resource_group_id = %group, error = %e, "Failed to ensure guest dhcp");
+            }
+        }
+    }
+
     async fn ensure_group_dns(&self, workloads: &[client::AssignedWorkload]) {
         let groups: HashMap<&str, &str> = workloads
             .iter()
@@ -115,54 +148,58 @@ impl Reconciler {
         )
     }
 
-    async fn fetch_site_wg_peers(&self, resource_group_ids: &[String]) -> Vec<wireguard::Peer> {
-        let mut wg_peers = Vec::new();
-
+    async fn fetch_client_wg_peers(
+        &self,
+        resource_group_ids: &[String],
+    ) -> Vec<Option<Vec<wireguard::Peer>>> {
+        let mut fetched = Vec::with_capacity(resource_group_ids.len() * 2);
         for resource_group_id in resource_group_ids {
-            match self
-                .client
-                .fetch_resource_group_site_peers(resource_group_id)
-                .await
-            {
-                Ok(peers) => {
-                    wg_peers.extend(peers.into_iter().map(|p| wireguard::Peer {
-                        public_key: p.public_key,
-                        endpoint: p.endpoint,
-                        allowed_ips: p.allowed_ips,
-                    }));
-                }
-                Err(e) => {
-                    warn!(resource_group_id = %resource_group_id, error = %e, "Failed to fetch resource group site peers");
-                }
-            }
+            fetched.push(self.fetch_vpn_wg_peers(resource_group_id).await);
+            fetched.push(self.fetch_site_wg_peers(resource_group_id).await);
         }
-
-        wg_peers
+        fetched
     }
 
-    async fn fetch_vpn_wg_peers(&self, resource_group_ids: &[String]) -> Vec<wireguard::Peer> {
-        let mut wg_peers = Vec::new();
+    async fn fetch_site_wg_peers(&self, resource_group_id: &str) -> Option<Vec<wireguard::Peer>> {
+        let peers = self
+            .client
+            .fetch_resource_group_site_peers(resource_group_id)
+            .await
+            .inspect_err(|e| {
+                warn!(resource_group_id = %resource_group_id, error = %e, "Failed to fetch resource group site peers");
+            })
+            .ok()?;
+        Some(
+            peers
+                .into_iter()
+                .map(|p| wireguard::Peer {
+                    public_key: p.public_key,
+                    endpoint: p.endpoint,
+                    allowed_ips: p.allowed_ips,
+                })
+                .collect(),
+        )
+    }
 
-        for resource_group_id in resource_group_ids {
-            match self
-                .client
-                .fetch_resource_group_vpn_peers(resource_group_id)
-                .await
-            {
-                Ok(peers) => {
-                    wg_peers.extend(peers.into_iter().map(|p| wireguard::Peer {
-                        public_key: p.client_public_key,
-                        endpoint: None,
-                        allowed_ips: format!("{}/32", p.client_tunnel_ip),
-                    }));
-                }
-                Err(e) => {
-                    warn!(resource_group_id = %resource_group_id, error = %e, "Failed to fetch resource group vpn peers");
-                }
-            }
-        }
-
-        wg_peers
+    async fn fetch_vpn_wg_peers(&self, resource_group_id: &str) -> Option<Vec<wireguard::Peer>> {
+        let peers = self
+            .client
+            .fetch_resource_group_vpn_peers(resource_group_id)
+            .await
+            .inspect_err(|e| {
+                warn!(resource_group_id = %resource_group_id, error = %e, "Failed to fetch resource group vpn peers");
+            })
+            .ok()?;
+        Some(
+            peers
+                .into_iter()
+                .map(|p| wireguard::Peer {
+                    public_key: p.client_public_key,
+                    endpoint: None,
+                    allowed_ips: format!("{}/32", p.client_tunnel_ip),
+                })
+                .collect(),
+        )
     }
 }
 
@@ -178,8 +215,55 @@ fn assigned_ranges(workloads: &[client::AssignedWorkload]) -> Vec<(String, Strin
 
 #[cfg(test)]
 mod tests {
-    use super::super::fixtures::workload;
+    use super::super::fixtures::{json_client, local_state, reconciler, workload};
     use super::*;
+    use crate::testing::FakeTools;
+
+    const KNOWN_VPN_PEER: &str =
+        r#"case "$*" in "show wgmgmt0 peers") printf '%s\n' mesh-key vpn-key;; esac"#;
+
+    fn mesh_peers() -> (&'static str, serde_json::Value) {
+        let peer = serde_json::json!({
+            "agent_id": "other", "wg_public_key": "mesh-key",
+            "wg_endpoint": "192.0.2.1:51820", "wg_tunnel_ip": "10.100.0.2"
+        });
+        ("/api/agents/mesh-peers", serde_json::json!([peer]))
+    }
+
+    async fn synced_peer_calls(routes: &[(&'static str, serde_json::Value)]) -> Vec<String> {
+        let tools = FakeTools::install(&[("wg", KNOWN_VPN_PEER), ("ip", "exit 0")]);
+        let reconciler = reconciler(json_client(routes).await, local_state());
+        reconciler.sync_mgmt_peers(&["rg-1".to_string()]).await;
+        tools.calls("wg")
+    }
+
+    #[tokio::test]
+    async fn a_failed_vpn_peer_fetch_removes_no_peer_but_still_adds_mesh_peers() {
+        let sites = (
+            "/api/resource-groups/rg-1/site-peers",
+            serde_json::json!([]),
+        );
+
+        let calls = synced_peer_calls(&[mesh_peers(), sites]).await;
+
+        assert!(!calls.iter().any(|call| call.ends_with("remove")));
+        assert!(calls.iter().any(|call| call.contains("peer mesh-key")));
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_empty_vpn_peer_list_removes_the_peer() {
+        let calls = synced_peer_calls(&[
+            mesh_peers(),
+            (
+                "/api/resource-groups/rg-1/site-peers",
+                serde_json::json!([]),
+            ),
+            ("/api/resource-groups/rg-1/vpn-peers", serde_json::json!([])),
+        ])
+        .await;
+
+        assert!(calls.contains(&"set wgmgmt0 peer vpn-key remove".to_string()));
+    }
 
     #[test]
     fn assigned_ranges_are_unique_and_skip_groups_without_a_range() {

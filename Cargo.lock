@@ -1110,6 +1110,7 @@ dependencies = [
  "libc",
  "oci-client",
  "oci-spec 0.9.0",
+ "public-address",
  "rcgen",
  "reqwest",
  "ring",
@@ -3722,6 +3723,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "public-address"
+version = "0.2.2"
+
+[[package]]
 name = "pulldown-cmark"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4728,6 +4733,7 @@ dependencies = [
  "http-body-util",
  "migration",
  "prometheus",
+ "public-address",
  "rcgen",
  "reqwest",
  "ring",
@@ -4817,6 +4823,7 @@ dependencies = [
  "migration",
  "mime_guess",
  "prometheus",
+ "public-address",
  "rcgen",
  "reqwest",
  "ring",
