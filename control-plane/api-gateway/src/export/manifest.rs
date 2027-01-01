@@ -1,12 +1,15 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::fmt;
 use uuid::Uuid;
 
 use super::crypto::EncryptionInfo;
 
 pub const MANIFEST_NAME: &str = "manifest.json";
-const FORMAT_VERSION: u32 = 1;
+pub const SIGNATURE_NAME: &str = "manifest.json.hmac";
+const FORMAT_VERSION: u32 = 2;
+const UNSIGNED_FORMAT_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,10 +56,20 @@ impl BackupKind {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scope {
     pub kind: ScopeKind,
     pub id: Option<Uuid>,
+}
+
+impl fmt::Display for Scope {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.kind.as_str())?;
+        match self.id {
+            Some(id) => write!(formatter, " {id}"),
+            None => Ok(()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -118,12 +131,27 @@ impl Manifest {
     }
 
     pub fn supported_format(&self) -> bool {
-        self.format == FORMAT_VERSION
+        matches!(self.format, FORMAT_VERSION | UNSIGNED_FORMAT_VERSION)
+    }
+
+    pub fn predates_signatures(&self) -> bool {
+        self.format == UNSIGNED_FORMAT_VERSION
+    }
+
+    pub fn artifact_context(&self, name: &str) -> Vec<u8> {
+        if self.predates_signatures() {
+            return Vec::new();
+        }
+        artifact_context(self.export_id, name)
     }
 
     pub fn artifact(&self, name: &str) -> Option<&Artifact> {
         self.artifacts.iter().find(|artifact| artifact.name == name)
     }
+}
+
+pub fn artifact_context(export_id: Uuid, name: &str) -> Vec<u8> {
+    format!("{export_id}/{name}").into_bytes()
 }
 
 pub fn hex(digest: &[u8]) -> String {
@@ -204,5 +232,6 @@ mod tests {
         let parsed: Manifest = serde_json::from_value(legacy).unwrap();
         assert_eq!(parsed.kind, BackupKind::Full);
         assert!(parsed.parent_export_id.is_none());
+        assert!(parsed.supported_format() && parsed.predates_signatures());
     }
 }

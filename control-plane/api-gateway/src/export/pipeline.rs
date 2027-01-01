@@ -3,8 +3,8 @@ use futures_util::{stream, StreamExt};
 use sha2::{Digest, Sha256};
 
 use super::{
-    crypto::{Decryptor, ExportKey},
-    manifest::hex,
+    crypto::{Decryptor, Encryptor, ExportKey},
+    manifest::{artifact_context, hex},
     sink::{Sink, Writer},
     ByteStream, ExportError,
 };
@@ -38,12 +38,11 @@ impl Pump {
 
 async fn pump(
     state: &mut Pump,
-    key: Option<&ExportKey>,
+    encryption: Option<(Encryptor, Vec<u8>)>,
     mut source: ByteStream,
 ) -> Result<(), ExportError> {
     let mut encryptor = None;
-    if let Some(key) = key {
-        let (sealer, header) = key.encryptor()?;
+    if let Some((sealer, header)) = encryption {
         state.push(Bytes::from(header)).await?;
         encryptor = Some(sealer);
     }
@@ -70,6 +69,9 @@ pub async fn store(
     source: ByteStream,
     unchanged: Option<&str>,
 ) -> Result<Stored, ExportError> {
+    let encryption = key
+        .map(|key| key.encryptor(&artifact_context(export_id, name)))
+        .transpose()?;
     let writer = sink.writer(export_id, name).await?;
     let mut state = Pump {
         writer,
@@ -77,7 +79,7 @@ pub async fn store(
         content: Sha256::new(),
         total: 0,
     };
-    match pump(&mut state, key, source).await {
+    match pump(&mut state, encryption, source).await {
         Ok(()) => {
             let Pump {
                 writer,
@@ -146,14 +148,14 @@ async fn advance(mut state: Verify) -> Result<Option<(Bytes, Verify)>, ExportErr
 
 pub fn verified(
     source: ByteStream,
-    key: Option<&ExportKey>,
+    decryptor: Option<Decryptor>,
     expected: String,
     name: String,
 ) -> ByteStream {
     let state = Verify {
         source,
         hasher: Sha256::new(),
-        decryptor: key.map(ExportKey::decryptor),
+        decryptor,
         expected,
         name,
         done: false,
@@ -190,12 +192,18 @@ mod tests {
                 .await
                 .unwrap();
             let source = sink.open(id, "data/blob.bin").await.unwrap();
-            let opened = verified(source, key, stored.sha256.clone(), "blob".to_string());
+            let decryptor = || key.map(|key| key.decryptor(&artifact_context(id, "data/blob.bin")));
+            let opened = verified(
+                source,
+                decryptor(),
+                stored.sha256.clone(),
+                "blob".to_string(),
+            );
             assert_eq!(collect(opened).await.unwrap(), payload);
 
             let wrong = verified(
                 sink.open(id, "data/blob.bin").await.unwrap(),
-                key,
+                decryptor(),
                 sha256_hex(b"other"),
                 "blob".to_string(),
             );

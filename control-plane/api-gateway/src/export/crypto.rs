@@ -1,10 +1,10 @@
 use aes_gcm::{
-    aead::{Aead, KeyInit},
+    aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ring::{
-    pbkdf2,
+    hmac, pbkdf2,
     rand::{SecureRandom, SystemRandom},
 };
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,7 @@ const MAX_ITERATIONS: u32 = 10_000_000;
 const ALGORITHM: &str = "aes-256-gcm-chunked";
 const KDF: &str = "pbkdf2-hmac-sha256";
 const KEY_CHECK_CONTEXT: &[u8] = b"csfx-export-key-check";
+const MANIFEST_KEY_CONTEXT: &[u8] = b"csfx-export-manifest";
 
 #[derive(Debug, Error)]
 pub enum CryptoError {
@@ -33,6 +34,8 @@ pub enum CryptoError {
     WrongKey,
     #[error("encrypted data is truncated or corrupt")]
     Corrupt,
+    #[error("manifest signature does not match")]
+    Signature,
     #[error("secure random source is unavailable")]
     Random,
 }
@@ -50,6 +53,7 @@ pub struct EncryptionInfo {
 #[derive(Clone)]
 pub struct ExportKey {
     cipher: Aes256Gcm,
+    manifest_key: hmac::Key,
 }
 
 fn derive(passphrase: &str, salt: &[u8], iterations: u32) -> Result<[u8; KEY_LENGTH], CryptoError> {
@@ -72,12 +76,25 @@ fn key_check(key: &[u8; KEY_LENGTH]) -> String {
     STANDARD.encode(hasher.finalize())
 }
 
+fn manifest_key(key: &[u8; KEY_LENGTH]) -> hmac::Key {
+    let parent = hmac::Key::new(hmac::HMAC_SHA256, key);
+    let derived = hmac::sign(&parent, MANIFEST_KEY_CONTEXT);
+    hmac::Key::new(hmac::HMAC_SHA256, derived.as_ref())
+}
+
 fn nonce(prefix: &[u8], counter: u32, last: bool) -> [u8; 12] {
     let mut bytes = [0u8; 12];
     bytes[..PREFIX_LENGTH].copy_from_slice(prefix);
     bytes[PREFIX_LENGTH..PREFIX_LENGTH + 4].copy_from_slice(&counter.to_be_bytes());
     bytes[11] = u8::from(last);
     bytes
+}
+
+fn payload<'a>(chunk: &'a [u8], context: &'a [u8]) -> Payload<'a, 'a> {
+    Payload {
+        msg: chunk,
+        aad: context,
+    }
 }
 
 fn random<const N: usize>() -> Result<[u8; N], CryptoError> {
@@ -130,16 +147,31 @@ impl ExportKey {
 
     fn from_key(key: &[u8; KEY_LENGTH]) -> Result<Self, CryptoError> {
         let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| CryptoError::Parameters)?;
-        Ok(Self { cipher })
+        Ok(Self {
+            cipher,
+            manifest_key: manifest_key(key),
+        })
     }
 
-    pub fn encryptor(&self) -> Result<(Encryptor, Vec<u8>), CryptoError> {
+    pub fn sign_manifest(&self, manifest: &[u8]) -> String {
+        STANDARD.encode(hmac::sign(&self.manifest_key, manifest))
+    }
+
+    pub fn verify_manifest(&self, manifest: &[u8], signature: &[u8]) -> Result<(), CryptoError> {
+        let signature = STANDARD
+            .decode(signature)
+            .map_err(|_| CryptoError::Signature)?;
+        hmac::verify(&self.manifest_key, manifest, &signature).map_err(|_| CryptoError::Signature)
+    }
+
+    pub fn encryptor(&self, context: &[u8]) -> Result<(Encryptor, Vec<u8>), CryptoError> {
         let prefix = random::<PREFIX_LENGTH>()?;
         let mut header = Vec::with_capacity(HEADER_LENGTH);
         header.extend_from_slice(MAGIC);
         header.extend_from_slice(&prefix);
         let encryptor = Encryptor {
             cipher: self.cipher.clone(),
+            context: context.to_vec(),
             prefix,
             counter: 0,
             buffer: Vec::with_capacity(CHUNK_SIZE + 1),
@@ -147,24 +179,25 @@ impl ExportKey {
         Ok((encryptor, header))
     }
 
-    pub fn decryptor(&self) -> Decryptor {
+    pub fn decryptor(&self, context: &[u8]) -> Decryptor {
         Decryptor {
             cipher: self.cipher.clone(),
+            context: context.to_vec(),
             prefix: None,
             counter: 0,
             buffer: Vec::with_capacity(CHUNK_SIZE + TAG_LENGTH + 1),
         }
     }
 
-    pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        let (mut encryptor, mut out) = self.encryptor()?;
+    pub fn encrypt(&self, plaintext: &[u8], context: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        let (mut encryptor, mut out) = self.encryptor(context)?;
         out.extend(encryptor.update(plaintext)?);
         out.extend(encryptor.finish()?);
         Ok(out)
     }
 
-    pub fn decrypt(&self, data: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        let mut decryptor = self.decryptor();
+    pub fn decrypt(&self, data: &[u8], context: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        let mut decryptor = self.decryptor(context);
         let mut out = decryptor.update(data)?;
         out.extend(decryptor.finish()?);
         Ok(out)
@@ -173,6 +206,7 @@ impl ExportKey {
 
 pub struct Encryptor {
     cipher: Aes256Gcm,
+    context: Vec<u8>,
     prefix: [u8; PREFIX_LENGTH],
     counter: u32,
     buffer: Vec<u8>,
@@ -183,7 +217,7 @@ impl Encryptor {
         let nonce = nonce(&self.prefix, self.counter, last);
         self.counter = self.counter.checked_add(1).ok_or(CryptoError::Parameters)?;
         self.cipher
-            .encrypt(Nonce::from_slice(&nonce), chunk)
+            .encrypt(Nonce::from_slice(&nonce), payload(chunk, &self.context))
             .map_err(|_| CryptoError::Corrupt)
     }
 
@@ -205,6 +239,7 @@ impl Encryptor {
 
 pub struct Decryptor {
     cipher: Aes256Gcm,
+    context: Vec<u8>,
     prefix: Option<[u8; PREFIX_LENGTH]>,
     counter: u32,
     buffer: Vec<u8>,
@@ -216,7 +251,7 @@ impl Decryptor {
         let nonce = nonce(&prefix, self.counter, last);
         self.counter = self.counter.checked_add(1).ok_or(CryptoError::Corrupt)?;
         self.cipher
-            .decrypt(Nonce::from_slice(&nonce), chunk)
+            .decrypt(Nonce::from_slice(&nonce), payload(chunk, &self.context))
             .map_err(|_| CryptoError::Corrupt)
     }
 
@@ -254,6 +289,8 @@ impl Decryptor {
 mod tests {
     use super::*;
 
+    const CONTEXT: &[u8] = b"export/artifact";
+
     fn test_key() -> (ExportKey, EncryptionInfo) {
         ExportKey::create_with_iterations("correct horse", 1000).unwrap()
     }
@@ -270,8 +307,8 @@ mod tests {
             2 * CHUNK_SIZE + 5,
         ] {
             let plaintext = vec![7u8; length];
-            let sealed = key.encrypt(&plaintext).unwrap();
-            assert_eq!(key.decrypt(&sealed).unwrap(), plaintext);
+            let sealed = key.encrypt(&plaintext, CONTEXT).unwrap();
+            assert_eq!(key.decrypt(&sealed, CONTEXT).unwrap(), plaintext);
         }
     }
 
@@ -279,16 +316,24 @@ mod tests {
     fn rejects_tampering_and_truncation() {
         let (key, _) = test_key();
         let plaintext = vec![1u8; CHUNK_SIZE + 10];
-        let sealed = key.encrypt(&plaintext).unwrap();
+        let sealed = key.encrypt(&plaintext, CONTEXT).unwrap();
 
         let mut flipped = sealed.clone();
         let last = flipped.len() - 1;
         flipped[last] ^= 1;
-        assert!(key.decrypt(&flipped).is_err());
+        assert!(key.decrypt(&flipped, CONTEXT).is_err());
 
         let first_chunk_end = HEADER_LENGTH + CHUNK_SIZE + TAG_LENGTH;
-        assert!(key.decrypt(&sealed[..first_chunk_end]).is_err());
-        assert!(key.decrypt(&sealed[..MAGIC.len()]).is_err());
+        assert!(key.decrypt(&sealed[..first_chunk_end], CONTEXT).is_err());
+        assert!(key.decrypt(&sealed[..MAGIC.len()], CONTEXT).is_err());
+    }
+
+    #[test]
+    fn rejects_content_sealed_for_another_context() {
+        let (key, _) = test_key();
+        let sealed = key.encrypt(b"payload", CONTEXT).unwrap();
+        assert!(key.decrypt(&sealed, b"export/other").is_err());
+        assert!(key.decrypt(&sealed, b"").is_err());
     }
 
     #[test]
@@ -297,12 +342,12 @@ mod tests {
         let plaintext: Vec<u8> = (0..(2 * CHUNK_SIZE + 77))
             .map(|n| (n % 251) as u8)
             .collect();
-        let (mut encryptor, mut sealed) = key.encryptor().unwrap();
+        let (mut encryptor, mut sealed) = key.encryptor(CONTEXT).unwrap();
         for piece in plaintext.chunks(300_001) {
             sealed.extend(encryptor.update(piece).unwrap());
         }
         sealed.extend(encryptor.finish().unwrap());
-        let mut decryptor = key.decryptor();
+        let mut decryptor = key.decryptor(CONTEXT);
         let mut opened = Vec::new();
         for piece in sealed.chunks(65_537) {
             opened.extend(decryptor.update(piece).unwrap());
@@ -314,9 +359,9 @@ mod tests {
     #[test]
     fn opens_only_with_matching_passphrase() {
         let (key, info) = test_key();
-        let sealed = key.encrypt(b"payload").unwrap();
+        let sealed = key.encrypt(b"payload", CONTEXT).unwrap();
         let reopened = ExportKey::open("correct horse", &info).unwrap();
-        assert_eq!(reopened.decrypt(&sealed).unwrap(), b"payload");
+        assert_eq!(reopened.decrypt(&sealed, CONTEXT).unwrap(), b"payload");
         assert!(matches!(
             ExportKey::open("wrong", &info),
             Err(CryptoError::WrongKey)

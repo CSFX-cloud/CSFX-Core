@@ -48,6 +48,9 @@ fn api_error(error: ExportError) -> ApiError {
         | ExportError::SchemaMismatch { .. }
         | ExportError::MissingArtifact(_)
         | ExportError::UnsupportedFormat
+        | ExportError::Unverified
+        | ExportError::ScopeMismatch { .. }
+        | ExportError::Crypto(CryptoError::Signature | CryptoError::Corrupt)
         | ExportError::UnsupportedScope(_) => StatusCode::CONFLICT,
         ExportError::AgentRequired => StatusCode::BAD_REQUEST,
         ExportError::Upstream(_) | ExportError::PartialRestore(_) => StatusCode::BAD_GATEWAY,
@@ -126,9 +129,12 @@ pub struct CreateExportRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct RestoreRequest {
+    pub scope: Scope,
     pub target: Option<String>,
     pub passphrase: Option<String>,
     pub agent_id: Option<Uuid>,
+    #[serde(default)]
+    pub allow_unverified: bool,
 }
 
 async fn list_targets(
@@ -288,6 +294,8 @@ async fn get_export(
 #[derive(Debug, Deserialize)]
 pub struct DownloadQuery {
     pub target: Option<String>,
+    #[serde(default)]
+    pub allow_unverified: bool,
 }
 
 async fn download_artifact(
@@ -304,6 +312,7 @@ async fn download_artifact(
             .and_then(|value| value.to_str().ok())
             .map(str::to_string),
         agent_id: None,
+        allow_unverified: query.allow_unverified,
     };
     let stream = export::open_artifact(&state.db_conn, id, options, &name)
         .await
@@ -324,11 +333,16 @@ async fn restore_export(
         target: request.target,
         passphrase: request.passphrase,
         agent_id: request.agent_id,
+        allow_unverified: request.allow_unverified,
     };
-    let outcome = export::restore(&state, id, options)
+    let outcome = export::restore(&state, id, &request.scope, options)
         .await
         .map_err(api_error)?;
-    tracing::info!(export_id = %id, "export restored");
+    tracing::info!(
+        export_id = %id,
+        allow_unverified = request.allow_unverified,
+        "export restored"
+    );
     Ok(Json(outcome))
 }
 

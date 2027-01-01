@@ -58,6 +58,10 @@ pub enum ExportError {
     MalformedArtifact,
     #[error("export is encrypted and no passphrase was provided")]
     PassphraseRequired,
+    #[error("export is unencrypted or predates signed manifests and cannot be verified, confirm explicitly to use it")]
+    Unverified,
+    #[error("export contains scope {found}, but the request expects {expected}")]
+    ScopeMismatch { expected: String, found: String },
     #[error("unsupported export format")]
     UnsupportedFormat,
     #[error("restore is not supported for scope {0}, see the backup and restore guide")]
@@ -158,6 +162,9 @@ async fn find_base(
 }
 
 async fn reusable(base: &Manifest, target: &Target) -> bool {
+    if base.predates_signatures() {
+        return false;
+    }
     let same_key = match (&base.encryption, &target.passphrase) {
         (None, None) => true,
         (Some(info), Some(passphrase)) => ExportKey::open(passphrase, info).is_ok(),
@@ -207,15 +214,34 @@ pub struct RestoreOptions {
     pub target: Option<String>,
     pub passphrase: Option<String>,
     pub agent_id: Option<Uuid>,
+    pub allow_unverified: bool,
+}
+
+fn ensure_scope(expected: &Scope, found: &Scope) -> Result<(), ExportError> {
+    if expected == found {
+        return Ok(());
+    }
+    Err(ExportError::ScopeMismatch {
+        expected: expected.to_string(),
+        found: found.to_string(),
+    })
 }
 
 pub async fn restore(
     state: &AppState,
     export_id: Uuid,
+    expected: &Scope,
     options: RestoreOptions,
 ) -> Result<Value, ExportError> {
     let target = target::load(&state.db_conn, options.target.as_deref()).await?;
-    let reader = Reader::open(target, export_id, options.passphrase).await?;
+    let reader = Reader::open(
+        target,
+        export_id,
+        options.passphrase,
+        options.allow_unverified,
+    )
+    .await?;
+    ensure_scope(expected, &reader.manifest.scope)?;
     ensure_schema(&state.db_conn, &reader.manifest).await?;
     let scope = &reader.manifest.scope;
     let id = scope.id.unwrap_or_default();
@@ -243,7 +269,13 @@ pub async fn open_artifact(
     name: &str,
 ) -> Result<ByteStream, ExportError> {
     let target = target::load(db, options.target.as_deref()).await?;
-    let reader = Reader::open(target, export_id, options.passphrase).await?;
+    let reader = Reader::open(
+        target,
+        export_id,
+        options.passphrase,
+        options.allow_unverified,
+    )
+    .await?;
     reader.stream(name).await
 }
 

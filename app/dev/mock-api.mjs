@@ -411,6 +411,7 @@ const EXPORT_TARGETS = [
 ];
 
 const EXPORT_MANIFEST = {
+    format: 2,
     csfx_version: "0.2.2",
     created_at: "2026-11-18T10:00:00Z",
     consistency: "crash",
@@ -424,6 +425,7 @@ const EXPORT_MANIFEST = {
 
 const EXPORTS = [
     { id: "3f7a0c52-1d0e-4b7c-9d20-6a1e2f3b4c5d", scope_kind: "config", scope_id: null, status: "completed", manifest: EXPORT_MANIFEST, error: null, created_by: null, created_at: "2026-11-18T10:00:00Z", finished_at: "2026-11-18T10:00:02Z" },
+    { id: "5c2d1e0f-7a6b-4c5d-8e9f-0a1b2c3d4e5f", scope_kind: "config", scope_id: null, status: "completed", manifest: { ...EXPORT_MANIFEST, format: 1 }, error: null, created_by: null, created_at: "2026-11-16T10:00:00Z", finished_at: "2026-11-16T10:00:02Z" },
     { id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", scope_kind: "volume", scope_id: "v1", status: "failed", manifest: null, error: "upstream service failed: ceph is not configured", created_by: null, created_at: "2026-11-17T21:30:00Z", finished_at: "2026-11-17T21:30:01Z" },
 ];
 

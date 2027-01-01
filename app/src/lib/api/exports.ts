@@ -45,6 +45,7 @@ export interface ExportArtifact {
 }
 
 export interface ExportManifest {
+    format: number;
     csfx_version: string;
     kind: BackupKind;
     parent_export_id: string | null;
@@ -74,9 +75,11 @@ export interface ExportScope {
 }
 
 export interface RestoreOptions {
+    scope: ExportScope;
     target: string | null;
     passphrase: string | null;
     agent_id: string | null;
+    allow_unverified: boolean;
 }
 
 export interface ScopeResource {

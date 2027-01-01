@@ -111,6 +111,7 @@ const exportRecord = (id: string, overrides: Partial<ExportRecord>): ExportRecor
     target: "offsite-s3",
     status: "completed",
     manifest: {
+        format: 2,
         csfx_version: "0.42.0",
         kind: "full",
         parent_export_id: null,
