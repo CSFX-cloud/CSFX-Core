@@ -5,7 +5,7 @@ use tracing::{debug, info, warn};
 
 use super::boot::{boot_vm, stage_boot_files, VmBootConfig};
 use super::jailer::{
-    abort_failed_jailer, remove_chroot_dir, shutdown_guest, spawn_jailer, stop_jailer,
+    abort_failed_jailer, discard_jail, remove_chroot_dir, shutdown_guest, spawn_jailer, stop_jailer,
 };
 use super::snapshot::{restore_vm, stage_restore_files};
 use super::{
@@ -28,6 +28,11 @@ impl FirecrackerRuntime {
 
         let jailer_id = jailer_id_for(&spec.workload_id);
         let chroot_dir = PathBuf::from(JAILER_BASE_DIR).join(&jailer_id);
+        if tokio::fs::try_exists(&chroot_dir).await? {
+            discard_jail(&chroot_dir)
+                .await
+                .context("Failed to discard the jail of an earlier start")?;
+        }
         tokio::fs::create_dir_all(&chroot_dir)
             .await
             .context("Failed to create jailer chroot directory")?;
@@ -100,47 +105,13 @@ impl FirecrackerRuntime {
             Some(snapshot) => stage_restore_files(snapshot, &chroot_dir, jailer_uid).await?,
             None => stage_boot_files(&chroot_dir, rootfs_path, jailer_uid).await?,
         }
-        let jailer_pid = spawn_jailer(&jailer_id, &chroot_dir, spec).await?;
-        debug!(
-            workload_id = %spec.workload_id,
-            jailer_pid = jailer_pid,
-            jailer_uid = jailer_uid,
-            stage = "jailer_spawned",
-            "Jailer process spawned"
-        );
-
         let boot_config = VmBootConfig {
             api_socket: api_socket_host_path,
             metrics_socket_name: METRICS_FILE_NAME.to_string(),
             tap_device: tap_device.clone(),
             vsock_cid,
         };
-        let bridge = bridge_iface.as_deref();
-        let boot_result = match snapshot {
-            Some(_) => restore_vm(&boot_config, spec, jailer_uid).await,
-            None => {
-                boot_vm(
-                    &boot_config,
-                    bridge,
-                    spec,
-                    guest_network.as_ref(),
-                    jailer_uid,
-                )
-                .await
-            }
-        };
-
-        let metrics_path = if let Err(e) = boot_result {
-            debug!(workload_id = %spec.workload_id, error = %e, stage = "boot_vm_failed", "Firecracker boot failed, aborting jailer");
-            abort_failed_jailer(&jailer_id, &tap_device).await;
-            return Err(e);
-        } else {
-            debug!(workload_id = %spec.workload_id, stage = "boot_vm_ok", "Firecracker boot succeeded");
-            vm_root_dir.join(METRICS_FILE_NAME)
-        };
-
         let guest_ip = guest_network.as_ref().map(|net| net.ip.clone());
-
         let sidecar = VmSidecarMetadata {
             workload_id: spec.workload_id.clone(),
             vsock_cid,
@@ -149,9 +120,45 @@ impl FirecrackerRuntime {
             resource_group_id: spec.resource_group_id.clone(),
             guest_ip: guest_ip.clone(),
         };
-        vm_host::write_sidecar(&chroot_dir, &sidecar)
-            .await
-            .context("Failed to write vm sidecar metadata")?;
+        let started = async {
+            let jailer_pid = spawn_jailer(&jailer_id, &chroot_dir, spec).await?;
+            debug!(
+                workload_id = %spec.workload_id,
+                jailer_pid = jailer_pid,
+                jailer_uid = jailer_uid,
+                stage = "jailer_spawned",
+                "Jailer process spawned"
+            );
+            match snapshot {
+                Some(_) => restore_vm(&boot_config, spec, jailer_uid).await?,
+                None => {
+                    boot_vm(
+                        &boot_config,
+                        bridge_iface.as_deref(),
+                        spec,
+                        guest_network.as_ref(),
+                        jailer_uid,
+                    )
+                    .await?;
+                }
+            }
+            vm_host::write_sidecar(&chroot_dir, &sidecar)
+                .await
+                .context("Failed to write vm sidecar metadata")?;
+            anyhow::Ok(jailer_pid)
+        }
+        .await;
+
+        let jailer_pid = match started {
+            Ok(jailer_pid) => jailer_pid,
+            Err(e) => {
+                debug!(workload_id = %spec.workload_id, error = %e, stage = "boot_vm_failed", "Firecracker boot failed, aborting jailer");
+                abort_failed_jailer(&jailer_id, &tap_device).await;
+                return Err(e);
+            }
+        };
+        debug!(workload_id = %spec.workload_id, stage = "boot_vm_ok", "Firecracker boot succeeded");
+        let metrics_path = vm_root_dir.join(METRICS_FILE_NAME);
 
         if let Some(guest_ip) = &guest_ip {
             debug!(workload_id = %spec.workload_id, guest_ip = %guest_ip, stage = "port_dnat", "Applying port forwarding rules");
@@ -180,10 +187,7 @@ impl FirecrackerRuntime {
     }
 
     pub async fn clean_up_failed_launch(&self, workload_id: &str) {
-        if !stop_jailer(&jailer_id_for(workload_id)).await {
-            return;
-        }
-        if let Err(e) = remove_chroot_dir(&chroot_dir_for(workload_id)).await {
+        if let Err(e) = discard_jail(&chroot_dir_for(workload_id)).await {
             warn!(workload_id = %workload_id, error = %e, "Failed to clean up after a failed launch");
         }
     }

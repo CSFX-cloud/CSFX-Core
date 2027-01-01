@@ -41,6 +41,15 @@ pub(super) async fn abort_failed_jailer(jailer_id: &str, tap_device: &str) {
     }
 }
 
+pub(super) async fn discard_jail(chroot_dir: &Path) -> Result<()> {
+    let jailer_id = jailer_id_in(chroot_dir);
+    anyhow::ensure!(
+        stop_jailer(&jailer_id).await,
+        "jailer unit {jailer_id} may still run"
+    );
+    remove_chroot_dir(chroot_dir).await
+}
+
 pub(crate) fn jailer_args(
     jailer_id: &str,
     chroot_dir: &Path,

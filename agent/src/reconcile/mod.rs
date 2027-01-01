@@ -5,6 +5,7 @@ mod volumes;
 mod workload_tests;
 mod workloads;
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tracing::error;
 
@@ -46,6 +47,7 @@ pub struct Reconciler {
     pub workloads: WorkloadTable,
     pub volumes: MountedVolumes,
     pub volume_failures: VolumeFailures,
+    pub mappings_checked: Arc<AtomicBool>,
     pub starts: StartTracker,
     pub ceph: CephSync,
     pub rg_dns: Arc<RgDnsRegistry>,
@@ -59,19 +61,22 @@ impl Reconciler {
         let resource_group_ids = self.process_workloads().await;
         if let Some(volumes) = &assigned_volumes {
             self.release_unassigned_volumes(volumes).await;
+            self.release_orphaned_mappings(volumes).await;
         }
         if let Err(e) = rg_network::reconcile_bridges().await {
             error!(error = %e, "Failed to reconcile resource group bridges");
         }
-        rg_mesh::sync(
-            &self.client,
-            self.agent_id,
-            &resource_group_ids,
-            &self.rg_dns,
-            &self.local_state,
-        )
-        .await;
-        self.sync_mgmt_peers(&resource_group_ids).await;
+        if let Some(resource_group_ids) = &resource_group_ids {
+            rg_mesh::sync(
+                &self.client,
+                self.agent_id,
+                resource_group_ids,
+                &self.rg_dns,
+                &self.local_state,
+            )
+            .await;
+            self.sync_mgmt_peers(resource_group_ids).await;
+        }
         self.runtimes.firecracker.check_dns_liveness().await;
         self.runtimes.qemu.check_dhcp_liveness().await;
         self.cleanup_stale_resource_groups().await;
@@ -123,6 +128,7 @@ pub(crate) mod fixtures {
             workloads: WorkloadTable::default(),
             volumes: MountedVolumes::default(),
             volume_failures: VolumeFailures::default(),
+            mappings_checked: Arc::default(),
             starts: StartTracker::default(),
             ceph: CephSync::default(),
             rg_dns: Arc::new(RgDnsRegistry::new()),

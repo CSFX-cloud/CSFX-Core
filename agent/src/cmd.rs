@@ -1,18 +1,56 @@
 use anyhow::{Context, Result};
+use std::future::Future;
 use std::path::Path;
-use std::process::Output;
+use std::process::{Output, Stdio};
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 const SYS_CLASS_NET: &str = "/sys/class/net";
-const ALREADY_EXISTS: &str = "File exists";
+pub const ALREADY_EXISTS: &str = "File exists";
 const MISSING_DEVICE: &str = "Cannot find device";
+const QUICK_PROGRAMS: [&str; 4] = ["ip", "wg", "nft", "blkid"];
+const QUICK_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub async fn run(program: &str, args: &[&str]) -> Result<Output> {
-    Command::new(program)
-        .args(args)
-        .output()
-        .await
-        .with_context(|| format!("failed to execute {program}"))
+    let output = Command::new(program).args(args).kill_on_drop(true).output();
+    bounded(program, QUICK_TIMEOUT, output).await
+}
+
+pub async fn run_with_input(program: &str, args: &[&str], input: &str) -> Result<Output> {
+    let exchange = async {
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?;
+        let mut stdin = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
+        let written = stdin.write_all(input.as_bytes()).await;
+        drop(stdin);
+        let output = child.wait_with_output().await?;
+        if output.status.success() {
+            written?;
+        }
+        Ok(output)
+    };
+    bounded(program, QUICK_TIMEOUT, exchange).await
+}
+
+async fn bounded(
+    program: &str,
+    limit: Duration,
+    work: impl Future<Output = std::io::Result<Output>>,
+) -> Result<Output> {
+    let finished = if QUICK_PROGRAMS.contains(&program) {
+        tokio::time::timeout(limit, work)
+            .await
+            .with_context(|| format!("{program} did not finish within {limit:?}"))?
+    } else {
+        work.await
+    };
+    finished.with_context(|| format!("failed to execute {program}"))
 }
 
 pub async fn run_ok(program: &str, args: &[&str], tolerated: &[&str]) -> Result<()> {
@@ -88,6 +126,25 @@ mod tests {
         ip(&["link", "add", "name", "br0", "type", "bridge"])
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn hanging_network_tools_are_given_up_on() {
+        let _tools = FakeTools::install(&[("ip", "exec sleep 30")]);
+        let work = Command::new("ip").kill_on_drop(true).output();
+
+        let error = bounded("ip", Duration::from_millis(50), work).await;
+
+        assert!(error.unwrap_err().to_string().contains("did not finish"));
+    }
+
+    #[tokio::test]
+    async fn input_reaches_the_command() {
+        let _tools = FakeTools::install(&[("wg", "cat")]);
+
+        let output = run_with_input("wg", &["set"], "secret").await.unwrap();
+
+        assert_eq!(output.stdout, b"secret");
     }
 
     #[tokio::test]

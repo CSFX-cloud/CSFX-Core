@@ -11,18 +11,6 @@ use crate::spec::{cidr_host_count, nth_host_ip, second_host_ip};
 const DHCP_DIR: &str = "/var/lib/csfx-agent/dhcp";
 const FIRST_GUEST_OFFSET: u32 = 3;
 
-fn leases_file_path(resource_group_id: &str) -> PathBuf {
-    PathBuf::from(DHCP_DIR).join(format!("{}.leases", resource_group_id))
-}
-
-fn hosts_file_path(resource_group_id: &str) -> PathBuf {
-    PathBuf::from(DHCP_DIR).join(format!("{}.hosts", resource_group_id))
-}
-
-fn pid_file_path(resource_group_id: &str) -> PathBuf {
-    PathBuf::from(DHCP_DIR).join(format!("{}.pid", resource_group_id))
-}
-
 pub fn mac_address_for_workload(workload_id: &str) -> String {
     const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
     const FNV_PRIME: u64 = 0x100000001b3;
@@ -40,83 +28,73 @@ pub fn mac_address_for_workload(workload_id: &str) -> String {
     )
 }
 
-type Reservations = HashMap<String, HashMap<String, Vec<(String, String)>>>;
-
 pub struct RgDhcpSupervisor {
+    dir: PathBuf,
     processes: Mutex<HashMap<String, Child>>,
-    reservations: Mutex<Reservations>,
 }
 
 impl Default for RgDhcpSupervisor {
     fn default() -> Self {
-        Self::new()
+        Self::new(DHCP_DIR)
     }
 }
 
 impl RgDhcpSupervisor {
-    pub fn new() -> Self {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self {
+            dir: dir.into(),
             processes: Mutex::new(HashMap::new()),
-            reservations: Mutex::new(HashMap::new()),
         }
     }
 
-    pub async fn add_reservation(
+    fn leases_file(&self, resource_group_id: &str) -> PathBuf {
+        self.dir.join(format!("{resource_group_id}.leases"))
+    }
+
+    fn hosts_dir(&self, resource_group_id: &str) -> PathBuf {
+        self.dir.join(format!("{resource_group_id}.hosts.d"))
+    }
+
+    fn pid_file(&self, resource_group_id: &str) -> PathBuf {
+        self.dir.join(format!("{resource_group_id}.pid"))
+    }
+
+    pub async fn reserve(
         &self,
         resource_group_id: &str,
         cidr: &str,
         bridge_iface: &str,
         workload_id: &str,
-        mac_address: &str,
-        guest_ip: &str,
+        addresses: &[(String, String)],
     ) -> Result<()> {
-        {
-            let mut reservations = self.reservations.lock().await;
-            let rg_reservations = reservations
-                .entry(resource_group_id.to_string())
-                .or_default();
-            let workload_reservations = rg_reservations.entry(workload_id.to_string()).or_default();
-            workload_reservations.retain(|(existing_mac, _)| existing_mac != mac_address);
-            workload_reservations.push((mac_address.to_string(), guest_ip.to_string()));
+        let hosts_dir = self.hosts_dir(resource_group_id);
+        fs::create_dir_all(&hosts_dir)
+            .await
+            .context("Failed to create dhcp hosts directory")?;
+
+        let contents: String = addresses
+            .iter()
+            .map(|(mac_address, guest_ip)| format!("{mac_address},{guest_ip}\n"))
+            .collect();
+        let hosts_file = hosts_dir.join(workload_id);
+        if fs::read_to_string(&hosts_file).await.ok().as_ref() != Some(&contents) {
+            fs::write(&hosts_file, contents)
+                .await
+                .context("Failed to write dhcp hosts file")?;
         }
 
-        self.write_hosts_file(resource_group_id).await?;
         self.ensure_running(resource_group_id, cidr, bridge_iface)
             .await
     }
 
     pub async fn remove_reservation(&self, resource_group_id: &str, workload_id: &str) {
-        {
-            let mut reservations = self.reservations.lock().await;
-            if let Some(rg_reservations) = reservations.get_mut(resource_group_id) {
-                rg_reservations.remove(workload_id);
+        let hosts_file = self.hosts_dir(resource_group_id).join(workload_id);
+        match fs::remove_file(&hosts_file).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                warn!(resource_group_id = %resource_group_id, workload_id = %workload_id, error = %e, "Failed to remove dhcp hosts file");
             }
+            _ => {}
         }
-
-        if let Err(e) = self.write_hosts_file(resource_group_id).await {
-            warn!(resource_group_id = %resource_group_id, error = %e, "Failed to rewrite dhcp hosts file");
-        }
-    }
-
-    async fn write_hosts_file(&self, resource_group_id: &str) -> Result<()> {
-        fs::create_dir_all(DHCP_DIR)
-            .await
-            .context("Failed to create dhcp directory")?;
-
-        let reservations = self.reservations.lock().await;
-        let empty = HashMap::new();
-        let rg_reservations = reservations.get(resource_group_id).unwrap_or(&empty);
-
-        let mut contents = String::new();
-        for (mac_address, guest_ip) in rg_reservations.values().flatten() {
-            contents.push_str(&format!("{},{}\n", mac_address, guest_ip));
-        }
-
-        fs::write(hosts_file_path(resource_group_id), contents)
-            .await
-            .context("Failed to write dhcp hosts file")?;
-
-        Ok(())
     }
 
     async fn ensure_running(
@@ -138,12 +116,8 @@ impl RgDhcpSupervisor {
         let gateway = second_host_ip(cidr)
             .with_context(|| format!("invalid resource group cidr {}", cidr))?;
 
-        fs::create_dir_all(DHCP_DIR)
-            .await
-            .context("Failed to create dhcp directory")?;
-
         let child = Command::new("dnsmasq")
-            .args(dnsmasq_args(
+            .args(self.dnsmasq_args(
                 resource_group_id,
                 bridge_iface,
                 (&range_start, &range_end),
@@ -182,11 +156,39 @@ impl RgDhcpSupervisor {
             let _ = child.kill().await;
         }
 
-        self.reservations.lock().await.remove(resource_group_id);
+        let _ = fs::remove_dir_all(self.hosts_dir(resource_group_id)).await;
+        let _ = fs::remove_file(self.leases_file(resource_group_id)).await;
+        let _ = fs::remove_file(self.pid_file(resource_group_id)).await;
+    }
 
-        let _ = fs::remove_file(hosts_file_path(resource_group_id)).await;
-        let _ = fs::remove_file(leases_file_path(resource_group_id)).await;
-        let _ = fs::remove_file(pid_file_path(resource_group_id)).await;
+    fn dnsmasq_args(
+        &self,
+        resource_group_id: &str,
+        bridge_iface: &str,
+        (range_start, range_end): (&str, &str),
+        gateway: &str,
+    ) -> Vec<String> {
+        vec![
+            "--keep-in-foreground".to_string(),
+            "--no-daemon".to_string(),
+            "--port=0".to_string(),
+            "--no-resolv".to_string(),
+            "--no-hosts".to_string(),
+            format!("--interface={}", bridge_iface),
+            "--bind-interfaces".to_string(),
+            format!("--dhcp-range={},{},12h", range_start, range_end),
+            format!("--dhcp-option=option:router,{}", gateway),
+            format!("--dhcp-option=option:dns-server,{}", gateway),
+            format!(
+                "--dhcp-hostsdir={}",
+                self.hosts_dir(resource_group_id).display()
+            ),
+            format!(
+                "--dhcp-leasefile={}",
+                self.leases_file(resource_group_id).display()
+            ),
+            format!("--pid-file={}", self.pid_file(resource_group_id).display()),
+        ]
     }
 }
 
@@ -198,35 +200,6 @@ fn dhcp_range(cidr: &str) -> Option<(String, String)> {
     Some((start, end))
 }
 
-fn dnsmasq_args(
-    resource_group_id: &str,
-    bridge_iface: &str,
-    (range_start, range_end): (&str, &str),
-    gateway: &str,
-) -> Vec<String> {
-    vec![
-        "--keep-in-foreground".to_string(),
-        "--no-daemon".to_string(),
-        "--port=0".to_string(),
-        "--no-resolv".to_string(),
-        "--no-hosts".to_string(),
-        format!("--interface={}", bridge_iface),
-        "--bind-interfaces".to_string(),
-        format!("--dhcp-range={},{},12h", range_start, range_end),
-        format!("--dhcp-option=option:router,{}", gateway),
-        format!("--dhcp-option=option:dns-server,{}", gateway),
-        format!(
-            "--dhcp-hostsfile={}",
-            hosts_file_path(resource_group_id).display()
-        ),
-        format!(
-            "--dhcp-leasefile={}",
-            leases_file_path(resource_group_id).display()
-        ),
-        format!("--pid-file={}", pid_file_path(resource_group_id).display()),
-    ]
-}
-
 async fn is_alive(child: &mut Child) -> bool {
     matches!(child.try_wait(), Ok(None))
 }
@@ -234,6 +207,7 @@ async fn is_alive(child: &mut Child) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::FakeTools;
 
     #[test]
     fn mac_address_is_deterministic() {
@@ -254,11 +228,66 @@ mod tests {
         assert!(dhcp_range("garbage").is_none());
     }
 
-    #[test]
-    fn state_files_live_under_the_dhcp_directory() {
-        assert!(leases_file_path("rg").ends_with("rg.leases"));
-        assert!(hosts_file_path("rg").ends_with("rg.hosts"));
-        assert!(pid_file_path("rg").ends_with("rg.pid"));
+    const LONG_RUNNING: &str = "exec sleep 30";
+
+    fn addresses(mac: &str, ip: &str) -> Vec<(String, String)> {
+        vec![(mac.to_string(), ip.to_string())]
+    }
+
+    fn supervisor() -> RgDhcpSupervisor {
+        let dir = std::env::temp_dir().join(format!("csfx-dhcp-{}", uuid::Uuid::new_v4()));
+        RgDhcpSupervisor::new(dir)
+    }
+
+    async fn reserve(supervisor: &RgDhcpSupervisor, workload_id: &str, mac: &str, ip: &str) {
+        supervisor
+            .reserve("rg", "10.0.0.0/24", "br0", workload_id, &addresses(mac, ip))
+            .await
+            .unwrap();
+    }
+
+    fn reserved(supervisor: &RgDhcpSupervisor, workload_id: &str) -> Option<String> {
+        std::fs::read_to_string(supervisor.hosts_dir("rg").join(workload_id)).ok()
+    }
+
+    #[tokio::test]
+    async fn a_second_vm_is_reserved_next_to_the_running_dnsmasq() {
+        let _tools = FakeTools::install(&[("dnsmasq", LONG_RUNNING)]);
+        let supervisor = supervisor();
+
+        reserve(&supervisor, "w1", "52:54:00:00:00:01", "10.0.0.3").await;
+        let first = supervisor.processes.lock().await["rg"].id();
+        reserve(&supervisor, "w2", "52:54:00:00:00:02", "10.0.0.4").await;
+
+        assert_eq!(supervisor.processes.lock().await["rg"].id(), first);
+        assert_eq!(
+            reserved(&supervisor, "w1").unwrap(),
+            "52:54:00:00:00:01,10.0.0.3\n"
+        );
+        assert_eq!(
+            reserved(&supervisor, "w2").unwrap(),
+            "52:54:00:00:00:02,10.0.0.4\n"
+        );
+
+        supervisor.remove_reservation("rg", "w1").await;
+        assert!(reserved(&supervisor, "w1").is_none());
+        supervisor.stop("rg").await;
+        assert!(!supervisor.hosts_dir("rg").exists());
+        std::fs::remove_dir_all(&supervisor.dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn reservations_survive_an_agent_restart() {
+        let _tools = FakeTools::install(&[("dnsmasq", LONG_RUNNING)]);
+        let before = supervisor();
+        reserve(&before, "w1", "52:54:00:00:00:01", "10.0.0.3").await;
+
+        let after = RgDhcpSupervisor::new(before.dir.clone());
+        reserve(&after, "w2", "52:54:00:00:00:02", "10.0.0.4").await;
+
+        assert!(reserved(&after, "w1").is_some());
+        assert!(after.processes.lock().await.contains_key("rg"));
+        std::fs::remove_dir_all(&after.dir).unwrap();
     }
 
     #[tokio::test]
@@ -270,10 +299,17 @@ mod tests {
 
     #[test]
     fn dnsmasq_hands_out_the_gateway_as_router_and_dns_server() {
-        let args = dnsmasq_args("rg", "br0", ("10.0.0.3", "10.0.0.254"), "10.0.0.2");
+        let args = RgDhcpSupervisor::new("/dhcp").dnsmasq_args(
+            "rg",
+            "br0",
+            ("10.0.0.3", "10.0.0.254"),
+            "10.0.0.2",
+        );
 
         assert!(args.contains(&"--dhcp-option=option:router,10.0.0.2".to_string()));
         assert!(args.contains(&"--dhcp-option=option:dns-server,10.0.0.2".to_string()));
         assert!(args.contains(&"--interface=br0".to_string()));
+        assert!(args.contains(&"--dhcp-hostsdir=/dhcp/rg.hosts.d".to_string()));
+        assert!(args.contains(&"--dhcp-leasefile=/dhcp/rg.leases".to_string()));
     }
 }

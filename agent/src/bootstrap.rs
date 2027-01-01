@@ -94,6 +94,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
         workloads,
         volumes: MountedVolumes::default(),
         volume_failures: VolumeFailures::default(),
+        mappings_checked: Arc::default(),
         starts: StartTracker::from_env(),
         ceph: crate::ceph::CephSync::default(),
         rg_dns,

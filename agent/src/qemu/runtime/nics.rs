@@ -5,7 +5,7 @@ use tracing::warn;
 
 use super::{short_id, QemuRuntime, TAP_DEVICE_PREFIX};
 use crate::rg_dhcp::mac_address_for_workload;
-use crate::spec::{ExtraNic, WorkloadSpec};
+use crate::spec::{rg_bridge_iface_name, ExtraNic, WorkloadSpec};
 use crate::vm_host;
 
 const EXTRA_TAP_PREFIX: &str = "qtx";
@@ -126,35 +126,54 @@ impl QemuRuntime {
         let nics = guest_nics(&spec.workload_id, primary_ip, extra_nics);
 
         if let (Some(group), Some(cidr), Some(bridge)) = (group, cidr, bridge_iface) {
-            self.reserve_addresses(spec, group, cidr, bridge, &nics)
+            self.reserve_addresses(&spec.workload_id, group, cidr, bridge, &nics)
                 .await?;
         }
         create_taps(&spec.workload_id, &nics, bridge_iface, vm_uid).await?;
         Ok(nics)
     }
 
+    pub async fn ensure_guest_dhcp(
+        &self,
+        workload_id: &str,
+        group: &str,
+        cidr: &str,
+        guest_ip: Option<&str>,
+        extra_nics: &[ExtraNic],
+    ) -> Result<()> {
+        if !self.handles.lock().await.contains_key(workload_id) {
+            return Ok(());
+        }
+        let primary_ip = crate::rg_ipam::allocate(group, cidr, workload_id, guest_ip).await?;
+        let nics = guest_nics(workload_id, Some(primary_ip), extra_nics);
+        let bridge = rg_bridge_iface_name(group);
+        self.reserve_addresses(workload_id, group, cidr, &bridge, &nics)
+            .await
+    }
+
     async fn reserve_addresses(
         &self,
-        spec: &WorkloadSpec,
+        workload_id: &str,
         group: &str,
         cidr: &str,
         bridge: &str,
         nics: &[GuestNic],
     ) -> Result<()> {
+        let mut addresses = Vec::with_capacity(nics.len());
         for (index, nic) in nics.iter().enumerate() {
             let ip = nic
                 .ip
                 .as_deref()
                 .with_context(|| format!("network interface {index} has no assigned address"))?;
             if index > 0 {
-                crate::rg_ipam::claim(group, &spec.workload_id, ip).await?;
+                crate::rg_ipam::claim(group, workload_id, ip).await?;
             }
-            self.dhcp_supervisor
-                .add_reservation(group, cidr, bridge, &spec.workload_id, &nic.mac_address, ip)
-                .await
-                .context("Failed to register resource group dhcp reservation")?;
+            addresses.push((nic.mac_address.clone(), ip.to_string()));
         }
-        Ok(())
+        self.dhcp_supervisor
+            .reserve(group, cidr, bridge, workload_id, &addresses)
+            .await
+            .context("Failed to register resource group dhcp reservation")
     }
 }
 

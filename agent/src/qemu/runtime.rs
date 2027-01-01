@@ -28,6 +28,7 @@ const SERIAL_SOCKET_NAME: &str = "serial.sock";
 const BYTES_PER_MIB: i64 = 1024 * 1024;
 const MIN_MEMORY_MIB: i64 = 512;
 const HOST_MEMORY_OVERHEAD_MIB: i64 = 1024;
+const STATUS_QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 mod images;
 mod iso_download;
@@ -102,7 +103,7 @@ impl QemuRuntime {
             wg_private_key_b64,
             local_state,
             rg_dns_registry,
-            dhcp_supervisor: RgDhcpSupervisor::new(),
+            dhcp_supervisor: RgDhcpSupervisor::default(),
             handles: Mutex::new(HashMap::new()),
             reconciled: AtomicBool::new(false),
         }
@@ -586,15 +587,14 @@ async fn set_balloon_target(
 
 async fn query_vm_status(qmp_socket_path: &Path) -> Option<String> {
     let socket_str = qmp_socket_path.display().to_string();
-    let mut client = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        QmpClient::connect(&socket_str),
-    )
-    .await
-    .ok()?
-    .ok()?;
-
-    let response = client.send_command("query-status", None).await.ok()?;
+    let query = async {
+        let mut client = QmpClient::connect(&socket_str).await?;
+        client.send_command("query-status", None).await
+    };
+    let response = tokio::time::timeout(STATUS_QUERY_TIMEOUT, query)
+        .await
+        .ok()?
+        .ok()?;
     let status = response.get("status")?.as_str()?;
 
     Some(match status {
