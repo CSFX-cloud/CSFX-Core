@@ -262,7 +262,9 @@ async fn repeated_failures_lock_the_account_with_growing_delay() {
     let harness = harness().await;
     let (id, name, _) = harness.user_with_token().await;
     let right = harness.encrypted(ADMIN_PASSWORD).await;
-    let wrong = harness.encrypted("not-the-password").await;
+    let wrong = harness
+        .encrypted(&api_gateway::auth::crypto::generate_salt())
+        .await;
     let remaining = || async {
         let until = stored_user(&harness, id).await.locked_until?;
         Some((until.to_utc() - chrono::Utc::now()).num_seconds())

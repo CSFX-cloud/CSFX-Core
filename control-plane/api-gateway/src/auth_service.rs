@@ -352,9 +352,11 @@ impl AuthService {
 
     /// Runs the same steps for a missing user, so the response time does not reveal it.
     async fn check_password(&self, user: Option<&user::Model>, password: &str) -> AuthResult<bool> {
-        let (id, salt, hash) = user.map_or((Uuid::nil(), "", UNKNOWN_USER_HASH), |user| {
-            (user.id, &user.salt, &user.password)
-        });
+        let unknown_salt = generate_salt();
+        let (id, salt, hash) = user.map_or(
+            (Uuid::nil(), unknown_salt.as_str(), UNKNOWN_USER_HASH),
+            |user| (user.id, &user.salt, &user.password),
+        );
         let admitted = attempts::reserve(&self.db, id).await?;
         let valid = verify_password(password, salt, hash).await?;
         if user.is_some() && !admitted {
