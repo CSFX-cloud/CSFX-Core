@@ -28,7 +28,7 @@ pub async fn wait_for_gateway(
     retry_interval_secs: u64,
 ) -> bool {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs);
-    let probe_url = format!("{}/api/public-key", gateway_url.trim_end_matches('/'));
+    let probe_url = format!("{}/api/ready", gateway_url.trim_end_matches('/'));
     let client = gateway_client();
 
     loop {
