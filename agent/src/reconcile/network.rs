@@ -78,6 +78,31 @@ impl Reconciler {
         }
     }
 
+    pub(super) async fn ensure_guest_dhcp(&self, workloads: &[client::AssignedWorkload]) {
+        for workload in workloads {
+            let (Some(group), Some(cidr)) =
+                (&workload.resource_group_id, &workload.resource_group_cidr)
+            else {
+                continue;
+            };
+            let config = workload.vm_config.clone().unwrap_or_default();
+            let ensured = self
+                .runtimes
+                .qemu
+                .ensure_guest_dhcp(
+                    &workload.id,
+                    group,
+                    cidr,
+                    workload.guest_ip.as_deref(),
+                    &config.extra_nics,
+                )
+                .await;
+            if let Err(e) = ensured {
+                warn!(workload_id = %workload.id, resource_group_id = %group, error = %e, "Failed to ensure guest dhcp");
+            }
+        }
+    }
+
     async fn ensure_group_dns(&self, workloads: &[client::AssignedWorkload]) {
         let groups: HashMap<&str, &str> = workloads
             .iter()

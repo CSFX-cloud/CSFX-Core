@@ -100,7 +100,7 @@ impl QemuRuntime {
             wg_private_key_b64,
             local_state,
             rg_dns_registry,
-            dhcp_supervisor: RgDhcpSupervisor::new(),
+            dhcp_supervisor: RgDhcpSupervisor::default(),
             handles: Mutex::new(HashMap::new()),
             reconciled: AtomicBool::new(false),
         }

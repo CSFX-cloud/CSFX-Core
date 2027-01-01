@@ -21,6 +21,7 @@ impl Reconciler {
         self.adopt_running(&workloads).await;
         self.reap_stale(&workloads).await;
         self.prune_stale_storage(&workloads).await;
+        self.ensure_guest_dhcp(&workloads).await;
 
         let resource_group_ids = resource_group_ids(&workloads);
         self.spawn_starts(workloads).await;
