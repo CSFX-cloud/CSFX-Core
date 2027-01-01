@@ -1,8 +1,44 @@
 use axum::http::{Method, StatusCode};
+use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 use serde_json::json;
 use totp_rs::{Algorithm, Secret, TOTP};
 
-use crate::common::{harness, ACCEPTED_JWT_SECRET, ADMIN_PASSWORD};
+use crate::common::{harness, Harness, ACCEPTED_JWT_SECRET, ADMIN_PASSWORD};
+
+async fn stored_user(harness: &Harness, id: uuid::Uuid) -> entity::user::Model {
+    entity::User::find_by_id(id)
+        .one(&harness.db)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn forget_used_codes(harness: &Harness, id: uuid::Uuid) {
+    let mut active: entity::user::ActiveModel = stored_user(harness, id).await.into();
+    active.two_factor_last_step = Set(None);
+    active.update(&harness.db).await.unwrap();
+}
+
+async fn expire_lock(harness: &Harness, id: uuid::Uuid) {
+    let mut active: entity::user::ActiveModel = stored_user(harness, id).await.into();
+    active.locked_until = Set(Some(
+        (chrono::Utc::now() - chrono::Duration::seconds(1)).into(),
+    ));
+    active.update(&harness.db).await.unwrap();
+}
+
+async fn login(harness: &Harness, name: &str, encrypted: &str, code: Option<&str>) -> StatusCode {
+    let body = json!({"username": name, "encrypted_password": encrypted, "two_factor_code": code});
+    let peer = format!(
+        "10.1.{}.{}:4000",
+        rand::random::<u8>(),
+        rand::random::<u8>()
+    );
+    harness
+        .send_from(&peer, Method::POST, "/api/login", None, Some(body))
+        .await
+        .0
+}
 
 fn token_signed_with(secret: &str, user_id: uuid::Uuid, name: &str, issued_at: i64) -> String {
     let mut claims = api_gateway::auth::jwt::Claims::new(user_id, name.to_string());
@@ -139,7 +175,7 @@ async fn login_rejects_bad_credentials() {
 #[ignore = "requires postgres via DATABASE_URL"]
 async fn two_factor_lifecycle_gates_login() {
     let harness = harness().await;
-    let (_, name, token) = harness.user_with_token().await;
+    let (id, name, token) = harness.user_with_token().await;
     let call = |method, uri: &'static str, body| {
         harness.send(method, uri, Some(token.as_str()), Some(body))
     };
@@ -163,38 +199,50 @@ async fn two_factor_lifecycle_gates_login() {
     assert_eq!(status, StatusCode::OK);
     let secret = setup["secret"].as_str().unwrap().to_string();
     assert!(setup["qr_code"].is_string());
+    let sealed = stored_user(&harness, id).await.two_factor_secret.unwrap();
+    assert!(shared::env_secrets::is_sealed_text(&sealed));
 
     let (status, _) = call(Method::POST, "/api/2fa/enable", json!({"code": "000000"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (status, _) = call(
+    let (status, enabled) = call(
         Method::POST,
         "/api/2fa/enable",
         json!({"code": current_code(&secret, &name)}),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    let recovery = enabled["recovery_codes"][0].as_str().unwrap().to_string();
+
+    let (status, _) = call(
+        Method::POST,
+        "/api/2fa/setup",
+        json!({"password": encrypted}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        stored_user(&harness, id).await.two_factor_secret,
+        Some(sealed)
+    );
 
     let login = |code: Option<String>| {
-        harness.send(
-            Method::POST,
-            "/api/login",
-            None,
-            Some(json!({
-                "username": name,
-                "encrypted_password": encrypted,
-                "two_factor_code": code
-            })),
-        )
+        let (harness, name, encrypted) = (&harness, &name, &encrypted);
+        async move { login(harness, name, encrypted, code.as_deref()).await }
     };
-    assert_eq!(login(None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(login(None).await, StatusCode::FORBIDDEN);
+    assert_eq!(login(Some(String::new())).await, StatusCode::FORBIDDEN);
     assert_eq!(
-        login(Some("000000".to_string())).await.0,
+        login(Some("000000".to_string())).await,
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(
-        login(Some(current_code(&secret, &name))).await.0,
-        StatusCode::OK
-    );
+    forget_used_codes(&harness, id).await;
+    let code = current_code(&secret, &name);
+    assert_eq!(login(Some(code.clone())).await, StatusCode::OK);
+    assert_eq!(login(Some(code)).await, StatusCode::UNAUTHORIZED);
+
+    assert_eq!(login(Some(recovery.clone())).await, StatusCode::OK);
+    assert_eq!(login(Some(recovery)).await, StatusCode::UNAUTHORIZED);
+    forget_used_codes(&harness, id).await;
 
     let (status, _) = call(Method::POST, "/api/2fa/disable", json!({"code": "000000"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -205,7 +253,88 @@ async fn two_factor_lifecycle_gates_login() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(login(None).await.0, StatusCode::OK);
+    assert_eq!(login(None).await, StatusCode::OK);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn repeated_failures_lock_the_account_with_growing_delay() {
+    let harness = harness().await;
+    let (id, name, _) = harness.user_with_token().await;
+    let right = harness.encrypted(ADMIN_PASSWORD).await;
+    let wrong = harness.encrypted("not-the-password").await;
+    let remaining = || async {
+        let until = stored_user(&harness, id).await.locked_until?;
+        Some((until.to_utc() - chrono::Utc::now()).num_seconds())
+    };
+
+    for _ in 0..4 {
+        assert_eq!(
+            login(&harness, &name, &wrong, None).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(remaining().await, None);
+    login(&harness, &name, &wrong, None).await;
+    assert!((1..=30).contains(&remaining().await.unwrap()));
+    assert_eq!(
+        login(&harness, &name, &right, None).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(stored_user(&harness, id).await.failed_logins, 5);
+
+    expire_lock(&harness, id).await;
+    login(&harness, &name, &wrong, None).await;
+    assert!((31..=60).contains(&remaining().await.unwrap()));
+
+    expire_lock(&harness, id).await;
+    assert_eq!(login(&harness, &name, &right, None).await, StatusCode::OK);
+    let user = stored_user(&harness, id).await;
+    assert_eq!((user.failed_logins, user.locked_until), (0, None));
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn parallel_code_guesses_cannot_outrun_the_lock() {
+    let harness = harness().await;
+    let (id, _, _) = harness.user_with_token().await;
+    let guesses = (0..20).map(|_| api_gateway::auth::attempts::reserve(&harness.db, id));
+    let admitted = futures_util::future::join_all(guesses)
+        .await
+        .into_iter()
+        .filter(|admitted| *admitted.as_ref().unwrap())
+        .count();
+    assert_eq!(admitted, 5);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn legacy_totp_secrets_keep_working_and_get_sealed() {
+    let harness = harness().await;
+    let (id, name, _) = harness.user_with_token().await;
+    let encrypted = harness.encrypted(ADMIN_PASSWORD).await;
+    let secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+    let mut active: entity::user::ActiveModel = stored_user(&harness, id).await.into();
+    active.two_factor_enabled = Set(true);
+    active.two_factor_secret = Set(Some(secret.to_string()));
+    active.update(&harness.db).await.unwrap();
+
+    let code = current_code(secret, &name);
+    assert_eq!(
+        login(&harness, &name, &encrypted, Some(&code)).await,
+        StatusCode::OK
+    );
+    api_gateway::auth_service::seal_legacy_totp(&harness.db)
+        .await
+        .unwrap();
+    let sealed = stored_user(&harness, id).await.two_factor_secret.unwrap();
+    assert!(shared::env_secrets::is_sealed_text(&sealed));
+    forget_used_codes(&harness, id).await;
+    let code = current_code(secret, &name);
+    assert_eq!(
+        login(&harness, &name, &encrypted, Some(&code)).await,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]

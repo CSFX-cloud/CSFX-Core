@@ -15,6 +15,9 @@
 
     let otpValue = $state("");
     let status = $state<Status>("idle");
+    let useRecoveryCode = $state(false);
+
+    const codeEntered = $derived(useRecoveryCode ? otpValue.trim() !== "" : otpValue.length === 6);
 
     onMount(() => {
         if (!pendingLogin.get()) goto("/login");
@@ -24,10 +27,10 @@
 
     async function handleVerify() {
         const credentials = pendingLogin.get();
-        if (otpValue.length !== 6 || !credentials) return;
+        if (!codeEntered || !credentials) return;
         status = "loading";
         try {
-            const response = await login(credentials.username, credentials.password, otpValue);
+            const response = await login(credentials.username, credentials.password, otpValue.trim());
             pendingLogin.clear();
             status = "success";
             const target = response.force_password_change ? "/pw_change" : safeNextPath(page.url.searchParams.get("next"));
@@ -36,13 +39,13 @@
             status = "idle";
             otpValue = "";
             toast.error("Invalid code", {
-                description: "Check the code and try again",
+                description: "Each code works once. Wait for the next one and try again",
             });
         }
     }
 
     $effect(() => {
-        if (otpValue.length === 6) handleVerify();
+        if (!useRecoveryCode && otpValue.length === 6) handleVerify();
     });
 </script>
 
@@ -55,18 +58,25 @@
 >
     <div style="display: grid; gap: 12px">
         <h1 class="cx-headline cx-auth__title">Two-factor verification.</h1>
-        <p class="su-lead">Enter the 6-digit code from your authenticator app.</p>
+        <p class="su-lead">{useRecoveryCode ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}</p>
     </div>
 
-    <fieldset class="cx-field" style="border: 0; margin: 0; padding: 0; min-width: 0">
-        <legend class="cx-label" style="padding: 0; margin-bottom: 8px">Authentication code</legend>
-        <CodeInput bind:value={otpValue} length={6} groupSize={3} pattern={REGEXP_ONLY_DIGITS} label="Authentication code" />
-    </fieldset>
+    {#if useRecoveryCode}
+        <div class="cx-field">
+            <label class="cx-label" for="recovery-code">Recovery code</label>
+            <input class="cx-input" id="recovery-code" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx" bind:value={otpValue} />
+        </div>
+    {:else}
+        <fieldset class="cx-field" style="border: 0; margin: 0; padding: 0; min-width: 0">
+            <legend class="cx-label" style="padding: 0; margin-bottom: 8px">Authentication code</legend>
+            <CodeInput bind:value={otpValue} length={6} groupSize={3} pattern={REGEXP_ONLY_DIGITS} label="Authentication code" />
+        </fieldset>
+    {/if}
 
     <button
         class="cx-btn cx-btn--primary cx-btn--block"
         type="submit"
-        disabled={status !== "idle" || otpValue.length !== 6}
+        disabled={status !== "idle" || !codeEntered}
         aria-busy={status === "loading"}
     >
         {#if status === "loading"}
@@ -76,5 +86,16 @@
         {:else}
             Verify <ChevronRight class="cx-i cx-chev" aria-hidden="true" />
         {/if}
+    </button>
+    <button
+        class="cx-btn cx-btn--ghost cx-btn--block"
+        type="button"
+        disabled={status !== "idle"}
+        onclick={() => {
+            useRecoveryCode = !useRecoveryCode;
+            otpValue = "";
+        }}
+    >
+        {useRecoveryCode ? "Use authenticator app" : "Use a recovery code"}
     </button>
 </form>

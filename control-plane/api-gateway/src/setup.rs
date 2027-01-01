@@ -223,6 +223,7 @@ async fn insert_admin(
         two_factor_enabled: ActiveValue::Set(false),
         force_password_change: ActiveValue::Set(false),
         auth_source: ActiveValue::Set("local".to_string()),
+        ..Default::default()
     };
     User::insert(admin).exec_without_returning(db).await?;
     Ok(())

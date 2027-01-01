@@ -102,6 +102,12 @@ async fn main() {
         async move { api_gateway::site_service::seal_legacy_env(&db).await }
     });
 
+    let totp_db = db_conn.clone();
+    shared::env_secrets::spawn_backfill("user_totp", move || {
+        let db = totp_db.clone();
+        async move { api_gateway::auth_service::seal_legacy_totp(&db).await }
+    });
+
     let openbao = connect_openbao();
     let state = AppState {
         function_history: functions::history::History::start(db_conn.clone()),

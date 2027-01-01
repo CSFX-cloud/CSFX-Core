@@ -17,6 +17,7 @@
         enable2FA,
         disable2FA,
     } from "$lib/auth/api";
+    import { createClipboard } from "$lib/utils/clipboard.svelte";
     import { toast } from "svelte-sonner";
 
     let email = $state(auth.user?.email ?? "");
@@ -43,13 +44,16 @@
     let confirmPassword = $state("");
     let passwordSaving = $state(false);
 
-    let twoFactorStep = $state<"idle" | "authorizing" | "enrolling" | "disabling">("idle");
+    let twoFactorStep = $state<"idle" | "authorizing" | "enrolling" | "recovery" | "disabling">("idle");
     let twoFactorPassword = $state("");
     let qrCode = $state("");
     let otpValue = $state("");
+    let recoveryCodes = $state<string[]>([]);
+    const clipboard = createClipboard();
     let twoFactorBusy = $state(false);
 
     const OTP_LENGTH = 6;
+    const disableCodeEntered = $derived(otpValue.trim() !== "");
 
     const emailChanged = $derived(email.trim() !== "" && email !== (auth.user?.email ?? ""));
     const passwordValid = $derived(newPassword.length >= 8 && newPassword === confirmPassword);
@@ -129,9 +133,9 @@
         if (otpValue.length !== OTP_LENGTH) return;
         twoFactorBusy = true;
         try {
-            await enable2FA(otpValue);
+            recoveryCodes = (await enable2FA(otpValue)).recovery_codes;
             auth.setUser({ ...auth.user!, two_factor_enabled: true });
-            twoFactorStep = "idle";
+            twoFactorStep = "recovery";
             otpValue = "";
             toast.success("Two-factor authentication enabled");
         } catch {
@@ -143,10 +147,10 @@
     }
 
     async function confirmDisable() {
-        if (otpValue.length !== OTP_LENGTH) return;
+        if (!disableCodeEntered) return;
         twoFactorBusy = true;
         try {
-            await disable2FA(otpValue);
+            await disable2FA(otpValue.trim());
             auth.setUser({ ...auth.user!, two_factor_enabled: false });
             twoFactorStep = "idle";
             otpValue = "";
@@ -164,19 +168,20 @@
         otpValue = "";
         twoFactorPassword = "";
         qrCode = "";
+        recoveryCodes = [];
     }
 </script>
 
-{#snippet otpPanel(note: string, confirmLabel: string, destructive: boolean, onconfirm: () => void)}
+{#snippet enrollPanel()}
     <div style="display: grid; gap: 16px">
-        <p class="st-note">{note}</p>
-        {#if twoFactorStep === "enrolling" && qrCode}
+        <p class="st-note">Scan the QR code with your authenticator app, then enter the code.</p>
+        {#if qrCode}
             <img class="st-qr" src="data:image/png;base64,{qrCode}" alt="2FA QR code" />
         {/if}
         <CodeInput bind:value={otpValue} length={OTP_LENGTH} groupSize={3} pattern={REGEXP_ONLY_DIGITS} label="Authenticator code" />
         <div class="db-actions">
-            <button class="cx-btn cx-btn--primary cx-btn--sm {destructive ? 'nd-danger' : ''}" type="button" disabled={otpValue.length !== OTP_LENGTH || twoFactorBusy} aria-busy={twoFactorBusy} onclick={onconfirm}>
-                {#if twoFactorBusy}<Spinner />{:else}{confirmLabel}{/if}
+            <button class="cx-btn cx-btn--primary cx-btn--sm " type="button" disabled={otpValue.length !== OTP_LENGTH || twoFactorBusy} aria-busy={twoFactorBusy} onclick={confirmEnable}>
+                {#if twoFactorBusy}<Spinner />{:else}Confirm{/if}
             </button>
             <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={cancelTwoFactorStep}>Cancel</button>
         </div>
@@ -286,9 +291,37 @@
                 </div>
             </form>
         {:else if twoFactorStep === "enrolling"}
-            {@render otpPanel("Scan the QR code with your authenticator app, then enter the code.", "Confirm", false, confirmEnable)}
+            {@render enrollPanel()}
+        {:else if twoFactorStep === "recovery"}
+            <div style="display: grid; gap: 16px">
+                <p class="st-note">Store these recovery codes offline. Each one replaces the authenticator once, and they are shown only now.</p>
+                <p class="cx-mono" style="white-space: pre-line">{recoveryCodes.join("\n")}</p>
+                <div class="db-actions">
+                    <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={cancelTwoFactorStep}>I stored the codes</button>
+                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => clipboard.copy(recoveryCodes.join("\n"), "recovery")}>
+                        {clipboard.copiedKey === "recovery" ? "Copied" : "Copy"}
+                    </button>
+                </div>
+            </div>
         {:else if twoFactorStep === "disabling"}
-            {@render otpPanel("Enter your current code to disable two-factor authentication.", "Disable", true, confirmDisable)}
+            <form
+                style="display: grid; gap: 16px"
+                onsubmit={(event) => {
+                    event.preventDefault();
+                    confirmDisable();
+                }}
+            >
+                <div class="cx-field">
+                    <label class="cx-label" for="st-2fa-off">Authenticator or recovery code</label>
+                    <input class="cx-input" id="st-2fa-off" autocomplete="one-time-code" bind:value={otpValue} />
+                </div>
+                <div class="db-actions">
+                    <button class="cx-btn cx-btn--primary cx-btn--sm nd-danger" type="submit" disabled={!disableCodeEntered || twoFactorBusy} aria-busy={twoFactorBusy}>
+                        {#if twoFactorBusy}<Spinner />{:else}Disable{/if}
+                    </button>
+                    <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={cancelTwoFactorStep}>Cancel</button>
+                </div>
+            </form>
         {/if}
     </SettingsSection>
 </SettingsPage>

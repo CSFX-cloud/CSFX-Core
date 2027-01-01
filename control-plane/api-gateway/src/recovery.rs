@@ -1,5 +1,7 @@
-use entity::user;
-use sea_orm::{ActiveModelTrait, ActiveValue, DatabaseConnection, DbErr};
+use entity::{user, user_recovery_codes, UserRecoveryCodes};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue, ColumnTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter,
+};
 use shared::bootstrap_tokens::{self, NewBootstrapToken, ROLE_MASTER};
 use shared::ssh_access::{self, SshAccess};
 use std::io::BufRead;
@@ -172,12 +174,18 @@ async fn reset_admin(email: Option<&str>) -> Result<(), RecoveryError> {
         .ok_or(RecoveryError::UserNotFound)?;
     let temp_password = generate_temp_password();
     let salt = generate_salt();
+    UserRecoveryCodes::delete_many()
+        .filter(user_recovery_codes::Column::UserId.eq(target.id))
+        .exec(&db)
+        .await?;
     let mut active: user::ActiveModel = target.into();
     active.password = ActiveValue::Set(hash_password(&temp_password, &salt).await?);
     active.salt = ActiveValue::Set(salt);
     active.force_password_change = ActiveValue::Set(true);
     active.two_factor_enabled = ActiveValue::Set(false);
     active.two_factor_secret = ActiveValue::Set(None);
+    active.failed_logins = ActiveValue::Set(0);
+    active.locked_until = ActiveValue::Set(None);
     active.update(&db).await?;
     println!("temporary_password={temp_password}");
     Ok(())

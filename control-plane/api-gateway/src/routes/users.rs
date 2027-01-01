@@ -19,7 +19,7 @@ pub struct LoginRequest {
     pub username: String,
     /// RSA encrypted password
     pub encrypted_password: String,
-    /// Optional 2FA code
+    /// Optional 2FA code, or a recovery code
     pub two_factor_code: Option<String>,
 }
 
@@ -331,6 +331,13 @@ pub struct Setup2FAResponse {
     pub qr_code: String,
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct Enable2FAResponse {
+    pub message: String,
+    /// Single-use codes that replace the authenticator, shown only once
+    pub recovery_codes: Vec<String>,
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct TwoFactorCodeRequest {
     pub code: String,
@@ -366,6 +373,7 @@ pub struct ChangeGravatarEmailRequest {
     responses(
         (status = 200, description = "2FA setup initiated", body = Setup2FAResponse),
         (status = 401, description = "Invalid current password"),
+        (status = 409, description = "2FA is already enabled"),
         (status = 500, description = "Internal server error")
     ),
     security(
@@ -385,6 +393,7 @@ pub async fn setup_2fa(
         .await
     {
         Ok((secret, qr_code)) => Ok(Json(Setup2FAResponse { secret, qr_code })),
+        Err(crate::auth_service::AuthError::TwoFactorAlreadyEnabled) => Err(StatusCode::CONFLICT),
         Err(crate::auth_service::AuthError::InvalidCredentials) => Err(StatusCode::UNAUTHORIZED),
         Err(err) => {
             tracing::error!("Failed to setup 2FA: {}", err);
@@ -399,7 +408,7 @@ pub async fn setup_2fa(
     path = "/api/2fa/enable",
     request_body = TwoFactorCodeRequest,
     responses(
-        (status = 200, description = "2FA enabled successfully"),
+        (status = 200, description = "2FA enabled successfully", body = Enable2FAResponse),
         (status = 400, description = "Invalid 2FA code"),
         (status = 500, description = "Internal server error")
     ),
@@ -412,11 +421,14 @@ pub async fn enable_2fa(
     AuthenticatedUser(claims): AuthenticatedUser,
     State(state): State<AppState>,
     Json(payload): Json<TwoFactorCodeRequest>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Result<Json<Enable2FAResponse>, StatusCode> {
     let auth_service = AuthService::new(state.db_conn.clone());
 
     match auth_service.enable_2fa(claims.user_id, payload.code).await {
-        Ok(_) => Ok(Json(json!({ "message": "2FA enabled successfully" }))),
+        Ok(recovery_codes) => Ok(Json(Enable2FAResponse {
+            message: "2FA enabled successfully".to_string(),
+            recovery_codes,
+        })),
         Err(crate::auth_service::AuthError::InvalidTwoFactorCode) => Err(StatusCode::BAD_REQUEST),
         Err(err) => {
             tracing::error!("Failed to enable 2FA: {}", err);

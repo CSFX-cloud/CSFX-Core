@@ -38,6 +38,7 @@ async fn enable_two_factor(harness: &Harness) -> String {
     let mut active: entity::user::ActiveModel = user.into();
     active.two_factor_enabled = Set(true);
     active.two_factor_secret = Set(Some(TOTP_SECRET.to_string()));
+    active.two_factor_last_step = Set(None);
     active.update(&harness.db).await.unwrap();
     let totp = TOTP::new(
         Algorithm::SHA1,
@@ -299,6 +300,9 @@ async fn reveal_enforces_two_factor_and_validation() {
         .await;
     assert_eq!(status, StatusCode::OK, "{revealed}");
     assert_eq!(revealed["value"], "s3cret");
+    let replayed = json!({"reason": "debugging", "code": code, "version": 1});
+    assert_eq!(harness.post(&uri, replayed).await.0, StatusCode::FORBIDDEN);
+    let code = enable_two_factor(&harness).await;
     let (status, _) = harness
         .post(
             &uri,
@@ -334,7 +338,7 @@ async fn reveal_requiring_approval_needs_a_second_user() {
     let uri = format!("{vault}/secrets/TOKEN/reveal");
     let reveal = json!({"reason": "audit", "code": code});
 
-    let (status, body) = harness.post(&uri, reveal.clone()).await;
+    let (status, body) = harness.post(&uri, reveal).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(body["error"], "approval required");
 
@@ -357,6 +361,8 @@ async fn reveal_requiring_approval_needs_a_second_user() {
     assert_eq!(status, StatusCode::CREATED);
     assert!(approved["expires_at"].is_string());
 
+    let code = enable_two_factor(&harness).await;
+    let reveal = json!({"reason": "audit", "code": code});
     let (status, revealed) = harness.post(&uri, reveal).await;
     assert_eq!(status, StatusCode::OK, "{revealed}");
 }

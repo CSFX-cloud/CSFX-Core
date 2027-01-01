@@ -15,6 +15,9 @@ pub struct Model {
     pub two_factor_enabled: bool,
     pub force_password_change: bool,
     pub auth_source: String,
+    pub two_factor_last_step: Option<i64>,
+    pub failed_logins: i32,
+    pub locked_until: Option<DateTimeWithTimeZone>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

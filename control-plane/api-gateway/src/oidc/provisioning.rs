@@ -104,6 +104,7 @@ async fn create_user(
         two_factor_enabled: Set(false),
         force_password_change: Set(false),
         auth_source: Set(AUTH_SOURCE.to_string()),
+        ..Default::default()
     }
     .insert(&txn)
     .await?;

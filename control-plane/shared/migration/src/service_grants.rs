@@ -62,6 +62,7 @@ pub const SERVICE_ROLES: &[ServiceRole] = &[
             "user",
             "user_identities",
             "user_organization",
+            "user_recovery_codes",
             "vault_grants",
             "vault_reveal_approvals",
             "vaults",

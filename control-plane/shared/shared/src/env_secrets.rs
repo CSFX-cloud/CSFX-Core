@@ -108,6 +108,10 @@ pub fn site_env(id: Uuid) -> String {
     format!("site_env_vars.value:{id}")
 }
 
+pub fn user_totp(id: Uuid) -> String {
+    format!("user.two_factor_secret:{id}")
+}
+
 pub fn stack_source(id: Uuid) -> String {
     format!("workload_stacks.compose_source:{id}")
 }
