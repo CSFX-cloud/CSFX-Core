@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::auth::crypto::{hash_secret, verify_secret, CryptoError};
+
 pub const MIN_PIN_LENGTH: usize = 8;
 const DEFAULT_PIN_PATH: &str = "/var/lib/csfx-cp/console-pin.json";
 const DEFAULT_LOCK_PATH: &str = "/var/lib/csfx-cp/console-pin-lock.json";
@@ -30,7 +32,7 @@ pub enum PinError {
     #[error("console pin serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
     #[error("console pin hashing error: {0}")]
-    Hashing(#[from] bcrypt::BcryptError),
+    Hashing(#[from] CryptoError),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -104,8 +106,8 @@ pub fn provision(pin: &str) -> Result<String, PinError> {
     }
     let recovery_key = generate_recovery_key();
     let stored = StoredPin {
-        pin_hash: bcrypt::hash(pin, bcrypt::DEFAULT_COST)?,
-        recovery_hash: bcrypt::hash(normalize_recovery_key(&recovery_key), bcrypt::DEFAULT_COST)?,
+        pin_hash: hash_secret(pin)?,
+        recovery_hash: hash_secret(&normalize_recovery_key(&recovery_key))?,
     };
     write_private(&pin_path(), &serde_json::to_vec(&stored)?)?;
     write_private(&lock_path(), &serde_json::to_vec(&LockState::default())?)?;
@@ -139,8 +141,8 @@ fn lock_duration(failures: u32) -> u64 {
 }
 
 fn matches_stored(stored: &StoredPin, candidate: &str) -> Result<bool, PinError> {
-    let pin_ok = bcrypt::verify(candidate, &stored.pin_hash)?;
-    let recovery_ok = bcrypt::verify(normalize_recovery_key(candidate), &stored.recovery_hash)?;
+    let pin_ok = verify_secret(candidate, &stored.pin_hash)?;
+    let recovery_ok = verify_secret(&normalize_recovery_key(candidate), &stored.recovery_hash)?;
     Ok(pin_ok || recovery_ok)
 }
 
@@ -189,6 +191,19 @@ mod tests {
     }
 
     #[test]
+    fn bcrypt_hashes_of_earlier_releases_still_match() {
+        let pin = uuid::Uuid::new_v4().to_string();
+        let recovery_key = generate_recovery_key();
+        let stored = StoredPin {
+            pin_hash: bcrypt::hash(&pin, 4).unwrap(),
+            recovery_hash: bcrypt::hash(normalize_recovery_key(&recovery_key), 4).unwrap(),
+        };
+        assert!(matches_stored(&stored, &pin).unwrap());
+        assert!(matches_stored(&stored, &recovery_key).unwrap());
+        assert!(!matches_stored(&stored, &generate_recovery_key()).unwrap());
+    }
+
+    #[test]
     fn provisioned_pin_verifies_and_locks_after_repeated_failures() {
         let dir = std::env::temp_dir().join(format!("csfx-pin-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -197,6 +212,7 @@ mod tests {
 
         assert!(matches!(verify("whatever"), Err(PinError::NotProvisioned)));
         let recovery_key = provision("correct-horse").unwrap();
+        assert!(load_stored().unwrap().pin_hash.starts_with("$argon2id$"));
         assert!(verify("correct-horse").is_ok());
         assert!(verify(&recovery_key.to_lowercase()).is_ok());
         for _ in 0..FREE_ATTEMPTS {

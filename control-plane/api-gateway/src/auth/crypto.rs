@@ -20,18 +20,31 @@ pub enum CryptoError {
 
 pub type CryptoResult<T> = Result<T, CryptoError>;
 
-pub async fn hash_password(password: &str) -> CryptoResult<String> {
-    let password = password.to_string();
-    Ok(spawn_blocking(move || {
-        Argon2::default()
-            .hash_password(password.as_bytes())
-            .map(|hashed| hashed.to_string())
-    })
-    .await??)
+pub fn hash_secret(secret: &str) -> CryptoResult<String> {
+    Ok(Argon2::default()
+        .hash_password(secret.as_bytes())?
+        .to_string())
+}
+
+pub fn verify_secret(candidate: &str, hashed: &str) -> CryptoResult<bool> {
+    if is_legacy_hash(hashed) {
+        return Ok(verify(candidate, hashed)?);
+    }
+    let parsed = PasswordHash::new(hashed).map_err(password_hash::Error::from)?;
+    match Argon2::default().verify_password(candidate.as_bytes(), &parsed) {
+        Ok(()) => Ok(true),
+        Err(password_hash::Error::PasswordInvalid) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 pub fn is_legacy_hash(hashed: &str) -> bool {
     !hashed.starts_with(ARGON2ID_PREFIX)
+}
+
+pub async fn hash_password(password: &str) -> CryptoResult<String> {
+    let password = password.to_string();
+    spawn_blocking(move || hash_secret(&password)).await?
 }
 
 pub async fn verify_password(
@@ -40,19 +53,10 @@ pub async fn verify_password(
     hashed: &str,
 ) -> CryptoResult<bool> {
     let hashed = hashed.to_string();
-    if is_legacy_hash(&hashed) {
-        let salted_password = format!("{password}{legacy_salt}");
-        return Ok(spawn_blocking(move || verify(salted_password, &hashed)).await??);
-    }
-    let password = password.to_string();
-    spawn_blocking(move || verify_argon2(&password, &hashed)).await?
-}
-
-fn verify_argon2(password: &str, hashed: &str) -> CryptoResult<bool> {
-    let parsed = PasswordHash::new(hashed).map_err(password_hash::Error::from)?;
-    match Argon2::default().verify_password(password.as_bytes(), &parsed) {
-        Ok(()) => Ok(true),
-        Err(password_hash::Error::PasswordInvalid) => Ok(false),
-        Err(error) => Err(error.into()),
-    }
+    let candidate = if is_legacy_hash(&hashed) {
+        format!("{password}{legacy_salt}")
+    } else {
+        password.to_string()
+    };
+    spawn_blocking(move || verify_secret(&candidate, &hashed)).await?
 }
