@@ -86,10 +86,11 @@ fn ca_fingerprint(pem: &str) -> Result<String> {
     let [certificate] = certificates.as_slice() else {
         bail!("cluster CA must hold exactly one certificate");
     };
-    Ok(Sha256::digest(certificate)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(hex(&Sha256::digest(certificate)))
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

@@ -38,6 +38,8 @@ pub struct Harness {
     pub token: String,
 }
 
+pub const PRESIGNED_URL: &str = "https://storage.csfx.test/os.iso?signature=x";
+
 async fn echo(request: Request<Body>) -> Json<Value> {
     let (parts, body) = request.into_parts();
     let bytes = body.collect().await.unwrap().to_bytes();
@@ -50,6 +52,7 @@ async fn echo(request: Request<Body>) -> Json<Value> {
         "path": parts.uri.path(),
         "query": parts.uri.query(),
         "body": serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+        "url": PRESIGNED_URL,
     }))
 }
 

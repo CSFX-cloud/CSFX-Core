@@ -169,6 +169,7 @@ pub struct AssignedWorkloadResponse {
     pub workload: workloads::Model,
     pub resource_group_cidr: Option<String>,
     pub env_unresolved: bool,
+    pub image_from_bucket: bool,
 }
 
 async fn prepare_env(state: &AppState, workload: &mut workloads::Model, deadline: Instant) -> bool {
@@ -252,7 +253,7 @@ pub async fn get_self_workloads(
     let mut response = Vec::with_capacity(rows.len());
     for mut workload in rows {
         let env_unresolved = prepare_env(&state, &mut workload, deadline).await;
-        resolve_bucket_image(&state, &headers, &mut workload).await;
+        let image_from_bucket = resolve_bucket_image(&state, &headers, &mut workload).await;
         let resource_group_cidr = workload
             .resource_group_id
             .and_then(|group_id| cidrs.get(&group_id).cloned());
@@ -261,6 +262,7 @@ pub async fn get_self_workloads(
             workload,
             resource_group_cidr,
             env_unresolved,
+            image_from_bucket,
         });
     }
 

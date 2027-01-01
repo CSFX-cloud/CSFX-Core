@@ -2,7 +2,7 @@ use crate::rbd;
 use crate::rg_services::ServiceEndpoint;
 use anyhow::{Context, Result};
 use reqwest::header::{CONTENT_TYPE, ETAG, IF_NONE_MATCH};
-use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
+use reqwest::{Client, ClientBuilder, Method, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -100,6 +100,8 @@ pub struct AssignedWorkload {
     pub env_unresolved: bool,
     #[serde(default)]
     pub vm_config: Option<crate::spec::VmConfig>,
+    #[serde(default)]
+    pub image_from_bucket: bool,
 }
 
 fn readable_ports<'de, D>(
@@ -194,17 +196,21 @@ pub(crate) fn install_test_crypto_provider() {
 pub const PROTOCOL_VERSION: u32 = 1;
 const PROTOCOL_HEADER: &str = "X-Csfx-Agent-Protocol";
 
-pub(crate) fn build_http_client(ca_pem: Option<&str>) -> Result<Client> {
+fn client_builder() -> ClientBuilder {
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(PROTOCOL_HEADER, PROTOCOL_VERSION.into());
-    let builder = Client::builder()
+    Client::builder()
         .timeout(std::time::Duration::from_secs(30))
-        .default_headers(headers);
+        .default_headers(headers)
+}
+
+pub(crate) fn build_http_client(ca_pem: Option<&str>) -> Result<Client> {
     let builder = match ca_pem {
         Some(pem) => {
-            builder.tls_backend_preconfigured(crate::pki::client_identity::client_config(pem)?)
+            let tls = crate::pki::client_identity::client_config(pem)?;
+            client_builder().tls_backend_preconfigured(tls)
         }
-        None => builder.tls_danger_accept_invalid_certs(true),
+        None => client_builder(),
     };
     builder.build().context("Failed to build HTTP client")
 }
@@ -225,8 +231,11 @@ pub struct ClusterVip {
     pub router_id: u8,
 }
 
-pub async fn fetch_cluster_ca(gateway_url: &str) -> Result<String> {
-    let response = build_http_client(None)?
+pub async fn fetch_unverified_cluster_ca(gateway_url: &str) -> Result<String> {
+    let response = client_builder()
+        .tls_danger_accept_invalid_certs(true)
+        .build()
+        .context("Failed to build HTTP client")?
         .get(format!("{gateway_url}/api/setup/ca.crt"))
         .send()
         .await

@@ -1,59 +1,6 @@
 use anyhow::{Context, Result};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tokio::process::Command;
-use tracing::info;
-
-use super::iso_cache_path;
-
-fn iso_download_client() -> Result<reqwest::Client> {
-    let ca_pem = crate::pki::AgentPki::load_ca_pem().context("Failed to load cluster CA")?;
-    let ca = reqwest::Certificate::from_pem(ca_pem.as_bytes()).context("Invalid cluster CA")?;
-    reqwest::Client::builder()
-        .tls_certs_merge([ca])
-        .build()
-        .context("Failed to build iso download client")
-}
-
-pub(super) async fn ensure_iso_cached(workload_id: &str, iso_url: &str) -> Result<PathBuf> {
-    let path = iso_cache_path(workload_id);
-    if tokio::fs::metadata(&path).await.is_ok() {
-        return Ok(path);
-    }
-
-    info!(workload_id = %workload_id, "Downloading vm iso image");
-
-    let client = iso_download_client()?;
-
-    let response = client
-        .get(iso_url)
-        .send()
-        .await
-        .context("Failed to request iso image")?
-        .error_for_status()
-        .context("Iso download request failed")?;
-
-    let tmp_path = path.with_extension("iso.tmp");
-    let mut file = tokio::fs::File::create(&tmp_path)
-        .await
-        .context("Failed to create iso temp file")?;
-
-    let mut stream = response.bytes_stream();
-    use futures_util::StreamExt;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.context("Failed to read iso download chunk")?;
-        tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
-            .await
-            .context("Failed to write iso chunk to disk")?;
-    }
-
-    tokio::fs::rename(&tmp_path, &path)
-        .await
-        .context("Failed to finalize iso image")?;
-
-    info!(workload_id = %workload_id, path = ?path, "Vm iso image cached");
-
-    Ok(path)
-}
 
 pub(super) async fn ensure_raw_image(path: &Path) -> Result<()> {
     let output = Command::new("qemu-img")

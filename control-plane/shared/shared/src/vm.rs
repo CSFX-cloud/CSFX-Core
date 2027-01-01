@@ -4,6 +4,7 @@ use std::net::Ipv4Addr;
 pub const ARCHITECTURES: [&str; 2] = ["x86_64", "aarch64"];
 pub const NIC_MODELS: [&str; 2] = ["virtio", "e1000e"];
 pub const MAX_EXTRA_NICS: usize = 3;
+const SHA256_HEX_LENGTH: usize = 64;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtraNic {
@@ -21,6 +22,8 @@ pub struct VmConfig {
     pub guest_ip: Option<String>,
     #[serde(default)]
     pub extra_nics: Vec<ExtraNic>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iso_sha256: Option<String>,
 }
 
 fn allowed(value: &Option<String>, options: &[&str], label: &str) -> Result<(), String> {
@@ -32,10 +35,21 @@ fn allowed(value: &Option<String>, options: &[&str], label: &str) -> Result<(), 
     }
 }
 
+fn is_sha256(value: &str) -> bool {
+    value.len() == SHA256_HEX_LENGTH && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 impl VmConfig {
     pub fn validate(&self) -> Result<(), String> {
         allowed(&self.architecture, &ARCHITECTURES, "architecture")?;
         allowed(&self.nic_model, &NIC_MODELS, "nic model")?;
+        if self
+            .iso_sha256
+            .as_deref()
+            .is_some_and(|checksum| !is_sha256(checksum))
+        {
+            return Err("iso sha256 must be 64 hex digits".to_string());
+        }
         if self.extra_nics.len() > MAX_EXTRA_NICS {
             return Err(format!(
                 "a vm supports at most {MAX_EXTRA_NICS} additional addresses"
@@ -117,6 +131,18 @@ mod tests {
             ..Default::default()
         };
         assert!(nic.validate().unwrap_err().contains("nic model"));
+    }
+
+    #[test]
+    fn iso_checksums_are_validated() {
+        let with_checksum = |checksum: &str| VmConfig {
+            iso_sha256: Some(checksum.to_string()),
+            ..Default::default()
+        };
+        assert!(with_checksum(&"aB".repeat(32)).validate().is_ok());
+        for bad in ["", "ab", &"zz".repeat(32)] {
+            assert!(with_checksum(bad).validate().is_err(), "{bad}");
+        }
     }
 
     #[test]
