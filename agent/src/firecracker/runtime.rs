@@ -13,7 +13,6 @@ use crate::rg_dns_process::RgDnsProcessSupervisor;
 use crate::runtime::{ExecSession, LogStream};
 use crate::spec::{WorkloadSpec, CPU_PERIOD_MICROS};
 use crate::vm_host;
-use jailer::{find_live_jailer_pid, remove_chroot_dir};
 use snapshot::capture;
 use vsock::{connect_guest_vsock, read_volume_usage, vsock_log_stream};
 
@@ -23,6 +22,7 @@ pub(crate) use snapshot::STATE_FILE_NAME;
 mod boot;
 mod jailer;
 mod lifecycle;
+mod recovery;
 mod snapshot;
 mod vsock;
 
@@ -356,56 +356,8 @@ impl crate::runtime::Runtime for FirecrackerRuntime {
     }
 
     async fn list_managed_workloads(&self) -> Result<Vec<(String, String)>> {
-        let mut entries = match tokio::fs::read_dir(JAILER_BASE_DIR).await {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e).context("Failed to read jailer base directory"),
-        };
-
-        let mut recovered = Vec::new();
-
-        while let Some(entry) = entries
-            .next_entry()
-            .await
-            .context("Failed to read jailer base directory entry")?
-        {
-            let chroot_dir = entry.path();
-            let Some(jailer_id) = entry.file_name().to_str().map(str::to_string) else {
-                continue;
-            };
-
-            let Some(sidecar) = vm_host::read_sidecar::<VmSidecarMetadata>(&chroot_dir).await
-            else {
-                let _ = remove_chroot_dir(&chroot_dir).await;
-                continue;
-            };
-            let workload_id = sidecar.workload_id.clone();
-
-            let Some(jailer_pid) = find_live_jailer_pid(&jailer_id).await else {
-                let _ = remove_chroot_dir(&chroot_dir).await;
-                continue;
-            };
-
-            let metrics_path = jailer_vm_root_dir(&chroot_dir, &jailer_id).join("metrics.fifo");
-            let handle = VmHandle {
-                workload_id: workload_id.clone(),
-                jailer_pid,
-                metrics_path,
-                chroot_dir,
-                tap_device: sidecar.tap_device,
-                vsock_cid: sidecar.vsock_cid,
-                resource_group_id: sidecar.resource_group_id,
-                previous_cpu_sample: Arc::default(),
-            };
-
-            self.handles
-                .lock()
-                .await
-                .insert(workload_id.clone(), handle);
-
-            recovered.push((workload_id.clone(), workload_id));
-        }
-
+        let recovered = self.recover_from(Path::new(JAILER_BASE_DIR)).await?;
+        self.remove_orphaned_taps().await;
         Ok(recovered)
     }
 }

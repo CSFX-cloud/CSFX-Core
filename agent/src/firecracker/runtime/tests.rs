@@ -1,4 +1,5 @@
 use super::boot::{create_metrics_fifo, guest_device_letter, reflink_copy, stage_rootfs_into_jail};
+use super::jailer::{find_live_jailer_pid, remove_chroot_dir};
 use super::lifecycle::apply_port_dnat;
 use super::vsock::{
     query_volume_usage, request_guest_shutdown, vsock_uds_path, GUEST_USAGE_MAX_BYTES,
@@ -46,14 +47,14 @@ async fn missing_sidecar_metadata_returns_none() {
         .is_none());
 }
 
-fn temp_dir() -> PathBuf {
+pub(super) fn temp_dir() -> PathBuf {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = std::env::temp_dir().join(format!("fc-{}", &id[..8]));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn runtime() -> FirecrackerRuntime {
+pub(super) fn runtime() -> FirecrackerRuntime {
     crate::client::install_test_crypto_provider();
     let _tools = FakeTools::install(&[("ip", "exit 0")]);
     FirecrackerRuntime::new(
