@@ -107,7 +107,7 @@ async fn resolve_public(url: &str) -> Result<Vec<String>, ServiceError> {
     if addresses.is_empty()
         || !addresses
             .iter()
-            .all(|a| shared::validate::is_public_address(*a))
+            .all(|a| public_address::is_public_address(*a))
     {
         return Err(not_allowed());
     }

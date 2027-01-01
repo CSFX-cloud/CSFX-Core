@@ -27,6 +27,7 @@ futures-util = { workspace = true }
 oci-client = { version = "0.18", default-features = false }
 oci-spec = "0.9"
 tar = "0.4"
+public-address = { path = "../control-plane/shared/public-address" }
 tar-limits = { path = "../control-plane/shared/tar-limits" }
 flate2 = "1"
 x25519-dalek = { workspace = true }
