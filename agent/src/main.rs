@@ -1,5 +1,5 @@
 use anyhow::Result;
-use csfx_agent::{bootstrap, ceph, master_join, mgmt_up, rbd, ssh_control, vip_sync, vmm_launch};
+use csfx_agent::{bootstrap, ceph, master_join, mgmt_up, rbd, ssh_trust, vip_sync, vmm_launch};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -20,8 +20,8 @@ async fn main() -> Result<()> {
     if command.as_deref() == Some("--mgmt-up") {
         return mgmt_up::run().await;
     }
-    if command.as_deref() == Some("--ssh-principals") {
-        return ssh_control::print_principals(args.next());
+    if command.as_deref() == Some("--ssh-trust") {
+        return ssh_trust::install_in_unit().await;
     }
     if command.as_deref() == Some("--vmm-prepare") {
         return vmm_launch::prepare(args.next(), args.next());

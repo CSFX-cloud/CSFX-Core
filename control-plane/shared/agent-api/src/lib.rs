@@ -17,6 +17,8 @@ pub const SSH_TRUST_PREFIX: &str = "csfx-ssh-trust:";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SshTrust {
+    pub agent_id: Uuid,
+    pub issued_at: i64,
     pub user_ca: String,
     pub sudo_keys: Vec<String>,
 }

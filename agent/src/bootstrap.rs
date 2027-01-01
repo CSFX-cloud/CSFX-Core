@@ -21,12 +21,7 @@ pub fn effective_gateway_url(gateway_url: String) -> String {
 }
 
 pub fn join_ticket() -> Result<Option<join::JoinTicket>> {
-    let ticket = std::env::var("CSFX_JOIN")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .map(|value| join::JoinTicket::parse(&value))
-        .transpose()
-        .context("Invalid CSFX_JOIN")?;
+    let ticket = join::JoinTicket::from_env()?;
     if let Some(ticket) = &ticket {
         discard_foreign_registration(ticket)?;
     }
@@ -102,6 +97,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
         ceph: crate::ceph::CephSync::default(),
         rg_dns,
         local_state,
+        fence: Arc::new(crate::fence::FenceGuard::from_env()),
     };
     heartbeat::run(reconciler, interval_secs, assignment_signal).await;
     Ok(())
