@@ -307,6 +307,10 @@ async fn icon_image_is_validated_stored_served_and_removed() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers["content-type"], "image/png");
+    assert!(headers["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .starts_with("sandbox; default-src 'none'"));
     assert_eq!(bytes.as_ref(), [7, 8, 9]);
 
     let (status, removed) = harness.admin(Method::DELETE, &uri, None).await;

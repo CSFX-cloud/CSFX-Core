@@ -1,8 +1,12 @@
 use axum::{
     body::Body,
-    extract::{OriginalUri, Path, State},
-    http::{HeaderMap, Method, StatusCode},
-    response::{IntoResponse, Json},
+    extract::{OriginalUri, Path, Request, State},
+    http::{
+        header::{CONTENT_DISPOSITION, HOST},
+        HeaderMap, HeaderValue, Method, StatusCode,
+    },
+    middleware::{map_response, Next},
+    response::{IntoResponse, Json, Response},
     routing::any,
     Router,
 };
@@ -12,7 +16,10 @@ use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, OnceLock};
 use std::time::Duration;
+use tower::ServiceExt;
 
+use crate::dns_sync;
+use crate::security_headers::mark_untrusted;
 use crate::ttl_cache::TtlCache;
 use crate::AppState;
 
@@ -145,7 +152,7 @@ async fn send_with_failover(
     let idempotent = matches!(method, Method::GET | Method::HEAD);
     let attempts = if idempotent { hosts.len().min(2) } else { 1 };
     let start = NEXT_NODE.fetch_add(1, Ordering::Relaxed);
-    let mut body = Some(body).filter(|_| !idempotent);
+    let mut body = (!idempotent).then_some(body);
     let mut last_error = None;
     for index in rotation(hosts.len(), start).take(attempts) {
         let host = &hosts[index];
@@ -172,6 +179,20 @@ async fn send_with_failover(
     ))
 }
 
+fn as_attachment(disposition: Option<&HeaderValue>) -> HeaderValue {
+    let parameters = disposition
+        .map(HeaderValue::as_bytes)
+        .and_then(|value| {
+            value
+                .iter()
+                .position(|byte| *byte == b';')
+                .map(|at| &value[at..])
+        })
+        .unwrap_or_default();
+    HeaderValue::from_bytes(&[b"attachment", parameters].concat())
+        .unwrap_or(HeaderValue::from_static("attachment"))
+}
+
 async fn proxy(
     state: &AppState,
     bucket: &str,
@@ -193,6 +214,10 @@ async fn proxy(
     let mut response_headers = HeaderMap::new();
     for (key, value) in response.headers().iter() {
         response_headers.insert(key.clone(), value.clone());
+    }
+    if status.is_success() {
+        let disposition = as_attachment(response_headers.get(CONTENT_DISPOSITION));
+        response_headers.insert(CONTENT_DISPOSITION, disposition);
     }
 
     Ok((
@@ -260,17 +285,87 @@ pub async fn proxy_object_data(
     .await
 }
 
+async fn proxy_storage_host(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<impl IntoResponse, ProxyError> {
+    let target = uri.path_and_query().map_or("/", |target| target.as_str());
+    let (target, require_external) = match target.strip_prefix("/s3data/") {
+        Some(_) => (&target["/s3data".len()..], false),
+        None => (target, true),
+    };
+    let bucket = target[1..].split(['/', '?']).next().unwrap_or_default();
+    proxy(
+        &state,
+        bucket,
+        target,
+        require_external,
+        method,
+        headers,
+        body,
+    )
+    .await
+}
+
+fn is_storage_host(headers: &HeaderMap, zone: &str) -> bool {
+    headers
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|host| host.split(':').next())
+        .is_some_and(|host| host.eq_ignore_ascii_case(&dns_sync::storage_hostname(zone)))
+}
+
+pub async fn serve_storage_host(
+    State(storage): State<Router>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if !is_storage_host(request.headers(), &dns_sync::zone_from_env()) {
+        return next.run(request).await;
+    }
+    storage.oneshot(request).await.into_response()
+}
+
+pub fn storage_host_router() -> Router<AppState> {
+    Router::new()
+        .fallback(proxy_storage_host)
+        .layer(map_response(mark_untrusted))
+}
+
 pub fn s3_proxy_routes() -> Router<AppState> {
-    Router::new().route("/s3/{bucket}/{*path}", any(proxy_s3_request))
+    Router::new()
+        .route("/s3/{bucket}/{*path}", any(proxy_s3_request))
+        .layer(map_response(mark_untrusted))
 }
 
 pub fn object_data_router() -> Router<AppState> {
-    Router::new().route("/s3data/{bucket}/{*key}", any(proxy_object_data))
+    Router::new()
+        .route("/s3data/{bucket}/{*key}", any(proxy_object_data))
+        .layer(map_response(mark_untrusted))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::rotation;
+    use super::{as_attachment, rotation};
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn objects_are_always_attachments_and_keep_their_filename() {
+        let forced = |value: &'static str| as_attachment(Some(&HeaderValue::from_static(value)));
+        assert_eq!(as_attachment(None), "attachment");
+        assert_eq!(forced("inline"), "attachment");
+        assert_eq!(
+            forced("inline; filename=\"a.html\""),
+            "attachment; filename=\"a.html\""
+        );
+        assert_eq!(
+            forced("attachment; filename=\"b.pdf\""),
+            "attachment; filename=\"b.pdf\""
+        );
+    }
 
     #[test]
     fn rotation_starts_at_offset_and_wraps() {

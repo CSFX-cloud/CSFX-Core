@@ -21,7 +21,9 @@ use crate::{
     db::agents::Heartbeat,
     handlers::{api_error, ApiError},
     server::AppState,
-    services::{bootstrap_tokens::ROLE_WORKER, registry::RegisterAgentParams, worker_rollout},
+    services::{
+        bootstrap_tokens::ROLE_WORKER, registry::RegisterAgentParams, ssh_trust, worker_rollout,
+    },
 };
 
 const VIP_ADDRESS_VAR: &str = "CSFX_VIP_ADDRESS";
@@ -275,12 +277,16 @@ pub async fn heartbeat(
                 "heartbeat processed"
             );
 
+            let trust = ssh_trust::current(&state.openbao).await;
             Ok(Json(HeartbeatResponse {
                 success: true,
                 message: "Heartbeat recorded".to_string(),
                 worker_releases,
                 ssh_enabled: read_ssh_enabled(&state).await,
-                ssh_trust: signed_ssh_trust(&state, agent_id).await,
+                signed_ssh_trust: trust
+                    .as_ref()
+                    .and_then(|keys| ssh_trust::signed(keys, agent_id)),
+                ssh_user_ca: trust.map(|trust| trust.user_ca),
                 gateway_url: advertised_gateway_url(std::env::var(VIP_ADDRESS_VAR).ok().as_deref()),
             }))
         }
@@ -333,17 +339,6 @@ async fn verify_wg_endpoint(
     }
     VERIFIED_ENDPOINTS.insert(&key, wg_endpoint.to_string());
     Ok(())
-}
-
-async fn signed_ssh_trust(state: &AppState, agent_id: Uuid) -> Option<String> {
-    let user_ca = crate::services::ssh_user_ca::public_key(&state.openbao).await?;
-    match state.pki_service.sign_ssh_trust(agent_id, user_ca).await {
-        Ok(ticket) => Some(ticket.encoded()),
-        Err(error) => {
-            tracing::warn!(error = %error, agent_id = %agent_id, "failed to sign ssh trust");
-            None
-        }
-    }
 }
 
 async fn read_ssh_enabled(state: &AppState) -> bool {

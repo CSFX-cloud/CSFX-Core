@@ -1,5 +1,4 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use csfx_agent_api::ssh_trust::SshTrust;
 use uuid::Uuid;
 
 use crate::common;
@@ -105,27 +104,6 @@ async fn proxy_ticket_payload_names_agent_and_workload() {
     assert!(!ticket.signature.is_empty());
     let chain = String::from_utf8(URL_SAFE_NO_PAD.decode(ticket.chain).unwrap()).unwrap();
     assert_eq!(chain.matches("-----BEGIN CERTIFICATE-----").count(), 2);
-}
-
-#[tokio::test]
-#[ignore = "requires postgres via DATABASE_URL"]
-async fn ssh_trust_names_the_agent_and_the_user_ca() {
-    let db = common::migrated_database().await;
-    let agent_id = common::insert_agent(&db).await;
-    let user_ca = test_support::fake_pki::SSH_USER_CA;
-
-    let ticket = common::pki_service(db)
-        .sign_ssh_trust(agent_id, user_ca.to_string())
-        .await
-        .unwrap()
-        .encoded();
-
-    let payload = URL_SAFE_NO_PAD
-        .decode(ticket.split('.').next().unwrap())
-        .unwrap();
-    let trust = SshTrust::parse(std::str::from_utf8(&payload).unwrap()).unwrap();
-    assert_eq!(trust.agent_id, agent_id);
-    assert_eq!(trust.user_ca, user_ca);
 }
 
 #[tokio::test]

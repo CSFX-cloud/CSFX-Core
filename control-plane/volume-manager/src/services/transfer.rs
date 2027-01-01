@@ -87,7 +87,7 @@ impl VolumeService {
         else {
             return Ok(None);
         };
-        let status = VolumeStatus::from_str(&model.status);
+        let status = VolumeStatus::from_name(&model.status);
         if matches!(status, VolumeStatus::Creating | VolumeStatus::Deleting) {
             return Err(ServiceError::Conflict(format!(
                 "Volume {id} is {} and cannot be exported",

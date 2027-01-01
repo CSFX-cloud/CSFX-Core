@@ -71,6 +71,7 @@ export interface DnsZone {
     zone: string;
     servers: string[];
     console_host: string;
+    storage_host: string;
 }
 
 export const listGateways = (groupId: string) =>

@@ -26,7 +26,7 @@
 		...storyApiRoutes,
 		[`${group}/ingress`]: ingress,
 		[`${group}/dns-records`]: records,
-		"/dns/zone": { zone: "csfx.internal", servers: ["10.0.0.2"], console_host: "console.csfx.internal" },
+		"/dns/zone": { zone: "csfx.internal", servers: ["10.0.0.2"], console_host: "console.csfx.internal", storage_host: "s3.csfx.internal" },
 	});
 	const filled = routes(
 		[{ id: "route-1", resource_group_id: GROUP_ID, workload_id: sampleWorkloads[1].id, gateway_id: gateway.id, hostname: "app.csfx.internal", container_port: 8080, tls: true, auth_required: false, created_at: createdAt }],

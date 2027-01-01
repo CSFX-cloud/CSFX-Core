@@ -9,7 +9,7 @@ use crate::{
 fn refusal(error: PrincipalError) -> ApiError {
     match error {
         PrincipalError::Invalid(reason) => api_error(StatusCode::BAD_REQUEST, reason),
-        PrincipalError::Store(error) => {
+        PrincipalError::Store(_) | PrincipalError::Helper(_) => {
             crate::log_warn!(
                 "vault_principals",
                 &format!("openbao refused error={error}")

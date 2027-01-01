@@ -1,15 +1,19 @@
 use chrono::{Duration, Utc};
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, TokenData, Validation};
-use serde::{Deserialize, Serialize};
+use jsonwebtoken::{
+    decode, decode_header, encode, errors::ErrorKind, DecodingKey, EncodingKey, Header, TokenData,
+    Validation,
+};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::env;
 use std::sync::{LazyLock, OnceLock};
 use std::time::Duration as StdDuration;
 use uuid::Uuid;
 
-use crate::ttl_cache::TtlCache;
+use crate::{export::manifest::sha256_hex, ttl_cache::TtlCache};
 
 pub const TOKEN_LIFETIME_HOURS: i64 = 24;
 const MIN_JWT_SECRET_BYTES: usize = 32;
+const KEY_ID_LENGTH: usize = 16;
 const TICKET_LIFETIME_SECONDS: i64 = 30;
 const TICKET_REPLAY_WINDOW: StdDuration = StdDuration::from_secs(120);
 const SESSION_AUDIENCE: &str = "csfx-session";
@@ -18,14 +22,83 @@ const TICKET_AUDIENCE: &str = "csfx-ticket";
 static REDEEMED_TICKETS: LazyLock<TtlCache<()>> =
     LazyLock::new(|| TtlCache::new(TICKET_REPLAY_WINDOW));
 
-static JWT_SECRET: OnceLock<String> = OnceLock::new();
+static JWT_KEYS: OnceLock<JwtKeys> = OnceLock::new();
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum JwtSecretError {
     #[error("environment variable JWT_SECRET is not set")]
     Missing,
-    #[error("environment variable JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes long")]
+    #[error(
+        "JWT_SECRET and JWT_SECRET_ACCEPTED must be at least {MIN_JWT_SECRET_BYTES} bytes long"
+    )]
     TooShort,
+}
+
+#[derive(Debug)]
+struct JwtKeys {
+    signing: String,
+    accepted: Option<String>,
+}
+
+impl JwtKeys {
+    fn parse(signing: Option<String>, accepted: Option<String>) -> Result<Self, JwtSecretError> {
+        Ok(Self {
+            signing: parse_jwt_secret(signing)?,
+            accepted: accepted
+                .filter(|secret| !secret.is_empty())
+                .map(|secret| parse_jwt_secret(Some(secret)))
+                .transpose()?,
+        })
+    }
+
+    fn from_env() -> Result<Self, JwtSecretError> {
+        Self::parse(
+            env::var("JWT_SECRET").ok(),
+            env::var("JWT_SECRET_ACCEPTED").ok(),
+        )
+    }
+
+    fn sign<T: Serialize>(&self, claims: &T) -> Result<String, jsonwebtoken::errors::Error> {
+        let header = Header {
+            kid: Some(key_id(&self.signing)),
+            ..Header::default()
+        };
+        encode(
+            &header,
+            claims,
+            &EncodingKey::from_secret(self.signing.as_ref())?,
+        )
+    }
+
+    fn verify<T: DeserializeOwned + Clone>(
+        &self,
+        token: &str,
+        audience: &str,
+    ) -> Result<TokenData<T>, jsonwebtoken::errors::Error> {
+        let requested = decode_header(token)?.kid;
+        let validation = validation_for(audience);
+        let mut outcome = Err(ErrorKind::InvalidSignature.into());
+        for secret in std::iter::once(&self.signing).chain(&self.accepted) {
+            if requested.as_ref().is_some_and(|id| *id != key_id(secret)) {
+                continue;
+            }
+            outcome = decode(
+                token,
+                &DecodingKey::from_secret(secret.as_ref())?,
+                &validation,
+            );
+            if outcome.is_ok() {
+                break;
+            }
+        }
+        outcome
+    }
+}
+
+fn key_id(secret: &str) -> String {
+    let mut id = sha256_hex(format!("csfx-jwt-key-id:{secret}").as_bytes());
+    id.truncate(KEY_ID_LENGTH);
+    id
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,13 +130,7 @@ impl Claims {
 }
 
 pub fn create_jwt(user_id: Uuid, username: String) -> Result<String, jsonwebtoken::errors::Error> {
-    let claims = Claims::new(user_id, username);
-    let secret = get_jwt_secret();
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(secret.as_ref())?,
-    )
+    jwt_keys().sign(&Claims::new(user_id, username))
 }
 
 fn validation_for(audience: &str) -> Validation {
@@ -73,12 +140,7 @@ fn validation_for(audience: &str) -> Validation {
 }
 
 pub fn verify_jwt(token: &str) -> Result<TokenData<Claims>, jsonwebtoken::errors::Error> {
-    let secret = get_jwt_secret();
-    decode::<Claims>(
-        token,
-        &DecodingKey::from_secret(secret.as_ref())?,
-        &validation_for(SESSION_AUDIENCE),
-    )
+    jwt_keys().verify(token, SESSION_AUDIENCE)
 }
 
 fn parse_jwt_secret(value: Option<String>) -> Result<String, JwtSecretError> {
@@ -90,15 +152,16 @@ fn parse_jwt_secret(value: Option<String>) -> Result<String, JwtSecretError> {
 }
 
 pub fn init_jwt_secret() -> Result<(), JwtSecretError> {
-    let secret = parse_jwt_secret(env::var("JWT_SECRET").ok())?;
-    let _ = JWT_SECRET.set(secret);
+    let _ = JWT_KEYS.set(JwtKeys::from_env()?);
     Ok(())
 }
 
+fn jwt_keys() -> &'static JwtKeys {
+    JWT_KEYS.get_or_init(|| JwtKeys::from_env().expect("JWT_SECRET is missing or too short"))
+}
+
 pub fn get_jwt_secret() -> &'static str {
-    JWT_SECRET.get_or_init(|| {
-        parse_jwt_secret(env::var("JWT_SECRET").ok()).expect("JWT_SECRET is missing or too short")
-    })
+    &jwt_keys().signing
 }
 
 pub const EXEC_PURPOSE: &str = "workload-exec";
@@ -130,22 +193,14 @@ pub fn create_ingress_session(
         user_id,
         host: host.to_string(),
     };
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(get_jwt_secret().as_ref())?,
-    )
+    jwt_keys().sign(&claims)
 }
 
 pub fn verify_ingress_session(
     token: &str,
     host: &str,
 ) -> Result<IngressClaims, jsonwebtoken::errors::Error> {
-    let data = decode::<IngressClaims>(
-        token,
-        &DecodingKey::from_secret(get_jwt_secret().as_ref())?,
-        &validation_for(INGRESS_AUDIENCE),
-    )?;
+    let data = jwt_keys().verify::<IngressClaims>(token, INGRESS_AUDIENCE)?;
     if data.claims.host != host {
         return Err(jsonwebtoken::errors::ErrorKind::InvalidToken.into());
     }
@@ -178,11 +233,7 @@ pub fn create_ticket(
         iat: now.timestamp(),
         purpose: purpose.to_string(),
     };
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(get_jwt_secret().as_ref())?,
-    )
+    jwt_keys().sign(&claims)
 }
 
 pub fn verify_ticket(
@@ -190,11 +241,7 @@ pub fn verify_ticket(
     purpose: &str,
     subject: Uuid,
 ) -> Result<TicketClaims, jsonwebtoken::errors::Error> {
-    let data = decode::<TicketClaims>(
-        token,
-        &DecodingKey::from_secret(get_jwt_secret().as_ref())?,
-        &validation_for(TICKET_AUDIENCE),
-    )?;
+    let data = jwt_keys().verify::<TicketClaims>(token, TICKET_AUDIENCE)?;
 
     if data.claims.purpose != purpose || data.claims.subject != subject {
         return Err(jsonwebtoken::errors::ErrorKind::InvalidToken.into());
@@ -245,6 +292,52 @@ mod tests {
         );
         assert!(verify_ingress_session(&token, "other.example.com").is_err());
         assert!(verify_jwt(&token).is_err());
+    }
+
+    fn keys(signing: char, accepted: Option<char>) -> JwtKeys {
+        let secret = |fill: char| fill.to_string().repeat(MIN_JWT_SECRET_BYTES);
+        JwtKeys::parse(Some(secret(signing)), accepted.map(secret)).unwrap()
+    }
+
+    fn accepts(keys: &JwtKeys, token: &str) -> bool {
+        keys.verify::<Claims>(token, SESSION_AUDIENCE).is_ok()
+    }
+
+    #[test]
+    fn every_rotation_step_accepts_the_tokens_of_its_neighbours() {
+        let steps = [
+            keys('a', None),
+            keys('a', Some('b')),
+            keys('b', Some('a')),
+            keys('b', None),
+        ];
+        let claims = Claims::new(Uuid::new_v4(), "user".to_string());
+        for pair in steps.windows(2) {
+            assert!(accepts(&pair[0], &pair[1].sign(&claims).unwrap()));
+            assert!(accepts(&pair[1], &pair[0].sign(&claims).unwrap()));
+        }
+        assert!(!accepts(&steps[3], &steps[0].sign(&claims).unwrap()));
+    }
+
+    #[test]
+    fn tokens_without_a_key_id_are_checked_against_every_accepted_secret() {
+        let claims = Claims::new(Uuid::new_v4(), "user".to_string());
+        let secret = "a".repeat(MIN_JWT_SECRET_BYTES);
+        let key = EncodingKey::from_secret(secret.as_ref()).unwrap();
+        let token = encode(&Header::default(), &claims, &key).unwrap();
+        assert!(accepts(&keys('b', Some('a')), &token));
+        assert!(!accepts(&keys('b', None), &token));
+    }
+
+    #[test]
+    fn an_empty_accepted_secret_counts_as_absent() {
+        let secret = "a".repeat(MIN_JWT_SECRET_BYTES);
+        let keys = JwtKeys::parse(Some(secret.clone()), Some(String::new())).unwrap();
+        assert!(keys.accepted.is_none());
+        assert_eq!(
+            JwtKeys::parse(Some(secret), Some("short".to_string())).unwrap_err(),
+            JwtSecretError::TooShort
+        );
     }
 
     #[test]

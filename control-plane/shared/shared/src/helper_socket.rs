@@ -13,6 +13,7 @@ pub enum SocketError {
 
 pub const ETCD_MEMBER_SOCKET: &str = "CSFX_ETCD_MEMBER_SOCKET";
 pub const CEPH_KEY_SOCKET: &str = "CSFX_CEPH_KEY_SOCKET";
+pub const VAULT_PRINCIPAL_SOCKET: &str = "CSFX_VAULT_PRINCIPAL_SOCKET";
 
 pub fn path(variable: &str) -> Option<String> {
     std::env::var(variable).ok().filter(|path| !path.is_empty())

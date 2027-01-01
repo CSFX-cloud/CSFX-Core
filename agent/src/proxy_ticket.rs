@@ -1,7 +1,6 @@
 use anyhow::{anyhow, bail, Context, Result};
 use axum::http::HeaderMap;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use csfx_agent_api::ssh_trust::SshTrust;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use webpki::{EndEntityCert, KeyUsage};
 
@@ -39,19 +38,20 @@ fn certificates(pem: &[u8]) -> Result<Vec<CertificateDer<'static>>> {
         .context("invalid ticket certificate chain")
 }
 
-fn ticket_header(headers: &HeaderMap) -> Result<&str> {
-    headers
+fn read_ticket(headers: &HeaderMap) -> Result<RawTicket> {
+    let raw = headers
         .get(TICKET_HEADER)
         .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| anyhow!("missing {} header", TICKET_HEADER))
+        .ok_or_else(|| anyhow!("missing {} header", TICKET_HEADER))?;
+    parse_ticket(raw)
 }
 
-fn read_ticket(raw: &str) -> Result<RawTicket> {
+fn parse_ticket(raw: &str) -> Result<RawTicket> {
     let mut parts = raw.split('.');
     let (Some(payload), Some(signature), Some(chain), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
     else {
-        bail!("malformed ticket");
+        bail!("malformed proxy ticket");
     };
     Ok(RawTicket {
         payload: decode(payload, "payload")?,
@@ -92,6 +92,7 @@ impl TicketTrust {
         &self,
         signer: &EndEntityCert<'_>,
         intermediates: &[CertificateDer<'_>],
+        name: &str,
     ) -> Result<()> {
         let anchor = webpki::anchor_from_trusted_cert(&self.root)
             .map_err(|e| anyhow!("unusable trust anchor: {e:?}"))?;
@@ -106,46 +107,40 @@ impl TicketTrust {
                 None,
             )
             .map_err(|e| anyhow!("ticket signer chain rejected: {e:?}"))?;
-        let name = ServerName::try_from(SIGNER_NAME).expect("static signer name");
+        let name = ServerName::try_from(name).context("invalid signer name")?;
         signer
             .verify_is_valid_for_subject_name(&name)
             .map_err(|e| anyhow!("ticket signer name rejected: {e:?}"))
     }
 
-    fn verify_signer(&self, ticket: &RawTicket) -> Result<()> {
+    fn verify_signer(&self, ticket: &RawTicket, name: &str) -> Result<()> {
         let (leaf, intermediates) = ticket
             .chain
             .split_first()
             .ok_or_else(|| anyhow!("ticket carries no signer certificate"))?;
         let signer = EndEntityCert::try_from(leaf)
             .map_err(|e| anyhow!("invalid ticket signer certificate: {e:?}"))?;
-        self.verify_chain(&signer, intermediates)?;
-        issued_by_tickets_ca(leaf)?;
+        self.verify_chain(&signer, intermediates, name)?;
         signer
             .verify_signature(
                 webpki::ring::ECDSA_P256_SHA256,
                 &ticket.payload,
                 &ticket.signature,
             )
-            .map_err(|_| anyhow!("ticket signature verification failed"))
+            .map_err(|_| anyhow!("proxy ticket signature verification failed"))
     }
 
-    fn verified_payload(&self, raw: &str) -> Result<Vec<u8>> {
-        let ticket = read_ticket(raw)?;
-        self.verify_signer(&ticket)?;
-        Ok(ticket.payload)
-    }
-
-    pub fn verify_ssh_trust(&self, raw: &str) -> Result<SshTrust> {
-        let payload = self.verified_payload(raw)?;
-        std::str::from_utf8(&payload)
-            .ok()
-            .and_then(SshTrust::parse)
-            .context("ticket does not carry ssh trust")
+    pub fn verify_statement(&self, raw: &str, signer_name: &str) -> Result<String> {
+        let statement = parse_ticket(raw)?;
+        self.verify_signer(&statement, signer_name)?;
+        String::from_utf8(statement.payload).context("signed statement not utf8")
     }
 
     pub fn verify(&self, headers: &HeaderMap, scope: &str, expected_agent_id: &str) -> Result<()> {
-        let claims = parse_claims(&self.verified_payload(ticket_header(headers)?)?)?;
+        let ticket = read_ticket(headers)?;
+        self.verify_signer(&ticket, SIGNER_NAME)?;
+        issued_by_tickets_ca(&ticket.chain[0])?;
+        let claims = parse_claims(&ticket.payload)?;
         if claims.workload_id != scope {
             bail!("proxy ticket workload_id mismatch");
         }
@@ -232,7 +227,7 @@ mod tests {
         }
     }
 
-    fn raw_ticket(signer: &Signer, payload: &str) -> String {
+    fn signed(signer: &Signer, payload: &str) -> String {
         let signature = signer.key.sign(payload.as_bytes()).unwrap();
         format!(
             "{}.{}.{}",
@@ -244,7 +239,7 @@ mod tests {
 
     fn ticket_headers(signer: &Signer, payload: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
-        headers.insert(TICKET_HEADER, raw_ticket(signer, payload).parse().unwrap());
+        headers.insert(TICKET_HEADER, signed(signer, payload).parse().unwrap());
         headers
     }
 
@@ -295,26 +290,25 @@ mod tests {
     }
 
     #[test]
-    fn ssh_trust_is_accepted_only_from_the_tickets_authority() {
+    fn a_statement_is_accepted_only_from_the_named_service() {
+        const REGISTRY: &str = csfx_agent_api::SSH_TRUST_SIGNER;
         let authority = authority();
         let trust = TicketTrust::from_pem(&authority.root_pem).unwrap();
-        let ssh_trust = SshTrust {
-            agent_id: uuid::Uuid::from_u128(7),
-            issued_at: 1_800_000_000,
-            user_ca: "ssh-ed25519 AAAA".to_string(),
-        };
-        let genuine = signer(&authority, TICKETS_CA_NAME, SIGNER_NAME);
-        let ticket = raw_ticket(&genuine, &ssh_trust.to_string());
-        assert_eq!(trust.verify_ssh_trust(&ticket).unwrap(), ssh_trust);
-
-        let foreign = signer(&self::authority(), TICKETS_CA_NAME, SIGNER_NAME);
-        let agent = signer(&authority, "CSFX Agents CA", SIGNER_NAME);
-        for forger in [foreign, agent] {
-            let forged = raw_ticket(&forger, &ssh_trust.to_string());
-            assert!(trust.verify_ssh_trust(&forged).is_err());
+        let registry = signer(&authority, "CSFX Services CA", REGISTRY);
+        let statement = signed(&registry, "statement");
+        assert_eq!(
+            trust.verify_statement(&statement, REGISTRY).unwrap(),
+            "statement"
+        );
+        let gateway = "api-gateway.services.csfx.invalid";
+        for impostor in [
+            signer(&authority, "CSFX Services CA", gateway),
+            signer(&authority, TICKETS_CA_NAME, SIGNER_NAME),
+            signer(&self::authority(), "CSFX Services CA", REGISTRY),
+        ] {
+            let forged = signed(&impostor, "statement");
+            assert!(trust.verify_statement(&forged, REGISTRY).is_err());
         }
-        let proxy_ticket = raw_ticket(&genuine, &payload("agent", "w", 60));
-        assert!(trust.verify_ssh_trust(&proxy_ticket).is_err());
     }
 
     #[test]

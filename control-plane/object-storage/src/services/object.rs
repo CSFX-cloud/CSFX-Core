@@ -2,7 +2,7 @@ use anyhow::{bail, Result};
 use axum::body::Bytes;
 use futures_util::{Stream, StreamExt};
 use sea_orm::DatabaseConnection;
-use std::{fmt::Display, time::Duration};
+use std::fmt::Display;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -10,11 +10,10 @@ use crate::{
     archive::{self, EntryReader},
     crypto::SecretBox,
     db::buckets as buckets_db,
-    garage::S3Client,
+    garage::{S3Client, PRESIGN_EXPIRY},
     models::{ListObjectsResponse, ObjectEntry, PresignResponse},
 };
 
-const PRESIGN_EXPIRY_SECONDS: u64 = 900;
 const EXPORT_CHANNEL_DEPTH: usize = 8;
 const MAX_IMPORT_ENTRY_BYTES: u64 = 256 << 20;
 
@@ -181,7 +180,6 @@ async fn presign(
             Err(e) => return Err(e),
         };
 
-    let expires_in = Duration::from_secs(PRESIGN_EXPIRY_SECONDS);
     let url = s3.presign_url(
         public_origin.trim_end_matches('/'),
         method,
@@ -189,12 +187,11 @@ async fn presign(
         key,
         &access_key_id,
         &secret_access_key,
-        expires_in,
     )?;
 
     Ok(Some(PresignResponse {
         url,
-        expires_in_seconds: PRESIGN_EXPIRY_SECONDS,
+        expires_in_seconds: PRESIGN_EXPIRY.as_secs(),
     }))
 }
 

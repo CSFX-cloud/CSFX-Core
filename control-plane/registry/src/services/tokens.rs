@@ -66,23 +66,12 @@ impl TokenManager {
             agent_id,
             expected_name.clone(),
             expected_hostname.clone(),
-            description.clone(),
-            created_by.clone(),
+            description,
+            created_by,
             ttl_hours,
         );
 
-        if let Err(e) = crate::db::tokens::create(
-            &self.db,
-            agent_id,
-            token_obj.token.clone(),
-            expected_name.clone(),
-            expected_hostname.clone(),
-            description,
-            created_by,
-            token_obj.expires_at,
-        )
-        .await
-        {
+        if let Err(e) = crate::db::tokens::create(&self.db, &token_obj).await {
             crate::log_error!(
                 "token_manager",
                 &format!("Failed to save token to database: {}", e)

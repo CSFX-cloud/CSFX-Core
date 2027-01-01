@@ -1,3 +1,4 @@
+pub mod fake_fido;
 pub mod fake_pki;
 
 use axum::body::Body;

@@ -13,13 +13,13 @@ fn volume_status_round_trips_through_strings() {
         VolumeStatus::Deleting,
         VolumeStatus::Error,
     ] {
-        assert_eq!(VolumeStatus::from_str(status.as_str()), status);
+        assert_eq!(VolumeStatus::from_name(status.as_str()), status);
         assert_eq!(
             serde_json::to_value(&status).unwrap(),
             serde_json::json!(status.as_str())
         );
     }
-    assert_eq!(VolumeStatus::from_str("unknown"), VolumeStatus::Available);
+    assert_eq!(VolumeStatus::from_name("unknown"), VolumeStatus::Available);
 }
 
 #[test]

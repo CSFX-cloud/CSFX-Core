@@ -300,10 +300,13 @@ fn remove_if_present(path: &str) -> Result<()> {
 }
 
 fn render_cp_env(secrets: &ClusterSecrets) -> String {
-    let optional = secrets
-        .site_secret
-        .as_ref()
-        .map_or_else(String::new, |value| format!("CSFX_SITE_SECRET={value}\n"));
+    let optional: String = [
+        ("CSFX_SECRET_KEY", &secrets.secret_key),
+        ("CSFX_SITE_SECRET", &secrets.site_secret),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some(format!("{name}={}\n", value.as_ref()?)))
+    .collect();
     format!(
         "DATABASE_URL=postgres://csfx:{}@localhost:5432/csfx\nJWT_SECRET={}\nETCD_ENDPOINTS=http://localhost:2379\nGARAGE_ADMIN_TOKEN={}\nOBJECT_STORAGE_ENCRYPTION_KEY={}\n{optional}",
         secrets.db_password,
@@ -355,6 +358,7 @@ mod tests {
             gateway_secret_id: "secret".into(),
             registry_role_id: "registry-role".into(),
             registry_secret_id: "registry-secret".into(),
+            secret_key: Some("store".into()),
             site_secret: Some("site".into()),
             ceph_fsid: Some("fsid".into()),
             ceph_mon_secret: Some("mon".into()),
@@ -392,15 +396,17 @@ mod tests {
         assert!(env.contains("JWT_SECRET=jwt\n"));
         assert!(env.contains("ETCD_ENDPOINTS=http://localhost:2379\n"));
         assert!(env.contains("OBJECT_STORAGE_ENCRYPTION_KEY=enc\n"));
-        assert!(env.ends_with("CSFX_SITE_SECRET=site\n"));
+        assert!(env.ends_with("CSFX_SECRET_KEY=store\nCSFX_SITE_SECRET=site\n"));
     }
 
     #[test]
-    fn cp_env_omits_the_site_secret_when_the_cluster_has_none() {
+    fn cp_env_omits_optional_secrets_the_cluster_does_not_have() {
         let mut older = secrets();
         older.site_secret = None;
+        older.secret_key = None;
         let env = render_cp_env(&older);
         assert!(!env.contains("CSFX_SITE_SECRET"));
+        assert!(!env.contains("CSFX_SECRET_KEY"));
     }
 
     #[test]

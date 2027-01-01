@@ -6,6 +6,7 @@ pub mod admin;
 pub mod agent;
 pub mod master_join;
 pub mod pki;
+pub mod ssh_certificates;
 pub mod vault_principals;
 
 pub type ApiError = (StatusCode, Json<ErrorResponse>);

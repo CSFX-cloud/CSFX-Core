@@ -42,7 +42,7 @@ impl From<&volumes::Model> for RowView {
             id: model.id,
             pool: model.pool.clone(),
             image_name: model.image_name.clone(),
-            status: VolumeStatus::from_str(&model.status),
+            status: VolumeStatus::from_name(&model.status),
             touched_at: model.updated_at.unwrap_or(model.created_at),
         }
     }

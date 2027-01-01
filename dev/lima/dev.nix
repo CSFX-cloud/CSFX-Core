@@ -107,6 +107,8 @@ in
     }
   ];
 
+  security.sudo.wheelNeedsPassword = false;
+
   services.openssh = {
     authorizedKeysFiles = lib.mkForce [ ".ssh/authorized_keys" "/etc/ssh/authorized_keys.d/%u" ];
     settings.AllowUsers = lib.mkForce [ "*" ];

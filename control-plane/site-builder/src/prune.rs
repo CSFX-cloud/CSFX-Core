@@ -17,7 +17,7 @@ pub fn expired(candidates: &[Candidate], current: Option<Uuid>, keep: usize) -> 
         .iter()
         .filter(|candidate| candidate.ready && candidate.has_payload)
         .collect();
-    stored.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    stored.sort_by_key(|candidate| std::cmp::Reverse(candidate.created_at));
 
     let mut retained: HashSet<Uuid> = stored
         .iter()

@@ -1,20 +1,16 @@
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
-use entity::entities::agents;
 use rcgen::{CertificateSigningRequestParams, PublicKeyData};
-use sea_orm::{DatabaseConnection, EntityTrait};
+use sea_orm::DatabaseConnection;
 use serde_json::json;
-use shared::{
-    bootstrap_tokens::ROLE_MASTER,
-    openbao::{OpenBao, PkiCertificate},
-};
+use shared::openbao::{OpenBao, PkiCertificate};
 use uuid::Uuid;
 
 use super::{
     attestation::{self, AttestationRejected, Evidence},
-    ticket_signer::{SignedTicket, TicketSigner},
+    ticket_signer::{ProxyTicket, TicketSigner},
 };
-use csfx_agent_api::{ssh_trust::SshTrust, TpmAttestation};
+use csfx_agent_api::TpmAttestation;
 
 pub struct IssuedCertificate {
     pub certificate_pem: String,
@@ -28,10 +24,8 @@ pub(crate) struct SignedCertificate {
     pub expires_at: DateTime<Utc>,
 }
 
-const AGENT_SIGN_PATH: &str = "csfx-pki-agents/sign";
+const AGENT_SIGN_PATH: &str = "csfx-pki-agents/sign/agent";
 const AGENT_NAME_SUFFIX: &str = "agents.csfx.invalid";
-const AGENT_ROLE: &str = "agent";
-const MASTER_ROLE: &str = "master";
 
 pub(crate) fn serial_from_hex(serial: &str) -> Result<i64> {
     let bytes = serial
@@ -80,13 +74,6 @@ pub(crate) fn agent_common_name(agent_id: Uuid) -> String {
     format!("{agent_id}.{AGENT_NAME_SUFFIX}")
 }
 
-pub(crate) fn signing_role(agent_role: Option<&str>) -> &'static str {
-    match agent_role {
-        Some(ROLE_MASTER) => MASTER_ROLE,
-        _ => AGENT_ROLE,
-    }
-}
-
 pub struct PkiService {
     openbao: OpenBao,
     db: DatabaseConnection,
@@ -120,16 +107,6 @@ impl PkiService {
 
     pub fn ca_cert_pem(&self) -> String {
         self.ca_cert_pem.clone()
-    }
-
-    async fn agent_role(&self, agent_id: Uuid) -> Result<&'static str> {
-        let agent = agents::Entity::find_by_id(agent_id)
-            .one(&self.db)
-            .await
-            .map_err(|e| anyhow!("DB error: {}", e))?;
-        Ok(signing_role(
-            agent.as_ref().map(|agent| agent.role.as_str()),
-        ))
     }
 
     async fn admit(
@@ -211,10 +188,9 @@ impl PkiService {
             .map_err(|e| anyhow!("Invalid CSR PEM: {}", e))?;
         self.admit(agent_id, csr_pem, attestation).await?;
         self.revoke_previous(agent_id).await?;
-        let role = self.agent_role(agent_id).await?;
         let signed = sign_csr(
             &self.openbao,
-            &format!("{AGENT_SIGN_PATH}/{role}"),
+            AGENT_SIGN_PATH,
             csr_pem,
             &agent_common_name(agent_id),
             &self.cert_ttl,
@@ -235,8 +211,8 @@ impl PkiService {
         crate::log_info!(
             "pki",
             &format!(
-                "Issued certificate agent={} role={} serial={}",
-                agent_id, role, signed.serial_number
+                "Issued certificate agent={} serial={}",
+                agent_id, signed.serial_number
             )
         );
 
@@ -288,19 +264,10 @@ impl PkiService {
         &self,
         agent_id: Uuid,
         workload_id: &str,
-    ) -> Result<SignedTicket> {
+    ) -> Result<ProxyTicket> {
         self.tickets
-            .sign_proxy_ticket(&self.openbao, agent_id, workload_id)
+            .sign(&self.openbao, agent_id, workload_id)
             .await
-    }
-
-    pub async fn sign_ssh_trust(&self, agent_id: Uuid, user_ca: String) -> Result<SignedTicket> {
-        let trust = SshTrust {
-            agent_id,
-            issued_at: Utc::now().timestamp(),
-            user_ca,
-        };
-        self.tickets.sign(&self.openbao, &trust.to_string()).await
     }
 }
 
@@ -315,13 +282,6 @@ mod tests {
         let wide = serial_from_hex("aa:bb:ff:ff:ff:ff:ff:ff:ff:ff").unwrap();
         assert_eq!(wide, i64::MAX);
         assert!(serial_from_hex("zz").is_err());
-    }
-
-    #[test]
-    fn masters_are_signed_with_the_master_role() {
-        assert_eq!(signing_role(Some(ROLE_MASTER)), MASTER_ROLE);
-        assert_eq!(signing_role(Some("worker")), AGENT_ROLE);
-        assert_eq!(signing_role(None), AGENT_ROLE);
     }
 
     #[test]

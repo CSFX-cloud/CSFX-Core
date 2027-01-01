@@ -1,6 +1,5 @@
 pub mod ceph;
 pub mod functions;
-pub mod ssh_trust;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -11,6 +10,17 @@ pub const SSH_LOGIN_USER: &str = "csfx";
 
 pub fn ssh_principal(agent_id: Uuid) -> String {
     format!("node-{agent_id}")
+}
+
+pub const SSH_TRUST_SIGNER: &str = "registry.services.csfx.invalid";
+pub const SSH_TRUST_PREFIX: &str = "csfx-ssh-trust:";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshTrust {
+    pub agent_id: Uuid,
+    pub issued_at: i64,
+    pub user_ca: String,
+    pub sudo_keys: Vec<String>,
 }
 
 pub fn trace_export_url(resource_group_id: &str, agent_port: u16) -> String {
@@ -106,7 +116,9 @@ pub struct HeartbeatResponse {
     #[serde(default)]
     pub ssh_enabled: bool,
     #[serde(default)]
-    pub ssh_trust: Option<String>,
+    pub ssh_user_ca: Option<String>,
+    #[serde(default)]
+    pub signed_ssh_trust: Option<String>,
     #[serde(default)]
     pub gateway_url: Option<String>,
 }

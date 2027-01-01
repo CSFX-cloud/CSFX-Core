@@ -6,6 +6,8 @@ use axum::{
 };
 use std::sync::LazyLock;
 
+use crate::security_headers::mark_dashboard;
+
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -74,6 +76,7 @@ fn relay(reply: reqwest::Response) -> Response {
     let mut response = Response::new(Body::from_stream(reply.bytes_stream()));
     *response.status_mut() = status;
     *response.headers_mut() = headers;
+    mark_dashboard(&mut response);
     response
 }
 

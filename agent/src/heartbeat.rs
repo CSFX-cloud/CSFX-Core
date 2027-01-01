@@ -82,8 +82,8 @@ impl Heartbeat {
             "heartbeat ok"
         );
 
-        if let Some(ticket) = response.ssh_trust.as_deref() {
-            ssh_trust::hand_over(ticket).await;
+        if let Some(signed) = response.signed_ssh_trust.as_deref() {
+            ssh_trust::hand_over(signed).await;
         }
         if ssh_control::control_enabled() {
             ssh_control::apply(response.ssh_enabled).await;

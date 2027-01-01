@@ -2,18 +2,13 @@
     import StatusIndicator from "$lib/components/design-system/status-indicator.svelte";
     import SettingsSection from "$lib/components/settings/settings-section.svelte";
     import { auth } from "$lib/auth/store.svelte";
-    import { approveSshCertificateRequest, listSshCertificateRequests, type SshCertificateRequest } from "$lib/auth/api";
+    import { listSshCertificateRequests, type SshCertificateRequest } from "$lib/auth/api";
     import { minutesLeft, sshFingerprint, sshKeyType } from "$lib/utils/ssh";
-
-    type Props = { onerror: (message: string | null) => void };
-
-    let { onerror }: Props = $props();
 
     const POLL_INTERVAL_MS = 10_000;
 
     let requests = $state<SshCertificateRequest[]>([]);
     let fingerprints = $state<Record<string, string>>({});
-    let approving = $state<string | null>(null);
 
     async function load() {
         try {
@@ -23,19 +18,6 @@
             }
         } catch {
             requests = [];
-        }
-    }
-
-    async function approve(request: SshCertificateRequest) {
-        approving = request.id;
-        try {
-            await approveSshCertificateRequest(request.id);
-            onerror(null);
-        } catch (e) {
-            onerror(e instanceof Error ? e.message : "failed to approve ssh certificate");
-        } finally {
-            approving = null;
-            await load();
         }
     }
 
@@ -51,12 +33,12 @@
     <SettingsSection
         id="st-ssh-approvals"
         title="Pending SSH certificates"
-        description="An administrator asked for a 15 minute certificate for one node. Approve only when you know who asked and why. Compare the fingerprint with the one the requester sees."
+        description="An administrator asked for a 15 minute certificate for one node. Approve on your own computer with a registered hardware key, only when you know who asked and why. Take the fingerprint from the requester, not from this page."
         flush
     >
         <div class="cx-table-frame">
             <table class="cx-table cx-data-table">
-                <thead><tr><th>Node</th><th>Requested by</th><th>Key</th><th>Expires</th><th><span class="db-sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Node</th><th>Requested by</th><th>Key</th><th>Expires</th><th>Approve with</th></tr></thead>
                 <tbody>
                     {#each requests as request (request.id)}
                         <tr>
@@ -75,19 +57,12 @@
                             </td>
                             <td class="cx-num">in {minutesLeft(request.approval_expires_at)} min</td>
                             <td>
-                                <div class="db-actions st-row-actions">
+                                <span class="rs-text">
+                                    <span class="cx-mono" style="overflow-wrap: anywhere">csfx ssh approve {request.id} --fingerprint &lt;from requester&gt;</span>
                                     {#if request.requester_id === auth.user?.id}
                                         <StatusIndicator tone="" label="Your request" />
-                                    {:else}
-                                        <button
-                                            class="cx-btn cx-btn--primary cx-btn--sm"
-                                            type="button"
-                                            disabled={approving !== null}
-                                            aria-busy={approving === request.id}
-                                            onclick={() => approve(request)}>Approve</button
-                                        >
                                     {/if}
-                                </div>
+                                </span>
                             </td>
                         </tr>
                     {/each}

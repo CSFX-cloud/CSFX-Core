@@ -12,6 +12,7 @@
 	const routes = (objects: object[], folders: string[]) => ({
 		...storyApiRoutes,
 		[path]: bucket,
+		"/dns/zone": { zone: "csfx.internal", servers: ["10.0.0.2"], console_host: "console.csfx.internal", storage_host: "s3.csfx.internal" },
 		[`${path}/objects`]: { objects, folders },
 		[`${path}/keys`]: [
 			{ id: "key-1", bucket_id: bucket.id, name: "ci-upload", garage_key_id: "GK31c2f218a2e44f485b94239e", permissions: "read, write", expires_at: null, last_rotated_at: null, created_at: bucket.created_at },
