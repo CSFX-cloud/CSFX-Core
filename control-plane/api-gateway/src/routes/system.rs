@@ -1,21 +1,33 @@
+use std::{sync::LazyLock, time::Duration};
+
 use axum::{
+    body::Bytes,
     extract::{Query, State},
-    http::StatusCode,
-    response::Json,
+    http::{header, StatusCode},
+    response::{IntoResponse, Json},
     routing::get,
     Router,
 };
 use entity::entities::{agent_metrics, agents};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, QueryFilter, QueryOrder,
-    QueryResult, Statement,
+    ConnectionTrait, DatabaseBackend, DbConn, DbErr, EntityTrait, QueryResult, Statement,
 };
 use serde::{Deserialize, Serialize};
+use shared::agent_metrics::latest_by_agent;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::auth::rbac::AuthenticatedUser;
 use crate::system_collector::{LocalSystemCollector, LocalSystemMetrics};
+use crate::ttl_cache::TtlCache;
 use crate::AppState;
+
+const CLUSTER_STATS_TTL: Duration = Duration::from_secs(5);
+const CLUSTER_STATS_KEY: &str = "stats";
+
+static CLUSTER_STATS: LazyLock<TtlCache<Bytes>> =
+    LazyLock::new(|| TtlCache::new(CLUSTER_STATS_TTL));
+static CLUSTER_STATS_READER: Mutex<()> = Mutex::const_new(());
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SystemInfoResponse {
@@ -158,106 +170,81 @@ async fn get_system_metrics(
     Json(SystemMetricsResponse { metrics })
 }
 
+fn node_stats((agent, metric): (agents::Model, Option<agent_metrics::Model>)) -> NodeStats {
+    let metric = metric.as_ref();
+    NodeStats {
+        agent_id: agent.id.to_string(),
+        name: agent.name,
+        hostname: agent.hostname,
+        status: agent.status,
+        cpu_usage_percent: metric.and_then(|m| m.cpu_usage_percent),
+        memory_total_bytes: metric.and_then(|m| m.memory_total_bytes),
+        memory_used_bytes: metric.and_then(|m| m.memory_used_bytes),
+        disk_total_bytes: metric.and_then(|m| m.disk_total_bytes),
+        disk_used_bytes: metric.and_then(|m| m.disk_used_bytes),
+        uptime_seconds: metric.and_then(|m| m.uptime_seconds),
+    }
+}
+
+fn cluster_stats(hosts: Vec<(agents::Model, Option<agent_metrics::Model>)>) -> ClusterStats {
+    let total_cpu_cores = hosts
+        .iter()
+        .filter_map(|(_, metric)| metric.as_ref()?.cpu_cores)
+        .map(i64::from)
+        .sum();
+    let nodes: Vec<NodeStats> = hosts.into_iter().map(node_stats).collect();
+    let cpu_usage: Vec<f32> = nodes.iter().filter_map(|n| n.cpu_usage_percent).collect();
+    let total = |bytes: fn(&NodeStats) -> Option<i64>| nodes.iter().filter_map(bytes).sum();
+
+    ClusterStats {
+        node_count: nodes.len(),
+        online_count: nodes
+            .iter()
+            .filter(|n| n.status.eq_ignore_ascii_case("online"))
+            .count(),
+        total_cpu_cores,
+        avg_cpu_usage_percent: cpu_usage.iter().sum::<f32>() / cpu_usage.len().max(1) as f32,
+        total_memory_bytes: total(|n| n.memory_total_bytes),
+        used_memory_bytes: total(|n| n.memory_used_bytes),
+        total_disk_bytes: total(|n| n.disk_total_bytes),
+        used_disk_bytes: total(|n| n.disk_used_bytes),
+        nodes,
+    }
+}
+
+async fn read_cluster_stats(db: &DbConn) -> Result<ClusterStats, DbErr> {
+    let all_agents = agents::Entity::find().all(db).await?;
+    let mut latest_metrics = latest_by_agent(db).await?;
+    let hosts = all_agents
+        .into_iter()
+        .filter(|agent| !is_container_id(&agent.hostname))
+        .map(|agent| {
+            let metric = latest_metrics.remove(&agent.id);
+            (agent, metric)
+        })
+        .collect();
+    Ok(cluster_stats(hosts))
+}
+
+async fn load_cluster_stats(db: &DbConn) -> anyhow::Result<Bytes> {
+    let _single_reader = CLUSTER_STATS_READER.lock().await;
+    if let Some(body) = CLUSTER_STATS.get(CLUSTER_STATS_KEY) {
+        return Ok(body);
+    }
+    let body = Bytes::from(serde_json::to_vec(&read_cluster_stats(db).await?)?);
+    CLUSTER_STATS.insert(CLUSTER_STATS_KEY, body.clone());
+    Ok(body)
+}
+
 async fn get_cluster_stats(
     _auth: AuthenticatedUser,
     State(state): State<AppState>,
-) -> Result<Json<ClusterStats>, StatusCode> {
-    let all_agents = agents::Entity::find()
-        .all(&state.db_conn)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "failed to fetch agents for cluster stats");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-
-    let physical_agents: Vec<_> = all_agents
-        .into_iter()
-        .filter(|a| !is_container_id(&a.hostname))
-        .collect();
-
-    let mut nodes = Vec::with_capacity(physical_agents.len());
-    let mut total_cpu_cores: i64 = 0;
-    let mut cpu_usage_sum: f32 = 0.0;
-    let mut cpu_usage_count: usize = 0;
-    let mut total_memory: i64 = 0;
-    let mut used_memory: i64 = 0;
-    let mut total_disk: i64 = 0;
-    let mut used_disk: i64 = 0;
-    let mut online_count: usize = 0;
-
-    for agent in &physical_agents {
-        if agent.status.eq_ignore_ascii_case("online") {
-            online_count += 1;
-        }
-
-        let latest_metric = agent_metrics::Entity::find()
-            .filter(agent_metrics::Column::AgentId.eq(agent.id))
-            .order_by_desc(agent_metrics::Column::Timestamp)
-            .one(&state.db_conn)
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, agent_id = %agent.id, "failed to fetch agent metrics");
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
-
-        let (cpu_pct, mem_total, mem_used, disk_total, disk_used, uptime, cores) = latest_metric
-            .as_ref()
-            .map(|m| {
-                (
-                    m.cpu_usage_percent,
-                    m.memory_total_bytes,
-                    m.memory_used_bytes,
-                    m.disk_total_bytes,
-                    m.disk_used_bytes,
-                    m.uptime_seconds,
-                    m.cpu_cores,
-                )
-            })
-            .unwrap_or_default();
-
-        if let Some(c) = cores {
-            total_cpu_cores += c as i64;
-        }
-        if let Some(p) = cpu_pct {
-            cpu_usage_sum += p;
-            cpu_usage_count += 1;
-        }
-        total_memory += mem_total.unwrap_or(0);
-        used_memory += mem_used.unwrap_or(0);
-        total_disk += disk_total.unwrap_or(0);
-        used_disk += disk_used.unwrap_or(0);
-
-        nodes.push(NodeStats {
-            agent_id: agent.id.to_string(),
-            name: agent.name.clone(),
-            hostname: agent.hostname.clone(),
-            status: agent.status.clone(),
-            cpu_usage_percent: cpu_pct,
-            memory_total_bytes: mem_total,
-            memory_used_bytes: mem_used,
-            disk_total_bytes: disk_total,
-            disk_used_bytes: disk_used,
-            uptime_seconds: uptime,
-        });
-    }
-
-    let avg_cpu = if cpu_usage_count > 0 {
-        cpu_usage_sum / cpu_usage_count as f32
-    } else {
-        0.0
-    };
-
-    Ok(Json(ClusterStats {
-        node_count: physical_agents.len(),
-        online_count,
-        total_cpu_cores,
-        avg_cpu_usage_percent: avg_cpu,
-        total_memory_bytes: total_memory,
-        used_memory_bytes: used_memory,
-        total_disk_bytes: total_disk,
-        used_disk_bytes: used_disk,
-        nodes,
-    }))
+) -> Result<impl IntoResponse, StatusCode> {
+    let body = load_cluster_stats(&state.db_conn).await.map_err(|e| {
+        tracing::error!(error = %e, "failed to load cluster stats");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], body))
 }
 
 async fn get_health_history(

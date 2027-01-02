@@ -1,14 +1,20 @@
+use std::time::{Duration, Instant};
+
 use api_gateway::recovery;
 use axum::http::{Method, StatusCode};
 use chrono::Utc;
 use sea_orm::{ActiveModelTrait, ActiveValue::Set};
-use serde_json::json;
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::common::{harness, Harness, SSH_SETTING_LOCK};
 use crate::support_b::{agent_with_key, AgentSpec};
 
 async fn seed_metric(harness: &Harness, agent_id: Uuid) {
+    seed_memory_usage(harness, agent_id, 250).await;
+}
+
+async fn seed_memory_usage(harness: &Harness, agent_id: Uuid, memory_used_bytes: i64) {
     entity::entities::agent_metrics::ActiveModel {
         id: Set(Uuid::new_v4()),
         agent_id: Set(agent_id),
@@ -16,7 +22,7 @@ async fn seed_metric(harness: &Harness, agent_id: Uuid) {
         cpu_cores: Set(Some(8)),
         cpu_usage_percent: Set(Some(40.0)),
         memory_total_bytes: Set(Some(1000)),
-        memory_used_bytes: Set(Some(250)),
+        memory_used_bytes: Set(Some(memory_used_bytes)),
         memory_usage_percent: Set(Some(25.0)),
         disk_total_bytes: Set(Some(2000)),
         disk_used_bytes: Set(Some(500)),
@@ -27,6 +33,26 @@ async fn seed_metric(harness: &Harness, agent_id: Uuid) {
     .insert(&harness.db)
     .await
     .unwrap();
+}
+
+async fn stats_reporting(harness: &Harness, agent_id: Uuid, memory_used: i64) -> (Value, Value) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < deadline {
+        let (status, stats) = harness.get("/api/system/stats").await;
+        assert_eq!(status, StatusCode::OK);
+        let node = stats["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["agent_id"] == agent_id.to_string())
+            .filter(|node| node["memory_used_bytes"] == memory_used)
+            .cloned();
+        if let Some(node) = node {
+            return (stats, node);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("agent {agent_id} never reported {memory_used} used bytes");
 }
 
 fn worker() -> AgentSpec {
@@ -83,18 +109,15 @@ async fn cluster_stats_aggregate_the_latest_metrics() {
     let (agent_id, _) = agent_with_key(&harness, worker()).await;
     seed_metric(&harness, agent_id).await;
 
-    let (status, stats) = harness.get("/api/system/stats").await;
-    assert_eq!(status, StatusCode::OK);
-    let node = stats["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| node["agent_id"] == agent_id.to_string())
-        .unwrap();
-    assert_eq!(node["memory_used_bytes"], 250);
+    let (stats, node) = stats_reporting(&harness, agent_id, 250).await;
     assert_eq!(node["cpu_usage_percent"], 40.0);
     assert!(stats["total_cpu_cores"].as_i64().unwrap() >= 8);
     assert!(stats["online_count"].as_u64().unwrap() >= 1);
+
+    seed_memory_usage(&harness, agent_id, 750).await;
+    let (_, cached) = harness.get("/api/system/stats").await;
+    assert_eq!(cached, stats);
+    stats_reporting(&harness, agent_id, 750).await;
 }
 
 #[tokio::test]

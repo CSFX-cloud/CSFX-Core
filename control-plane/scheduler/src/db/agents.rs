@@ -1,13 +1,13 @@
-use entity::entities::{agent_metrics, agents, volumes, workloads};
+use entity::entities::{agents, volumes, workloads};
 use sea_orm::{
     sea_query::{Alias, Expr, SimpleExpr},
-    ColumnTrait, DatabaseBackend, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QuerySelect, Select, Statement,
+    ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect, Select,
 };
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::models::workload::{node_ports_of, AgentResources};
+use shared::agent_metrics::latest_by_agent;
 use shared::bootstrap_tokens::{ROLE_MASTER, ROLE_WORKER};
 use shared::master_scheduling::masters_schedulable;
 use shared::workload_status::ACTIVE_STATUSES;
@@ -118,31 +118,6 @@ fn allocatable(total: f64, ratio: f64) -> f64 {
     total * (1.0 - SYSTEM_RESERVE_FRACTION) * ratio
 }
 
-const LATEST_METRICS_SQL: &str = "
-SELECT latest.*
-FROM agents
-CROSS JOIN LATERAL (
-    SELECT *
-    FROM agent_metrics
-    WHERE agent_metrics.agent_id = agents.id
-    ORDER BY agent_metrics.timestamp DESC
-    LIMIT 1
-) latest
-WHERE agents.status = 'Online' AND agents.cordoned = false";
-
-async fn latest_metrics_by_agent(
-    db: &DatabaseConnection,
-) -> Result<HashMap<Uuid, agent_metrics::Model>, sea_orm::DbErr> {
-    let rows = agent_metrics::Entity::find()
-        .from_raw_sql(Statement::from_string(
-            DatabaseBackend::Postgres,
-            LATEST_METRICS_SQL,
-        ))
-        .all(db)
-        .await?;
-    Ok(rows.into_iter().map(|row| (row.agent_id, row)).collect())
-}
-
 async fn get_online_agents_with_capacity(
     db: &DatabaseConnection,
     masters_open: bool,
@@ -153,7 +128,7 @@ async fn get_online_agents_with_capacity(
         .all(db)
         .await?;
 
-    let mut latest_metrics = latest_metrics_by_agent(db).await?;
+    let mut latest_metrics = latest_by_agent(db).await?;
     let mut result = Vec::with_capacity(online_agents.len());
 
     for agent in online_agents {
