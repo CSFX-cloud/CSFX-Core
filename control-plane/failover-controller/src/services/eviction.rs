@@ -115,7 +115,7 @@ impl EvictionService {
     }
 }
 
-fn has_volumes(workload: &workloads::Model) -> bool {
+pub(crate) fn has_volumes(workload: &workloads::Model) -> bool {
     workload
         .volume_mounts
         .as_ref()

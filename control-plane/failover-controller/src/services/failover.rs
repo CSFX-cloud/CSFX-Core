@@ -1,9 +1,12 @@
 use anyhow::{bail, Context, Result};
 use chrono::Utc;
+use entity::entities::workloads;
 use reqwest::Client;
 use sea_orm::DatabaseConnection;
 use shared::internal_auth::SignedRequest;
 use uuid::Uuid;
+
+use super::eviction::has_volumes;
 
 pub struct FailoverService {
     db: DatabaseConnection,
@@ -39,12 +42,26 @@ impl FailoverService {
             &format!("Failover sequence started agent_id={}", agent_id)
         );
 
-        let workload_ids = self.get_agent_workload_ids(agent_id).await?;
+        let (with_volumes, without_volumes): (Vec<_>, Vec<_>) = self
+            .get_agent_workloads(agent_id)
+            .await?
+            .into_iter()
+            .partition(has_volumes);
+        let with_volumes = ids_of(&with_volumes);
+        let without_volumes = ids_of(&without_volumes);
 
+        if !without_volumes.is_empty() {
+            ensure_leader(&is_leader, agent_id)?;
+            self.reschedule_workloads(agent_id, &without_volumes)
+                .await?;
+        }
         ensure_leader(&is_leader, agent_id)?;
         self.force_detach_volumes(agent_id).await?;
-        ensure_leader(&is_leader, agent_id)?;
-        self.reschedule_workloads(agent_id, &workload_ids).await?;
+        if !with_volumes.is_empty() {
+            ensure_leader(&is_leader, agent_id)?;
+            self.reschedule_workloads(agent_id, &with_volumes).await?;
+        }
+        let workload_ids = [without_volumes, with_volumes].concat();
 
         let duration_ms = (Utc::now() - started_at).num_milliseconds();
 
@@ -70,17 +87,14 @@ impl FailoverService {
         Ok(())
     }
 
-    async fn get_agent_workload_ids(&self, agent_id: Uuid) -> Result<Vec<Uuid>> {
-        use entity::entities::workloads;
+    async fn get_agent_workloads(&self, agent_id: Uuid) -> Result<Vec<workloads::Model>> {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
-        let rows = workloads::Entity::find()
+        Ok(workloads::Entity::find()
             .filter(workloads::Column::AssignedAgentId.eq(agent_id))
             .filter(workloads::Column::Status.is_in(shared::workload_status::ACTIVE_STATUSES))
             .all(&self.db)
-            .await?;
-
-        Ok(rows.into_iter().map(|w| w.id).collect())
+            .await?)
     }
 
     async fn force_detach_volumes(&self, agent_id: Uuid) -> Result<()> {
@@ -155,6 +169,10 @@ impl FailoverService {
 
         Ok(())
     }
+}
+
+fn ids_of(workloads: &[workloads::Model]) -> Vec<Uuid> {
+    workloads.iter().map(|workload| workload.id).collect()
 }
 
 fn ensure_leader(is_leader: &impl Fn() -> bool, agent_id: Uuid) -> Result<()> {
