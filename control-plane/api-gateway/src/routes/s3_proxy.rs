@@ -2,7 +2,7 @@ use axum::{
     body::Body,
     extract::{OriginalUri, Path, Request, State},
     http::{
-        header::{CONTENT_DISPOSITION, HOST},
+        header::{AUTHORIZATION, CONTENT_DISPOSITION, COOKIE, HOST},
         HeaderMap, HeaderValue, Method, StatusCode,
     },
     middleware::{map_response, Next},
@@ -11,6 +11,7 @@ use axum::{
     Router,
 };
 use entity::entities::{agents, buckets, garage_nodes};
+use percent_encoding::percent_decode_str;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,6 +21,7 @@ use tower::ServiceExt;
 
 use crate::dns_sync;
 use crate::security_headers::mark_untrusted;
+use crate::service_client::reject_traversal;
 use crate::ttl_cache::TtlCache;
 use crate::AppState;
 
@@ -30,11 +32,18 @@ const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const BUCKET_CACHE_TTL: Duration = Duration::from_secs(30);
 const NODE_CACHE_TTL: Duration = Duration::from_secs(5);
 const NODE_CACHE_KEY: &str = "up";
+const CREDENTIAL_PARAMETER: &str = "X-Amz-Credential";
 
 type ProxyError = (StatusCode, Json<serde_json::Value>);
 
+#[derive(Clone)]
+struct BucketAccess {
+    exposure: String,
+    master_key_id: Option<String>,
+}
+
 static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-static BUCKET_EXPOSURE: LazyLock<TtlCache<String>> =
+static BUCKET_ACCESS: LazyLock<TtlCache<BucketAccess>> =
     LazyLock::new(|| TtlCache::new(BUCKET_CACHE_TTL));
 static NODE_HOSTS: LazyLock<TtlCache<Vec<String>>> =
     LazyLock::new(|| TtlCache::new(NODE_CACHE_TTL));
@@ -69,9 +78,9 @@ fn rotation(len: usize, start: usize) -> impl Iterator<Item = usize> {
     (0..len).map(move |offset| start.wrapping_add(offset) % len)
 }
 
-async fn bucket_exposure(state: &AppState, global_alias: &str) -> Result<String, ProxyError> {
-    if let Some(exposure) = BUCKET_EXPOSURE.get(global_alias) {
-        return Ok(exposure);
+async fn bucket_access(state: &AppState, global_alias: &str) -> Result<BucketAccess, ProxyError> {
+    if let Some(access) = BUCKET_ACCESS.get(global_alias) {
+        return Ok(access);
     }
     let bucket = buckets::Entity::find()
         .filter(buckets::Column::GlobalAlias.eq(global_alias))
@@ -79,8 +88,42 @@ async fn bucket_exposure(state: &AppState, global_alias: &str) -> Result<String,
         .await
         .map_err(database_error)?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "bucket not found"))?;
-    BUCKET_EXPOSURE.insert(global_alias, bucket.exposure.clone());
-    Ok(bucket.exposure)
+    let access = BucketAccess {
+        exposure: bucket.exposure,
+        master_key_id: bucket.master_key_id,
+    };
+    BUCKET_ACCESS.insert(global_alias, access.clone());
+    Ok(access)
+}
+
+fn is_console_presigned(
+    method: &Method,
+    headers: &HeaderMap,
+    path_and_query: &str,
+    master_key_id: Option<&str>,
+) -> bool {
+    if !matches!(*method, Method::GET | Method::PUT) || headers.contains_key(AUTHORIZATION) {
+        return false;
+    }
+    let query = path_and_query
+        .split_once('?')
+        .map_or("", |(_, query)| query);
+    let mut credentials = query
+        .split('&')
+        .filter_map(|parameter| parameter.split_once('='))
+        .filter(|(name, _)| {
+            percent_decode_str(name)
+                .decode_utf8_lossy()
+                .eq_ignore_ascii_case(CREDENTIAL_PARAMETER)
+        });
+    let (Some((_, credential)), None) = (credentials.next(), credentials.next()) else {
+        return false;
+    };
+    let access_key_id = credential
+        .split(['/', '%'])
+        .next()
+        .filter(|id| !id.is_empty());
+    access_key_id.is_some() && access_key_id == master_key_id
 }
 
 async fn node_host(state: &AppState, node: garage_nodes::Model) -> Option<String> {
@@ -197,15 +240,25 @@ async fn proxy(
     state: &AppState,
     bucket: &str,
     raw_path_and_query: &str,
-    require_external: bool,
+    accept_console_presigned: bool,
     method: Method,
-    headers: HeaderMap,
+    mut headers: HeaderMap,
     body: Body,
 ) -> Result<impl IntoResponse, ProxyError> {
-    let exposure = bucket_exposure(state, bucket).await?;
-    if require_external && exposure != "external" {
+    reject_traversal(raw_path_and_query)
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid object path"))?;
+    let access = bucket_access(state, bucket).await?;
+    let presigned = accept_console_presigned
+        && is_console_presigned(
+            &method,
+            &headers,
+            raw_path_and_query,
+            access.master_key_id.as_deref(),
+        );
+    if access.exposure != "external" && !presigned {
         return Err(error(StatusCode::NOT_FOUND, "bucket not found"));
     }
+    headers.remove(COOKIE);
     let hosts = healthy_hosts(state).await?;
     let response = send_with_failover(&hosts, raw_path_and_query, method, &headers, body).await?;
 
@@ -248,7 +301,7 @@ pub async fn proxy_s3_request(
         &state,
         &bucket,
         &raw_path_and_query,
-        true,
+        false,
         method,
         headers,
         body,
@@ -277,7 +330,7 @@ pub async fn proxy_object_data(
         &state,
         &bucket,
         &raw_path_and_query,
-        false,
+        true,
         method,
         headers,
         body,
@@ -293,16 +346,16 @@ async fn proxy_storage_host(
     body: Body,
 ) -> Result<impl IntoResponse, ProxyError> {
     let target = uri.path_and_query().map_or("/", |target| target.as_str());
-    let (target, require_external) = match target.strip_prefix("/s3data/") {
-        Some(_) => (&target["/s3data".len()..], false),
-        None => (target, true),
+    let (target, accept_console_presigned) = match target.strip_prefix("/s3data/") {
+        Some(_) => (&target["/s3data".len()..], true),
+        None => (target, false),
     };
     let bucket = target[1..].split(['/', '?']).next().unwrap_or_default();
     proxy(
         &state,
         bucket,
         target,
-        require_external,
+        accept_console_presigned,
         method,
         headers,
         body,
@@ -349,8 +402,38 @@ pub fn object_data_router() -> Router<AppState> {
 
 #[cfg(test)]
 mod tests {
-    use super::{as_attachment, rotation};
-    use axum::http::HeaderValue;
+    use super::{as_attachment, is_console_presigned, rotation};
+    use axum::http::{header::AUTHORIZATION, HeaderMap, HeaderValue, Method};
+
+    #[test]
+    fn only_urls_signed_with_the_master_key_count_as_console_presigned() {
+        let accepted = |method: Method, query: &str, master: Option<&str>| {
+            let target = format!("/bucket/key{query}");
+            is_console_presigned(&method, &HeaderMap::new(), &target, master)
+        };
+        let signed = "?x=1&X-Amz-Credential=GKmaster%2F20270102%2Fgarage%2Fs3%2Faws4_request";
+        let master = Some("GKmaster");
+        assert!(accepted(Method::GET, signed, master));
+        assert!(accepted(Method::PUT, signed, master));
+        assert!(!accepted(Method::DELETE, signed, master));
+        assert!(!accepted(Method::GET, signed, Some("GKother")));
+        assert!(!accepted(Method::GET, signed, None));
+        assert!(!accepted(Method::GET, "", master));
+        assert!(!accepted(Method::GET, "?X-Amz-Credential=", Some("")));
+        for name in ["x-amz-credential", "X-Amz%2DCredential"] {
+            let doubled = format!("{signed}&{name}=GKown%2F20270102");
+            assert!(!accepted(Method::GET, &doubled, master), "{name}");
+        }
+
+        let headers = HeaderMap::from_iter([(AUTHORIZATION, HeaderValue::from_static("AWS4"))]);
+        let target = format!("/bucket/key{signed}");
+        assert!(!is_console_presigned(
+            &Method::GET,
+            &headers,
+            &target,
+            master
+        ));
+    }
 
     #[test]
     fn objects_are_always_attachments_and_keep_their_filename() {
