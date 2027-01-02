@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::models::workload::{AgentResources, TopologySpread};
@@ -43,18 +43,24 @@ pub struct Demand<'a> {
 pub fn pick(demand: &Demand, agents: &[AgentResources], strategy: Strategy) -> Option<Uuid> {
     let candidates: Vec<&AgentResources> =
         agents.iter().filter(|agent| fits(demand, agent)).collect();
+    let replicas = replicas_by_zone(demand, agents);
+    let in_zone = |agent: &AgentResources| replicas.get(agent.zone.as_str()).copied().unwrap_or(0);
     let lightest_zone = candidates
         .iter()
-        .map(|agent| zone_replicas(demand, agents, &agent.zone))
+        .map(|agent| in_zone(agent))
         .min()
         .unwrap_or(0);
     candidates
         .into_iter()
         .filter(|agent| {
-            demand.topology_spread != TopologySpread::Hard
-                || zone_replicas(demand, agents, &agent.zone) == lightest_zone
+            demand.topology_spread != TopologySpread::Hard || in_zone(agent) == lightest_zone
         })
-        .map(|agent| (agent.agent_id, score(demand, agents, agent, strategy)))
+        .map(|agent| {
+            (
+                agent.agent_id,
+                score(demand, in_zone(agent), agent, strategy),
+            )
+        })
         .max_by(|left, right| left.1.total_cmp(&right.1))
         .map(|(agent_id, _)| agent_id)
 }
@@ -116,15 +122,17 @@ pub fn unplaceable_reason(demand: &Demand, agents: &[AgentResources]) -> String 
     format!("No node fits. {}", reasons.join("; "))
 }
 
-fn zone_replicas(demand: &Demand, agents: &[AgentResources], zone: &str) -> u32 {
+fn replicas_by_zone<'a>(demand: &Demand, agents: &'a [AgentResources]) -> HashMap<&'a str, u32> {
+    let mut replicas = HashMap::new();
     let Some(key) = demand.spread_key else {
-        return 0;
+        return replicas;
     };
-    agents
-        .iter()
-        .filter(|agent| agent.zone == zone)
-        .filter_map(|agent| agent.spread_counts.get(key))
-        .sum()
+    for agent in agents {
+        if let Some(count) = agent.spread_counts.get(key) {
+            *replicas.entry(agent.zone.as_str()).or_default() += count;
+        }
+    }
+    replicas
 }
 
 pub fn commit(agents: &mut [AgentResources], agent_id: Uuid, demand: &Demand) {
@@ -188,12 +196,7 @@ fn utilization(allocatable: f64, free_after: f64) -> f64 {
     1.0 - free_after / allocatable
 }
 
-fn score(
-    demand: &Demand,
-    agents: &[AgentResources],
-    agent: &AgentResources,
-    strategy: Strategy,
-) -> f64 {
+fn score(demand: &Demand, zone_replicas: u32, agent: &AgentResources, strategy: Strategy) -> f64 {
     let cpu = utilization(
         agent.allocatable_cpu_millicores as f64,
         (agent.free_cpu_millicores - demand.cpu_millicores) as f64,
@@ -218,7 +221,7 @@ fn score(
         .is_some_and(|agents| agents.contains(&agent.agent_id));
 
     let zone_penalty = if demand.topology_spread == TopologySpread::Soft {
-        zone_replicas(demand, agents, &agent.zone) as f64 * ZONE_PENALTY
+        zone_replicas as f64 * ZONE_PENALTY
     } else {
         0.0
     };
@@ -233,7 +236,6 @@ fn score(
 mod tests {
     use super::*;
     use shared::bootstrap_tokens::ROLE_WORKER;
-    use std::collections::HashMap;
 
     const GIB: i64 = 1024 * 1024 * 1024;
 
