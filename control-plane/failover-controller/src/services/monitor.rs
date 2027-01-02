@@ -16,7 +16,7 @@ use crate::services::failover::FailoverService;
 const POLL_INTERVAL_SECS: u64 = 15;
 const SOFT_THRESHOLD_SECS: i64 = 50;
 const HARD_THRESHOLD_SECS: i64 = 300;
-const MAX_PARALLEL_FAILOVERS: usize = 4;
+const MAX_PARALLEL_FAILOVERS: usize = 16;
 
 fn recovery_grace() -> Duration {
     let Ok(raw) = std::env::var("CSFX_FAILOVER_GRACE_SECS") else {

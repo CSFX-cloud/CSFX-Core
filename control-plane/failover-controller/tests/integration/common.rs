@@ -34,6 +34,7 @@ pub static STALE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(()
 #[derive(Clone)]
 pub struct Plan {
     pub detach: u16,
+    pub release: u16,
     pub reschedule: u16,
     pub reschedule_body: Value,
 }
@@ -42,6 +43,7 @@ impl Default for Plan {
     fn default() -> Self {
         Self {
             detach: 200,
+            release: 200,
             reschedule: 200,
             reschedule_body: json!([{"status": "scheduled"}]),
         }
@@ -95,10 +97,16 @@ async fn reschedule(Path(agent_id): Path<Uuid>) -> Response {
     (status, Json(plan.reschedule_body)).into_response()
 }
 
+async fn release(Path(agent_id): Path<Uuid>) -> Response {
+    let plan = plan_for(agent_id, "release");
+    StatusCode::from_u16(plan.release).unwrap().into_response()
+}
+
 fn mock_router() -> Router {
     Router::new()
         .route("/internal/agents/{id}/detach-all", post(detach_all))
         .route("/internal/agents/{id}/reschedule", post(reschedule))
+        .route("/internal/agents/{id}/release", post(release))
 }
 
 pub fn mock_url() -> &'static str {

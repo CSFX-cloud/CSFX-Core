@@ -12,7 +12,7 @@ use crate::common::{
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn failover_detaches_reschedules_and_records_event() {
+async fn failover_detaches_releases_and_records_event() {
     let db = database().await;
     let agent = insert_agent(&db, "Offline", Some(1000), None).await;
     let workload = insert_workload(&db, agent.id, WorkloadSpec::default()).await;
@@ -23,7 +23,7 @@ async fn failover_detaches_reschedules_and_records_event() {
 
     let calls = recorded_calls(agent.id);
     assert_eq!(calls.len(), 2);
-    assert!(calls[0].starts_with("reschedule"));
+    assert!(calls[0].starts_with("release"));
     assert!(calls[1].starts_with("detach-all"));
     let event = events::find_open(&db, agent.id, "failover_complete")
         .await
@@ -34,7 +34,7 @@ async fn failover_detaches_reschedules_and_records_event() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn failover_reschedules_volume_workloads_only_after_the_detach() {
+async fn failover_releases_volume_workloads_only_after_the_detach() {
     let db = database().await;
     let agent = insert_agent(&db, "Offline", Some(1000), None).await;
     let with_volume = WorkloadSpec {
@@ -50,7 +50,7 @@ async fn failover_reschedules_volume_workloads_only_after_the_detach() {
     let calls = recorded_calls(agent.id);
     assert_eq!(calls.len(), 2);
     assert!(calls[0].starts_with("detach-all"));
-    assert!(calls[1].starts_with("reschedule"));
+    assert!(calls[1].starts_with("release"));
 }
 
 #[tokio::test]
@@ -80,7 +80,7 @@ async fn failed_detach_still_moves_workloads_without_volumes() {
         .contains("volume detach request returned error"));
     let calls = recorded_calls(agent.id);
     assert_eq!(calls.len(), 2);
-    assert!(calls[0].starts_with("reschedule"));
+    assert!(calls[0].starts_with("release"));
     assert!(calls[1].starts_with("detach-all"));
     assert!(events::find_open(&db, agent.id, "failover_complete")
         .await
@@ -90,14 +90,14 @@ async fn failed_detach_still_moves_workloads_without_volumes() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn failover_fails_when_reschedule_is_rejected() {
+async fn failover_fails_when_release_is_rejected() {
     let db = database().await;
     let agent = insert_agent(&db, "Offline", Some(1000), None).await;
     insert_workload(&db, agent.id, WorkloadSpec::default()).await;
     set_plan(
         agent.id,
         Plan {
-            reschedule: 503,
+            release: 503,
             ..Plan::default()
         },
     );
@@ -105,9 +105,7 @@ async fn failover_fails_when_reschedule_is_rejected() {
         .handle_failover(agent.id, || true)
         .await
         .unwrap_err();
-    assert!(error
-        .to_string()
-        .contains("reschedule request returned error"));
+    assert!(error.to_string().contains("release request returned error"));
     assert!(events::find_open(&db, agent.id, "failover_complete")
         .await
         .unwrap()

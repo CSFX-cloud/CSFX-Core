@@ -52,14 +52,13 @@ impl FailoverService {
 
         if !without_volumes.is_empty() {
             ensure_leader(&is_leader, agent_id)?;
-            self.reschedule_workloads(agent_id, &without_volumes)
-                .await?;
+            self.release_workloads(agent_id, &without_volumes).await?;
         }
         ensure_leader(&is_leader, agent_id)?;
         self.force_detach_volumes(agent_id).await?;
         if !with_volumes.is_empty() {
             ensure_leader(&is_leader, agent_id)?;
-            self.reschedule_workloads(agent_id, &with_volumes).await?;
+            self.release_workloads(agent_id, &with_volumes).await?;
         }
         let workload_ids = [without_volumes, with_volumes].concat();
 
@@ -130,9 +129,9 @@ impl FailoverService {
         Ok(())
     }
 
-    async fn reschedule_workloads(&self, agent_id: Uuid, workload_ids: &[Uuid]) -> Result<()> {
+    async fn release_workloads(&self, agent_id: Uuid, workload_ids: &[Uuid]) -> Result<()> {
         let url = format!(
-            "{}/internal/agents/{}/reschedule",
+            "{}/internal/agents/{}/release",
             self.scheduler_url, agent_id
         );
 
@@ -145,13 +144,13 @@ impl FailoverService {
             .json(&body)
             .send()
             .await
-            .with_context(|| format!("reschedule request failed agent_id={}", agent_id))?;
+            .with_context(|| format!("release request failed agent_id={}", agent_id))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
             anyhow::bail!(
-                "reschedule request returned error agent_id={} status={} body={}",
+                "release request returned error agent_id={} status={} body={}",
                 agent_id,
                 status,
                 body
@@ -161,7 +160,7 @@ impl FailoverService {
         crate::log_info!(
             "failover",
             &format!(
-                "Reschedule request succeeded agent_id={} count={}",
+                "Release request succeeded agent_id={} count={}",
                 agent_id,
                 workload_ids.len()
             )
