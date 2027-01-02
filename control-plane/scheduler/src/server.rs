@@ -45,6 +45,11 @@ pub const CALLERS: &[RouteCallers] = &[
         "/internal/agents/{id}/reschedule",
         &[API_GATEWAY, FAILOVER_CONTROLLER],
     ),
+    (
+        Method::POST,
+        "/internal/agents/{id}/release",
+        &[FAILOVER_CONTROLLER],
+    ),
 ];
 
 #[derive(Clone)]
@@ -124,6 +129,10 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/internal/agents/{id}/reschedule",
             axum::routing::post(internal::reschedule_agent_workloads),
+        )
+        .route(
+            "/internal/agents/{id}/release",
+            axum::routing::post(internal::release_agent_workloads),
         )
         .with_state(state);
     shared::observability::instrument(router)

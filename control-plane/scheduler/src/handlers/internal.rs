@@ -38,6 +38,25 @@ pub async fn reschedule_agent_workloads(
     }
 }
 
+pub async fn release_agent_workloads(
+    State(state): State<AppState>,
+    Path(agent_id): Path<Uuid>,
+    Json(req): Json<RescheduleRequest>,
+) -> impl IntoResponse {
+    match state
+        .scheduler
+        .release_to_pending(&req.workload_ids, agent_id)
+        .await
+    {
+        Ok(released) => Json(serde_json::json!({ "released": released })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e })),
+        )
+            .into_response(),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ContainerStatusUpdate {
     pub workload_id: Uuid,
