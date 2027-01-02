@@ -2,6 +2,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 
 use crate::common::{call, harness, insert_site, mock_registry, SECRET};
+use crate::registry_token::granted;
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
@@ -79,4 +80,24 @@ async fn purging_a_site_removes_its_repository_tags() {
     let (status, _) = call(&harness.app, Method::POST, &uri, Some(SECRET), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert!(mock.state.repositories.lock().unwrap()[&name].is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn pull_tokens_are_issued_to_the_gateway_for_one_repository() {
+    let mock = mock_registry(&[]).await;
+    let harness = harness(Some(&mock), None).await;
+    let uri = "/internal/registries/pull-token";
+    let body = Some(json!({ "repository": "rg-9/web/app" }));
+    let (status, _) = call(&harness.app, Method::POST, uri, None, body.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, answer) = call(&harness.app, Method::POST, uri, Some(SECRET), body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        granted(&answer),
+        json!([{ "type": "repository", "name": "rg-9/web/app", "actions": ["pull"] }])
+    );
+    let catalog = Some(json!({ "repository": "" }));
+    let (status, _) = call(&harness.app, Method::POST, uri, Some(SECRET), catalog).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }

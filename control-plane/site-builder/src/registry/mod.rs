@@ -28,7 +28,6 @@ use uuid::Uuid;
 pub const SERVICE_NAME: &str = "csfx-site-registry";
 const TOKEN_TTL_SECONDS: i64 = 900;
 const DEPLOYMENT_PREFIX: &str = "d-";
-const AGENT_USER: &str = "agent";
 const REGISTRY_TOKEN_PREFIX: &str = "rt-";
 
 #[derive(Clone)]
@@ -41,7 +40,6 @@ pub struct RegistryState {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Principal {
     Deployment { site_id: Uuid },
-    Agent,
     Registry { prefix: String, write: bool },
 }
 
@@ -82,7 +80,6 @@ pub fn allowed_access(principal: &Principal, requested: &Scope) -> Option<Access
             Some(Access::PullPush)
         }
         Principal::Deployment { .. } => None,
-        Principal::Agent => Some(Access::Pull),
         Principal::Registry { prefix, write } if requested.name.starts_with(prefix.as_str()) => {
             Some(if *write {
                 Access::PullPush
@@ -143,13 +140,6 @@ async fn deployment_principal(
     })
 }
 
-async fn agent_principal(state: &RegistryState, password: &str) -> Result<Principal, ServiceError> {
-    shared::agent_auth::agent_for_key(&state.db, password)
-        .await?
-        .map(|_| Principal::Agent)
-        .ok_or(ServiceError::Unauthorized)
-}
-
 async fn registry_principal(
     state: &RegistryState,
     token_id: Uuid,
@@ -187,9 +177,6 @@ async fn authenticate(
     headers: &HeaderMap,
 ) -> Result<Principal, ServiceError> {
     let (user, password) = basic_credentials(headers).ok_or(ServiceError::Unauthorized)?;
-    if user == AGENT_USER {
-        return agent_principal(state, &password).await;
-    }
     if let Some(token_id) = user
         .strip_prefix(REGISTRY_TOKEN_PREFIX)
         .and_then(|raw| Uuid::parse_str(raw).ok())
@@ -236,7 +223,7 @@ async fn token_handler(
         return Err(ServiceError::Unauthorized);
     }
     let access = access_entries(&principal, &scope::parse_query(&query));
-    let subject = scope::query_value(&query, "account").unwrap_or_else(|| AGENT_USER.to_string());
+    let subject = scope::query_value(&query, "account").unwrap_or_else(|| SERVICE_NAME.to_string());
     let token = sign(&state.keys, subject, access)?;
     Ok(Json(TokenResponse {
         access_token: token.clone(),
@@ -299,13 +286,6 @@ mod tests {
     }
 
     #[test]
-    fn agents_can_only_pull() {
-        let entries = access_entries(&Principal::Agent, &requested("repository:any:pull,push"));
-        assert_eq!(entries[0].actions, vec!["pull"]);
-        assert!(access_entries(&Principal::Agent, &requested("registry:catalog:*")).is_empty());
-    }
-
-    #[test]
     fn basic_credentials_are_decoded() {
         let mut headers = HeaderMap::new();
         let value = format!("Basic {}", STANDARD.encode("agent:secret:with:colons"));
@@ -325,7 +305,11 @@ mod tests {
             key_id: "kid".to_string(),
             certificate_pem: certificate,
         };
-        let access = access_entries(&Principal::Agent, &requested("repository:a:pull"));
+        let access = vec![AccessEntry {
+            kind: "repository".to_string(),
+            name: "a".to_string(),
+            actions: vec!["pull".to_string()],
+        }];
         let token = sign(&keys, "agent".to_string(), access).unwrap();
         let header = jsonwebtoken::decode_header(&token).unwrap();
         assert_eq!(header.alg, Algorithm::RS256);
