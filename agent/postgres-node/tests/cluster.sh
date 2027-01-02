@@ -151,6 +151,7 @@ readers() {
 }
 balanced() { [ "$(readers | tr '\n' ' ')" = "10 10 " ]; }
 single_reader() { [ "$(readers)" = 20 ]; }
+replica_reads() { [ "$(query db-2 5001 "SELECT pg_is_in_recovery()")" = t ]; }
 leader_reads() { [ "$(query db-0 5001 "SELECT pg_is_in_recovery()")" = f ]; }
 receiver() { docker exec -u postgres "$run-$1" psql -qAtc "SELECT pid FROM pg_stat_wal_receiver"; }
 write_past_lag_limit() {
@@ -175,8 +176,8 @@ passed "three nodes form a cluster"
 
 query db-1 5000 "CREATE TABLE authors (id int PRIMARY KEY); CREATE TABLE notes (id serial PRIMARY KEY, author int REFERENCES authors, body text); INSERT INTO notes (body) VALUES ('first')" >/dev/null
 query db-0 5000 "CREATE EXTENSION vector; CREATE EXTENSION postgis" >/dev/null
+retry 20 replica_reads || fail "replica endpoint reached the leader"
 retry 10 query db-2 5001 "SELECT 1 / count(*) FROM notes" || fail "replica endpoint does not serve reads"
-[ "$(query db-2 5001 "SELECT pg_is_in_recovery()")" = t ] || fail "replica endpoint reached the leader"
 passed "endpoints split writes and reads"
 
 for endpoint in 8008/patroni 2379/version; do
