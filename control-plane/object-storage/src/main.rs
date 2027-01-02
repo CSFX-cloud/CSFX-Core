@@ -50,6 +50,7 @@ async fn main() -> anyhow::Result<()> {
         garage.clone(),
         leader.clone(),
     ));
+    tokio::spawn(services::key_expiry::run(db.clone(), garage.clone()));
     tokio::spawn(garage::layout::run_reconcile_loop(
         db.clone(),
         garage.clone(),

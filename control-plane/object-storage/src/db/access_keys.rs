@@ -52,6 +52,14 @@ pub async fn list_for_bucket(
         .context("failed to list bucket access keys")
 }
 
+pub async fn list_expiring(db: &DatabaseConnection) -> Result<Vec<bucket_access_keys::Model>> {
+    bucket_access_keys::Entity::find()
+        .filter(bucket_access_keys::Column::ExpiresAt.is_not_null())
+        .all(db)
+        .await
+        .context("failed to list expiring bucket access keys")
+}
+
 pub async fn touch_rotated(db: &DatabaseConnection, id: Uuid) -> Result<()> {
     if let Some(existing) = get_by_id(db, id).await? {
         let mut model: bucket_access_keys::ActiveModel = existing.into();

@@ -1,4 +1,4 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Once, OnceLock};
 
 use axum::body::Body;
 use axum::extract::{Path, Query, Request};
@@ -21,6 +21,7 @@ const ENCRYPTION_KEY: &str = "00112233445566778899aabbccddeeff001122334455667788
 
 static MIGRATED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
 static MOCK_URL: OnceLock<String> = OnceLock::new();
+static ENCRYPTION_KEY_SET: Once = Once::new();
 
 fn failure_marker(value: &str) -> Option<&'static str> {
     [
@@ -152,7 +153,6 @@ fn mock_url() -> &'static str {
                 axum::serve(listener, mock_router()).await.unwrap();
             });
         });
-        std::env::set_var("OBJECT_STORAGE_ENCRYPTION_KEY", ENCRYPTION_KEY);
         url
     })
 }
@@ -173,18 +173,27 @@ pub async fn database() -> DatabaseConnection {
 }
 
 pub fn garage() -> GarageClient {
-    GarageClient::new(mock_url().to_string(), "token".to_string())
+    garage_at(mock_url().to_string(), "token".to_string())
 }
 
-pub async fn router() -> Router {
+pub fn garage_at(admin_url: String, admin_token: String) -> GarageClient {
     rustls::crypto::ring::default_provider()
         .install_default()
         .ok();
-    let url = mock_url().to_string();
+    GarageClient::new(admin_url, admin_token)
+}
+
+pub async fn router() -> Router {
+    router_for(garage(), S3Client::new(mock_url().to_string())).await
+}
+
+pub async fn router_for(garage: GarageClient, s3: S3Client) -> Router {
+    ENCRYPTION_KEY_SET
+        .call_once(|| std::env::set_var("OBJECT_STORAGE_ENCRYPTION_KEY", ENCRYPTION_KEY));
     let state = AppState::new(
         database().await,
-        GarageClient::new(url.clone(), "token".to_string()),
-        S3Client::new(url),
+        garage,
+        s3,
         Arc::new(SecretBox::from_env().unwrap()),
     );
     create_router(state)

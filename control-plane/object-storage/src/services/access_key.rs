@@ -37,7 +37,10 @@ pub async fn create_key(
 
     let permissions = req.permissions.unwrap_or_else(|| "readwrite".to_string());
 
-    let garage_key = match garage.create_key(&req.name).await {
+    let garage_key = match garage
+        .create_key(&req.name, req.expires_at.map(|at| at.and_utc()))
+        .await
+    {
         Ok(key) => key,
         Err(e) => {
             log_error!(
