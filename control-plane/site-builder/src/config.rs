@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 const DEFAULT_KEEP_DEPLOYMENTS: usize = 5;
@@ -10,6 +11,7 @@ const DIGEST_LENGTH: usize = 64;
 const DEFAULT_SCHEDULER_URL: &str = "http://localhost:8002";
 
 pub struct Config {
+    pub listen_address: IpAddr,
     pub port: u16,
     pub edge_port: u16,
     pub callback_url: String,
@@ -18,6 +20,7 @@ pub struct Config {
     pub registry: Option<String>,
     pub registry_insecure: bool,
     pub registry_mirror: Option<String>,
+    pub cluster_ca: Option<String>,
     pub keep_deployments: usize,
     pub scheduler_url: String,
     pub preview_domain: Option<String>,
@@ -59,6 +62,7 @@ fn builder_image() -> Option<String> {
 impl Config {
     pub fn from_environment() -> Result<Self> {
         Ok(Self {
+            listen_address: parsed("LISTEN_ADDR", Ipv4Addr::LOCALHOST.into())?,
             port: parsed("SITE_BUILDER_PORT", DEFAULT_PORT)?,
             edge_port: parsed("SITE_EDGE_PORT", DEFAULT_EDGE_PORT)?,
             callback_url: optional("CSFX_SITE_CALLBACK_URL")
@@ -70,6 +74,7 @@ impl Config {
             registry: optional("CSFX_SITE_REGISTRY"),
             registry_insecure: flag("CSFX_SITE_REGISTRY_INSECURE"),
             registry_mirror: optional("CSFX_REGISTRY_MIRROR"),
+            cluster_ca: shared::http::cluster_ca_pem(),
             keep_deployments: parsed("CSFX_SITE_KEEP_DEPLOYMENTS", DEFAULT_KEEP_DEPLOYMENTS)?,
             scheduler_url: optional("SCHEDULER_SERVICE_URL")
                 .unwrap_or_else(|| DEFAULT_SCHEDULER_URL.to_string()),

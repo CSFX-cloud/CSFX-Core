@@ -148,6 +148,11 @@ fn builder_environment(config: &Config, job: &BuildJob) -> BTreeMap<String, Stri
             serde_json::to_string(&job.env).unwrap_or_else(|_| "{}".to_string()),
         ),
     ]);
+    optional_env(
+        &mut env,
+        "CSFX_CA_CERTIFICATE",
+        config.cluster_ca.as_deref(),
+    );
     optional_env(&mut env, "CSFX_FRAMEWORK", job.framework.as_deref());
     optional_env(
         &mut env,
@@ -223,12 +228,14 @@ mod tests {
         Config {
             port: 1,
             edge_port: 2,
+            listen_address: std::net::Ipv4Addr::LOCALHOST.into(),
             callback_url: "http://builder:8007".to_string(),
             secret: "s".to_string(),
             builder_image: Some("builder:1".to_string()),
             registry: registry.map(str::to_string),
             registry_insecure: true,
             registry_mirror: Some("10.0.0.1:5050".to_string()),
+            cluster_ca: Some("PEM".to_string()),
             keep_deployments: 5,
             scheduler_url: String::new(),
             preview_domain: None,
@@ -315,6 +322,7 @@ mod tests {
             format!("r:5000/{}:{}", Uuid::nil(), "00000000")
         );
         assert_eq!(env["CSFX_REGISTRY_INSECURE"], "1");
+        assert_eq!(env["CSFX_CA_CERTIFICATE"], "PEM");
         assert_eq!(env["CSFX_REGISTRY_MIRROR"], "10.0.0.1:5050");
         assert_eq!(request["restart_policy"], "never");
         assert_eq!(request["exclude_masters"], true);

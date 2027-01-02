@@ -1,6 +1,6 @@
 use anyhow::Context;
 use site_builder::{builds, config, edge, registry, scheduler, server, usage};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 use tracing_subscriber::EnvFilter;
@@ -51,8 +51,11 @@ fn spawn_usage_flusher(edge: Arc<edge::Edge>, db: sea_orm::DatabaseConnection) {
     });
 }
 
-async fn listen(router: axum::Router, port: u16, name: &'static str) -> anyhow::Result<()> {
-    let address = SocketAddr::from(([0, 0, 0, 0], port));
+async fn listen(
+    router: axum::Router,
+    address: SocketAddr,
+    name: &'static str,
+) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(address)
         .await
         .with_context(|| format!("failed to bind {name} on {address}"))?;
@@ -104,11 +107,19 @@ async fn main() -> anyhow::Result<()> {
     let control_app = shared::observability::instrument(
         server::control_router(builds).merge(registry::router(registry_state)),
     );
-    let control = listen(control_app, config.port, "control");
+    let control = listen(
+        control_app,
+        SocketAddr::new(config.listen_address, config.port),
+        "control",
+    );
     let edge_state = Arc::new(edge::Edge::new(db.clone()));
     spawn_edge_warmer(warm_source, edge_state.clone());
     spawn_usage_flusher(edge_state.clone(), db);
-    let edge = listen(server::edge_router(edge_state), config.edge_port, "edge");
+    let edge = listen(
+        server::edge_router(edge_state),
+        SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.edge_port)),
+        "edge",
+    );
     tokio::try_join!(control, edge)?;
     Ok(())
 }
