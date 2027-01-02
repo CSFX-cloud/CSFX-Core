@@ -119,10 +119,16 @@ fn allocatable(total: f64, ratio: f64) -> f64 {
 }
 
 const LATEST_METRICS_SQL: &str = "
-SELECT DISTINCT ON (agent_id) *
-FROM agent_metrics
-WHERE agent_id IN (SELECT id FROM agents WHERE status = 'Online' AND cordoned = false)
-ORDER BY agent_id, timestamp DESC";
+SELECT latest.*
+FROM agents
+CROSS JOIN LATERAL (
+    SELECT *
+    FROM agent_metrics
+    WHERE agent_metrics.agent_id = agents.id
+    ORDER BY agent_metrics.timestamp DESC
+    LIMIT 1
+) latest
+WHERE agents.status = 'Online' AND agents.cordoned = false";
 
 async fn latest_metrics_by_agent(
     db: &DatabaseConnection,
