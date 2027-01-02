@@ -30,6 +30,7 @@ async fn join_tokens_validate_input_before_calling_the_registry() {
         json!({"ttl_hours": 0}),
         json!({"ttl_hours": 169}),
         json!({"role": "owner"}),
+        json!({"zone": "Zone A"}),
     ] {
         let response = raw(&harness, Method::POST, uri, &host, Some(body)).await;
         assert_eq!(response.status, StatusCode::BAD_REQUEST);

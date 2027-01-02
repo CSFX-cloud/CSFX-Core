@@ -8,8 +8,8 @@ use axum::{
 };
 use entity::entities::{agent_metrics, agents, resource_groups, volumes, workloads};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect,
+    sea_query::Expr, ActiveModelTrait, ActiveValue, ColumnTrait, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect,
 };
 use serde::{Deserialize, Serialize};
 use shared::env_secrets;
@@ -46,6 +46,7 @@ pub struct AgentResponse {
     pub memory_overcommit_ratio: f64,
     pub disk_overcommit_ratio: f64,
     pub ssh_host_key: Option<String>,
+    pub zone: String,
 }
 
 impl From<agents::Model> for AgentResponse {
@@ -69,6 +70,7 @@ impl From<agents::Model> for AgentResponse {
             memory_overcommit_ratio: model.memory_overcommit_ratio,
             disk_overcommit_ratio: model.disk_overcommit_ratio,
             ssh_host_key: model.ssh_host_key,
+            zone: model.zone,
         }
     }
 }
@@ -616,10 +618,43 @@ pub async fn rename_agent(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ZoneRequest {
+    zone: String,
+}
+
+pub async fn set_agent_zone(
+    CanManageSystem(claims): CanManageSystem,
+    State(state): State<AppState>,
+    Path(agent_id): Path<Uuid>,
+    Json(req): Json<ZoneRequest>,
+) -> Result<StatusCode, StatusCode> {
+    if !is_dns_label(&req.zone, false) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let updated = agents::Entity::update_many()
+        .col_expr(agents::Column::Zone, Expr::value(req.zone.as_str()))
+        .filter(agents::Column::Id.eq(agent_id))
+        .exec(&state.db_conn)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to change agent zone");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    if updated.rows_affected == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+
+    tracing::info!(user_id = %claims.user_id, agent_id = %agent_id, zone = %req.zone, "agent zone changed");
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub fn agents_routes() -> Router<AppState> {
     Router::new()
         .route("/agents/{id}/overcommit", put(set_agent_overcommit))
         .route("/agents/{id}/name", put(rename_agent))
+        .route("/agents/{id}/zone", put(set_agent_zone))
         .route("/agents", get(list_agents))
         .route("/agents/{id}", get(get_agent))
         .route("/agents/{id}/metrics", get(get_agent_metrics))

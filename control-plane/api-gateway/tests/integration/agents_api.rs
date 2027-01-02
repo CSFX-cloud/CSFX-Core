@@ -33,6 +33,7 @@ async fn agent_admin_routes_require_permissions() {
         (Method::POST, format!("/api/agents/{id}/drain")),
         (Method::PUT, format!("/api/agents/{id}/overcommit")),
         (Method::PUT, format!("/api/agents/{id}/name")),
+        (Method::PUT, format!("/api/agents/{id}/zone")),
     ];
     for (method, uri) in cases {
         let body = (method != Method::GET).then(|| json!({}));
@@ -235,6 +236,30 @@ async fn agents_are_renamed_with_validated_unique_names() {
     let (status, _) = harness
         .admin(Method::PUT, &missing, Some(json!({"name": "edge-2"})))
         .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn zones_are_validated_and_stored() {
+    let harness = harness().await;
+    let agent = worker(&harness).await;
+    let uri = format!("/api/agents/{}/zone", agent.id);
+    for invalid in ["", "Zone A", "-a"] {
+        let (status, _) = harness
+            .admin(Method::PUT, &uri, Some(json!({"zone": invalid})))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    let body = json!({"zone": "eu-central-1a"});
+    let (status, _) = harness.admin(Method::PUT, &uri, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, stored) = harness.get(&format!("/api/agents/{}", agent.id)).await;
+    assert_eq!(stored["zone"], "eu-central-1a");
+
+    let missing = format!("/api/agents/{}/zone", Uuid::new_v4());
+    let (status, _) = harness.admin(Method::PUT, &missing, Some(body)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
