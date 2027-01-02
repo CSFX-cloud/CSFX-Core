@@ -12,7 +12,8 @@ CORE_DIR="$(cd "$LIMA_DIR/../.." && pwd)"
 INFRA_DIR="${CSFX_INFRA_DIR:-$(cd "$CORE_DIR/../CSFX-Infra" && pwd)}"
 STATE_DIR="${CSFX_LIMA_STATE:-$HOME/.csfx-lima}"
 LIMA_STORE="${LIMA_HOME:-$HOME/.lima}"
-TARGET_TRIPLE="aarch64-unknown-linux-musl"
+GUEST_ARCH="$(uname -m | sed s/arm64/aarch64/)"
+TARGET_TRIPLE="$GUEST_ARCH-unknown-linux-musl"
 BUILD_DIR="$CORE_DIR/target/lima"
 UI_DIR="$CORE_DIR/app"
 UI_BUILD_DIR="$UI_DIR/build"
@@ -67,9 +68,9 @@ instance() {
 
 flake_attr() {
   if [ "$(mode)" = ha ]; then
-    echo "ha-$1"
+    echo "$GUEST_ARCH-ha-$1"
   else
-    echo "$1"
+    echo "$GUEST_ARCH-$1"
   fi
 }
 
@@ -243,7 +244,7 @@ build_ui() {
 binary_stamps() {
   local bin
   for bin in "${!UNIT_FOR_BIN[@]}"; do
-    printf '%s %s\n' "$bin" "$(stat -f %m "$BIN_DIR/$bin" 2> /dev/null || echo 0)"
+    printf '%s %s\n' "$bin" "$(date -r "$BIN_DIR/$bin" +%s 2> /dev/null || echo 0)"
   done | sort
 }
 
@@ -361,6 +362,7 @@ stop_all() {
 }
 
 start_all() {
+  start_node cp1
   on_all_nodes start_node
 }
 
@@ -373,6 +375,13 @@ rebuild_node_with_action() {
   rebuild_node "$2" "$1"
 }
 
+clone_disk() {
+  case "$(uname -s)" in
+    Darwin) cp -c "$1" "$2" ;;
+    *) cp --reflink=auto --sparse=always "$1" "$2" ;;
+  esac
+}
+
 snapshot() {
   local target node
   target="$(snapshot_path "$1")"
@@ -380,8 +389,8 @@ snapshot() {
   rm -rf "$target"
   mkdir -p "$target"
   for node in $(nodes); do
-    cp -c "$LIMA_STORE/$(instance "$node")/disk" "$target/$node.disk"
-    cp -c "$LIMA_STORE/_disks/$(instance "$node")-data/datadisk" "$target/$node.datadisk"
+    clone_disk "$LIMA_STORE/$(instance "$node")/disk" "$target/$node.disk"
+    clone_disk "$LIMA_STORE/_disks/$(instance "$node")-data/datadisk" "$target/$node.datadisk"
   done
   start_all
   log INFO "snapshot saved name=$1"
@@ -393,8 +402,8 @@ restore() {
   [ -d "$source" ] || die "snapshot missing name=$1"
   stop_all
   for node in $(nodes); do
-    cp -c "$source/$node.disk" "$LIMA_STORE/$(instance "$node")/disk"
-    cp -c "$source/$node.datadisk" "$LIMA_STORE/_disks/$(instance "$node")-data/datadisk"
+    clone_disk "$source/$node.disk" "$LIMA_STORE/$(instance "$node")/disk"
+    clone_disk "$source/$node.datadisk" "$LIMA_STORE/_disks/$(instance "$node")-data/datadisk"
   done
   start_all
   log INFO "snapshot restored name=$1"

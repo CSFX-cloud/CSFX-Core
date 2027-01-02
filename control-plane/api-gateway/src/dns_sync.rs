@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 use crate::hostname_policy::is_platform_name;
+use crate::ingress_backends::reachable_agents;
 use crate::ingress_sync::{apply_diff, EntryDiff};
 
 const SKYDNS_ROOT: &str = "/skydns";
@@ -224,7 +225,11 @@ pub async fn load_gateway_addresses(
         return Ok(Vec::new());
     }
     let workloads = running_workloads(db, &gateways).await?;
-    let agents = online_agents(db, &workloads).await?;
+    let agent_ids = workloads
+        .values()
+        .filter_map(|workload| workload.assigned_agent_id)
+        .collect();
+    let agents = reachable_agents(db, agent_ids).await?;
     let groups = group_names(db, &gateways).await?;
 
     Ok(gateways
@@ -278,24 +283,6 @@ async fn running_workloads(
         .await?
         .into_iter()
         .map(|workload| (workload.id, workload))
-        .collect())
-}
-
-async fn online_agents(
-    db: &DatabaseConnection,
-    workloads: &HashMap<Uuid, workloads::Model>,
-) -> Result<HashMap<Uuid, agents::Model>, DbErr> {
-    let ids: Vec<Uuid> = workloads
-        .values()
-        .filter_map(|workload| workload.assigned_agent_id)
-        .collect();
-    Ok(agents::Entity::find()
-        .filter(agents::Column::Id.is_in(ids))
-        .filter(agents::Column::Status.eq("Online"))
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|agent| (agent.id, agent))
         .collect())
 }
 

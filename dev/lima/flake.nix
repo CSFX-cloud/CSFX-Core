@@ -39,8 +39,8 @@
         "registry/csfx-site-registry"
       ];
 
-      mkNode = hostName: singleNode: nixpkgs.lib.nixosSystem {
-        system = "aarch64-linux";
+      mkNode = arch: hostName: singleNode: nixpkgs.lib.nixosSystem {
+        system = "${arch}-linux";
         specialArgs = { inherit versions; };
         modules = infraModules ++ [
           "${nixos-lima}/lima.nix"
@@ -48,12 +48,13 @@
         ];
       };
 
-      mkNodes = prefix: singleNode: hostNames: nixpkgs.lib.listToAttrs (map
-        (hostName: nixpkgs.lib.nameValuePair "${prefix}${hostName}" (mkNode hostName singleNode))
+      mkNodes = arch: prefix: singleNode: hostNames: nixpkgs.lib.listToAttrs (map
+        (hostName: nixpkgs.lib.nameValuePair "${arch}-${prefix}${hostName}" (mkNode arch hostName singleNode))
         hostNames);
     in
     {
-      nixosConfigurations =
-        mkNodes "" true [ "cp1" "w1" "w2" ] // mkNodes "ha-" false [ "cp1" "cp2" "cp3" ];
+      nixosConfigurations = nixpkgs.lib.mergeAttrsList (map
+        (arch: mkNodes arch "" true [ "cp1" "w1" "w2" ] // mkNodes arch "ha-" false [ "cp1" "cp2" "cp3" ])
+        [ "aarch64" "x86_64" ]);
     };
 }

@@ -40,25 +40,46 @@ pub struct Demand<'a> {
     pub pinned_agent: Option<Uuid>,
 }
 
+struct Candidate<'a> {
+    agent: &'a AgentResources,
+    colocated: u32,
+    zone_replicas: u32,
+}
+
 pub fn pick(demand: &Demand, agents: &[AgentResources], strategy: Strategy) -> Option<Uuid> {
-    let candidates: Vec<&AgentResources> =
-        agents.iter().filter(|agent| fits(demand, agent)).collect();
-    let replicas = replicas_by_zone(demand, agents);
-    let in_zone = |agent: &AgentResources| replicas.get(agent.zone.as_str()).copied().unwrap_or(0);
+    let colocated: Vec<u32> = agents
+        .iter()
+        .map(|agent| colocated_replicas(demand, agent))
+        .collect();
+    let replicas_by_zone = replicas_by_zone(agents, &colocated);
+    let candidates: Vec<Candidate> = agents
+        .iter()
+        .zip(colocated)
+        .filter(|(agent, _)| fits(demand, agent))
+        .map(|(agent, colocated)| Candidate {
+            agent,
+            colocated,
+            zone_replicas: replicas_by_zone
+                .get(agent.zone.as_str())
+                .copied()
+                .unwrap_or(0),
+        })
+        .collect();
     let lightest_zone = candidates
         .iter()
-        .map(|agent| in_zone(agent))
+        .map(|candidate| candidate.zone_replicas)
         .min()
         .unwrap_or(0);
     candidates
         .into_iter()
-        .filter(|agent| {
-            demand.topology_spread != TopologySpread::Hard || in_zone(agent) == lightest_zone
+        .filter(|candidate| {
+            demand.topology_spread != TopologySpread::Hard
+                || candidate.zone_replicas == lightest_zone
         })
-        .map(|agent| {
+        .map(|candidate| {
             (
-                agent.agent_id,
-                score(demand, in_zone(agent), agent, strategy),
+                candidate.agent.agent_id,
+                score(demand, &candidate, strategy),
             )
         })
         .max_by(|left, right| left.1.total_cmp(&right.1))
@@ -122,15 +143,22 @@ pub fn unplaceable_reason(demand: &Demand, agents: &[AgentResources]) -> String 
     format!("No node fits. {}", reasons.join("; "))
 }
 
-fn replicas_by_zone<'a>(demand: &Demand, agents: &'a [AgentResources]) -> HashMap<&'a str, u32> {
+fn colocated_replicas(demand: &Demand, agent: &AgentResources) -> u32 {
+    demand
+        .spread_key
+        .and_then(|key| agent.spread_counts.get(key))
+        .copied()
+        .unwrap_or(0)
+}
+
+fn replicas_by_zone<'a>(agents: &'a [AgentResources], colocated: &[u32]) -> HashMap<&'a str, u32> {
     let mut replicas = HashMap::new();
-    let Some(key) = demand.spread_key else {
-        return replicas;
-    };
-    for agent in agents {
-        if let Some(count) = agent.spread_counts.get(key) {
-            *replicas.entry(agent.zone.as_str()).or_default() += count;
-        }
+    for (agent, count) in agents
+        .iter()
+        .zip(colocated)
+        .filter(|(_, count)| **count > 0)
+    {
+        *replicas.entry(agent.zone.as_str()).or_default() += count;
     }
     replicas
 }
@@ -196,7 +224,8 @@ fn utilization(allocatable: f64, free_after: f64) -> f64 {
     1.0 - free_after / allocatable
 }
 
-fn score(demand: &Demand, zone_replicas: u32, agent: &AgentResources, strategy: Strategy) -> f64 {
+fn score(demand: &Demand, candidate: &Candidate, strategy: Strategy) -> f64 {
+    let agent = candidate.agent;
     let cpu = utilization(
         agent.allocatable_cpu_millicores as f64,
         (agent.free_cpu_millicores - demand.cpu_millicores) as f64,
@@ -211,23 +240,18 @@ fn score(demand: &Demand, zone_replicas: u32, agent: &AgentResources, strategy: 
         Strategy::Binpack => mean,
     } * 100.0;
     let balance = (1.0 - (cpu - memory).abs()) * 100.0;
-    let colocated = demand
-        .spread_key
-        .and_then(|key| agent.spread_counts.get(key))
-        .copied()
-        .unwrap_or(0) as f64;
     let preferred = demand
         .preferred_agents
         .is_some_and(|agents| agents.contains(&agent.agent_id));
 
     let zone_penalty = if demand.topology_spread == TopologySpread::Soft {
-        zone_replicas as f64 * ZONE_PENALTY
+        candidate.zone_replicas as f64 * ZONE_PENALTY
     } else {
         0.0
     };
 
     packing * (1.0 - BALANCE_WEIGHT) + balance * BALANCE_WEIGHT
-        - colocated * SPREAD_PENALTY
+        - candidate.colocated as f64 * SPREAD_PENALTY
         - zone_penalty
         + if preferred { PREFERRED_BONUS } else { 0.0 }
 }
@@ -492,6 +516,21 @@ mod tests {
             pick(&demand, &agents, Strategy::Spread),
             Some(agents[3].agent_id)
         );
+    }
+
+    #[test]
+    fn replicas_on_full_hosts_still_count_towards_their_zone() {
+        for topology_spread in [TopologySpread::Soft, TopologySpread::Hard] {
+            let mut agents = vec![zoned("a"), zoned("b"), zoned("b")];
+            let demand = spread_demand(topology_spread);
+            let full = agents[2].agent_id;
+            commit(&mut agents, full, &demand);
+            agents[2].free_cpu_millicores = 0;
+            assert_eq!(
+                pick(&demand, &agents, Strategy::Spread),
+                Some(agents[0].agent_id)
+            );
+        }
     }
 
     #[test]
