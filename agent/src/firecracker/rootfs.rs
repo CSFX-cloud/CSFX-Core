@@ -128,10 +128,13 @@ fn mirror_reference(reference: Reference, mirror: Option<&str>) -> Result<Refere
     mirrored.parse().context("Invalid mirrored image reference")
 }
 
-fn auth_for(use_site_credentials: bool, site_registry: Option<&SiteRegistry>) -> RegistryAuth {
+async fn auth_for(
+    image: &ResolvedImage,
+    site_registry: Option<&SiteRegistry>,
+) -> Result<RegistryAuth> {
     match site_registry {
-        Some(site) if use_site_credentials => site.auth(),
-        _ => RegistryAuth::Anonymous,
+        Some(site) if image.use_site_credentials => site.auth(image.reference.repository()).await,
+        _ => Ok(RegistryAuth::Anonymous),
     }
 }
 
@@ -202,25 +205,29 @@ impl RootfsBuilder {
             .ok()
             .filter(|value| !value.is_empty());
 
-        let insecure_hosts: Vec<String> = registry_mirror
-            .iter()
-            .cloned()
-            .chain(site_registry.iter().map(|site| site.endpoint().to_string()))
-            .collect();
-        let protocol = if insecure_hosts.is_empty() {
-            ClientProtocol::Https
-        } else {
-            ClientProtocol::HttpsExcept(insecure_hosts)
+        let protocol = match &registry_mirror {
+            Some(mirror) => ClientProtocol::HttpsExcept(vec![mirror.clone()]),
+            None => ClientProtocol::Https,
         };
 
         Self {
             client: Client::new(ClientConfig {
                 protocol,
+                extra_root_certificates: site_registry
+                    .iter()
+                    .filter_map(SiteRegistry::cluster_ca)
+                    .collect(),
                 ..Default::default()
             }),
             registry_mirror,
             site_registry,
         }
+    }
+
+    async fn authorize(&self, image: &ResolvedImage) -> Result<(RegistryAuth, String)> {
+        let auth = auth_for(image, self.site_registry.as_ref()).await?;
+        let digest = self.resolve_digest(&image.reference, &auth).await?;
+        Ok((auth, digest))
     }
 
     async fn resolve_digest(&self, reference: &Reference, auth: &RegistryAuth) -> Result<String> {
@@ -245,20 +252,17 @@ impl RootfsBuilder {
     }
 
     pub async fn ensure_rootfs(&self, image: &str) -> Result<PathBuf> {
-        let ResolvedImage {
-            reference,
-            use_site_credentials,
-        } = resolve_reference(
+        let resolved = resolve_reference(
             image,
             self.registry_mirror.as_deref(),
             self.site_registry.as_ref(),
         )?;
-        let auth = auth_for(use_site_credentials, self.site_registry.as_ref());
         let guest_init_version = guest_init_binary_version().await?;
-        let digest = match self.resolve_digest(&reference, &auth).await {
-            Ok(digest) => digest,
-            Err(error) => return cached_rootfs(&reference, &guest_init_version, error),
+        let (auth, digest) = match self.authorize(&resolved).await {
+            Ok(authorized) => authorized,
+            Err(error) => return cached_rootfs(&resolved.reference, &guest_init_version, error),
         };
+        let reference = resolved.reference;
         let cache_key = format!(
             "{}-{}-{}",
             source_key(&reference),

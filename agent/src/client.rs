@@ -299,6 +299,10 @@ impl ApiClient {
         &self.gateway_url
     }
 
+    pub fn ca_pem(&self) -> Option<&str> {
+        self.ca_pem.as_deref()
+    }
+
     pub fn reconnect(&self) -> Result<()> {
         let client = build_http_client(self.ca_pem.as_deref())?;
         *self.client.write().unwrap_or_else(PoisonError::into_inner) = client;
@@ -611,6 +615,18 @@ impl ApiClient {
         self.send_checked(self.request(Method::POST, &path), "ack workload restart")
             .await
             .map(drop)
+    }
+
+    pub async fn fetch_registry_token(&self, repository: &str) -> Result<String> {
+        #[derive(Deserialize)]
+        struct PullToken {
+            token: String,
+        }
+        let builder = self
+            .request(Method::POST, "/api/agents/self/registry-token")
+            .json(&serde_json::json!({ "repository": repository }));
+        let issued: PullToken = self.send_json(builder, "fetch registry token").await?;
+        Ok(issued.token)
     }
 
     pub async fn fetch_ceph_key(&self) -> Result<rbd::NodeKey> {

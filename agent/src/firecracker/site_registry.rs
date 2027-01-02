@@ -1,9 +1,12 @@
 use anyhow::{bail, Context, Result};
+use oci_client::client::{Certificate, CertificateEncoding};
 use oci_client::secrets::RegistryAuth;
 use oci_client::Reference;
+use std::sync::Arc;
+
+use crate::client::ApiClient;
 
 pub const SITE_IMAGE_HOST: &str = "sites.csfx.invalid";
-const AGENT_USER: &str = "agent";
 const SITE_REGISTRY_PORT: u16 = 5060;
 const ENDPOINT_VARIABLE: &str = "CSFX_SITE_REGISTRY_ENDPOINT";
 const DEFAULT_TAG: &str = "latest";
@@ -11,7 +14,7 @@ const DEFAULT_TAG: &str = "latest";
 #[derive(Clone)]
 pub struct SiteRegistry {
     endpoint: String,
-    api_key: String,
+    gateway: Arc<ApiClient>,
 }
 
 pub fn endpoint_for(gateway_url: &str, explicit: Option<&str>) -> Option<String> {
@@ -37,11 +40,11 @@ pub fn rewrite_host(reference: &Reference, endpoint: &str) -> Result<Reference> 
 }
 
 impl SiteRegistry {
-    pub fn from_gateway(gateway_url: &str, api_key: &str) -> Option<Self> {
+    pub fn from_gateway(gateway: Arc<ApiClient>) -> Option<Self> {
         let explicit = std::env::var(ENDPOINT_VARIABLE).ok();
         Some(Self {
-            endpoint: endpoint_for(gateway_url, explicit.as_deref())?,
-            api_key: api_key.to_string(),
+            endpoint: endpoint_for(gateway.gateway_url(), explicit.as_deref())?,
+            gateway,
         })
     }
 
@@ -49,8 +52,16 @@ impl SiteRegistry {
         &self.endpoint
     }
 
-    pub fn auth(&self) -> RegistryAuth {
-        RegistryAuth::Basic(AGENT_USER.to_string(), self.api_key.clone())
+    pub async fn auth(&self, repository: &str) -> Result<RegistryAuth> {
+        let token = self.gateway.fetch_registry_token(repository).await?;
+        Ok(RegistryAuth::Bearer(token))
+    }
+
+    pub fn cluster_ca(&self) -> Option<Certificate> {
+        self.gateway.ca_pem().map(|pem| Certificate {
+            encoding: CertificateEncoding::Pem,
+            data: pem.as_bytes().to_vec(),
+        })
     }
 
     pub fn resolve(&self, reference: &Reference) -> Result<Reference> {
@@ -62,8 +73,14 @@ impl SiteRegistry {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    pub(in crate::firecracker) fn registry_at(gateway_url: &str) -> SiteRegistry {
+        crate::client::install_test_crypto_provider();
+        let gateway = ApiClient::new(gateway_url.to_string(), "pub".to_string(), None, None);
+        SiteRegistry::from_gateway(Arc::new(gateway.unwrap())).unwrap()
+    }
 
     #[test]
     fn endpoint_defaults_to_the_gateway_host_on_the_registry_port() {
@@ -84,10 +101,7 @@ mod tests {
 
     #[test]
     fn site_images_are_rewritten_to_the_real_endpoint() {
-        let registry = SiteRegistry {
-            endpoint: "10.0.0.5:5060".to_string(),
-            api_key: "key".to_string(),
-        };
+        let registry = registry_at("https://10.0.0.5:8000");
         let logical: Reference = "sites.csfx.invalid/abc:12345678".parse().unwrap();
         let real = registry.resolve(&logical).unwrap();
         assert_eq!(real.whole(), "10.0.0.5:5060/abc:12345678");
@@ -107,18 +121,5 @@ mod tests {
             rewrite_host(&untagged, "h:1").unwrap().tag(),
             Some("latest")
         );
-    }
-
-    #[test]
-    fn registry_exposes_endpoint_and_basic_auth() {
-        let registry = SiteRegistry {
-            endpoint: "h:1".to_string(),
-            api_key: "key".to_string(),
-        };
-        assert_eq!(registry.endpoint(), "h:1");
-        assert!(matches!(
-            registry.auth(),
-            RegistryAuth::Basic(user, secret) if user == "agent" && secret == "key"
-        ));
     }
 }
