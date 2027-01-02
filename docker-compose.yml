@@ -250,7 +250,7 @@ services:
       - garage_meta:/var/lib/garage/meta
       - garage_data:/var/lib/garage/data
     ports:
-      - "3900:3900"
+      - "${GARAGE_S3_PORT:-3900}:3900"
       - "3903:3903"
     networks:
       - csfx-network

@@ -24,7 +24,8 @@ env:
   ETCD_ENDPOINTS: http://127.0.0.1:2379
   GARAGE_ADMIN_URL: http://127.0.0.1:3903
   GARAGE_ADMIN_TOKEN: dev-garage-admin-token
-  GARAGE_S3_URL: http://127.0.0.1:3900
+  GARAGE_S3_PORT: 13900
+  GARAGE_S3_URL: http://127.0.0.1:13900
   HISTORY_BRANCH: coverage-data
   HISTORY_LIMIT: 100
 
