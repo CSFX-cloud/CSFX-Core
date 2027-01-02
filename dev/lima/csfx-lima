@@ -362,6 +362,7 @@ stop_all() {
 }
 
 start_all() {
+  start_node cp1
   on_all_nodes start_node
 }
 
