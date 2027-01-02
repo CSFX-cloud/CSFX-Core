@@ -99,6 +99,16 @@ mod tests {
     }
 
     #[test]
+    fn a_long_pass_with_steady_progress_stays_settled() {
+        let start = Instant::now() + RECOVERY_GRACE;
+        let mut health = DatabaseHealth::default();
+        for secs in [0, 40, 80, 120] {
+            health.record_success(at(start, secs));
+        }
+        assert!(health.settled(at(start, 120)));
+    }
+
+    #[test]
     fn a_failure_before_any_success_defers() {
         let start = Instant::now() + RECOVERY_GRACE;
         let mut health = DatabaseHealth::default();

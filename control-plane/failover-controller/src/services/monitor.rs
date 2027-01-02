@@ -1,3 +1,4 @@
+use anyhow::Result;
 use entity::entities::agents;
 use sea_orm::DatabaseConnection;
 use shared::leader::LeaderLease;
@@ -15,7 +16,7 @@ use crate::services::failover::FailoverService;
 const POLL_INTERVAL_SECS: u64 = 15;
 const SOFT_THRESHOLD_SECS: i64 = 50;
 const HARD_THRESHOLD_SECS: i64 = 300;
-const MAX_PARALLEL_FAILOVERS: usize = 4;
+const MAX_PARALLEL_FAILOVERS: usize = 16;
 
 fn recovery_grace() -> Duration {
     let Ok(raw) = std::env::var("CSFX_FAILOVER_GRACE_SECS") else {
@@ -58,63 +59,66 @@ async fn failover_loop(db: DatabaseConnection, leader: LeaderLease) {
             database_health.record_interruption();
             continue;
         }
-
-        let (degraded, offline) =
-            match agent_db::get_stale_agents(&db, SOFT_THRESHOLD_SECS, HARD_THRESHOLD_SECS).await {
-                Ok(result) => result,
-                Err(e) => {
-                    database_health.record_interruption();
-                    crate::log_error!(
-                        "monitor",
-                        &format!("Failed to query stale agents err={}", e)
-                    );
-                    continue;
-                }
-            };
-
-        database_health.record_success(Instant::now());
-        if !leader.is_leader() {
-            continue;
-        }
-        mark_degraded(&db, &leader, degraded).await;
-        if !offline.is_empty() && !database_health.settled(Instant::now()) {
-            crate::log_warn!(
-                "monitor",
-                &format!(
-                    "Database recently unavailable, deferring failover stale={}",
-                    offline.len()
-                )
-            );
-        } else {
-            handle_offline(&db, &leader, &failover, &in_flight, &permits, offline).await;
+        if let Err(e) = run_pass(
+            &db,
+            &leader,
+            &failover,
+            &in_flight,
+            &permits,
+            &mut database_health,
+        )
+        .await
+        {
+            database_health.record_interruption();
+            crate::log_error!("monitor", &format!("Failover pass failed err={:#}", e));
         }
     }
 }
 
-async fn mark_degraded(
+async fn run_pass(
     db: &DatabaseConnection,
     leader: &LeaderLease,
-    degraded: Vec<agents::Model>,
-) {
-    for agent in degraded {
-        if !leader.is_leader() {
-            return;
-        }
-        match agent_db::transition_agent_status(db, agent.id, &agent.status, "Degraded").await {
-            Ok(true) => {}
-            Ok(false) => continue,
-            Err(e) => {
-                crate::log_error!(
-                    "monitor",
-                    &format!(
-                        "Failed to mark agent degraded agent_id={} err={}",
-                        agent.id, e
-                    )
-                );
-                continue;
-            }
-        }
+    failover: &Arc<FailoverService>,
+    in_flight: &InFlight,
+    permits: &Permits,
+    database_health: &mut DatabaseHealth,
+) -> Result<()> {
+    let (degraded, offline) =
+        agent_db::get_stale_agents(db, SOFT_THRESHOLD_SECS, HARD_THRESHOLD_SECS).await?;
+    database_health.record_success(Instant::now());
+    if !leader.is_leader() {
+        return Ok(());
+    }
 
+    mark_degraded(db, &degraded).await?;
+    database_health.record_success(Instant::now());
+    if offline.is_empty() || !leader.is_leader() {
+        return Ok(());
+    }
+    if !database_health.settled(Instant::now()) {
+        crate::log_warn!(
+            "monitor",
+            &format!(
+                "Database recently unavailable, deferring failover stale={}",
+                offline.len()
+            )
+        );
+        return Ok(());
+    }
+
+    for agent_id in agents_to_fail_over(db, leader, offline).await? {
+        start_failover(leader, failover, in_flight, permits, agent_id).await;
+    }
+    database_health.record_success(Instant::now());
+    Ok(())
+}
+
+fn ids_of(agents: &[agents::Model]) -> Vec<Uuid> {
+    agents.iter().map(|agent| agent.id).collect()
+}
+
+async fn mark_degraded(db: &DatabaseConnection, agents: &[agents::Model]) -> Result<()> {
+    for agent in agent_db::transition_agents(db, &ids_of(agents), "Online", "Degraded").await? {
         crate::log_warn!(
             "monitor",
             &format!(
@@ -123,37 +127,19 @@ async fn mark_degraded(
             )
         );
     }
-}
-
-async fn fleet_staleness(db: &DatabaseConnection) -> Option<(u64, u64)> {
-    match agent_db::count_silent_and_fleet(db, SOFT_THRESHOLD_SECS).await {
-        Ok(counts) => Some(counts),
-        Err(e) => {
-            crate::log_error!("monitor", &format!("Failed to count fleet err={}", e));
-            None
-        }
-    }
+    Ok(())
 }
 
 fn silent_minority(silent: u64, fleet: u64) -> bool {
     silent.saturating_mul(2) <= fleet
 }
 
-async fn handle_offline(
+async fn agents_to_fail_over(
     db: &DatabaseConnection,
     leader: &LeaderLease,
-    failover: &Arc<FailoverService>,
-    in_flight: &InFlight,
-    permits: &Permits,
     offline: Vec<agents::Model>,
-) {
-    if offline.is_empty() {
-        return;
-    }
-
-    let Some((silent, fleet)) = fleet_staleness(db).await else {
-        return;
-    };
+) -> Result<HashSet<Uuid>> {
+    let (silent, fleet) = agent_db::count_silent_and_fleet(db, SOFT_THRESHOLD_SECS).await?;
     if !silent_minority(silent, fleet) {
         crate::log_warn!(
             "monitor",
@@ -162,63 +148,31 @@ async fn handle_offline(
                 silent, fleet
             )
         );
-        return;
+        return Ok(HashSet::new());
+    }
+    if !leader.is_leader() {
+        return Ok(HashSet::new());
     }
 
-    for agent in offline {
-        if !leader.is_leader() {
-            return;
-        }
-        if agent.status != "Offline" && !mark_offline(db, &agent).await {
-            continue;
-        }
-        start_failover(db, leader, failover, in_flight, permits, agent.id).await;
+    let (known, newly_lost): (Vec<_>, Vec<_>) = offline
+        .into_iter()
+        .partition(|agent| agent.status == "Offline");
+    let marked =
+        agent_db::transition_agents(db, &ids_of(&newly_lost), "Degraded", "Offline").await?;
+    for agent in &marked {
+        crate::log_warn!("monitor", &format!("Agent offline agent_id={}", agent.id));
     }
-}
-
-async fn mark_offline(db: &DatabaseConnection, agent: &agents::Model) -> bool {
-    match agent_db::transition_agent_status(db, agent.id, &agent.status, "Offline").await {
-        Ok(true) => {}
-        Ok(false) => return false,
-        Err(e) => {
-            crate::log_error!(
-                "monitor",
-                &format!(
-                    "Failed to mark agent offline agent_id={} err={}",
-                    agent.id, e
-                )
-            );
-            return false;
-        }
-    }
-
-    crate::log_warn!("monitor", &format!("Agent offline agent_id={}", agent.id));
-    true
+    let lost = [ids_of(&known), ids_of(&marked)].concat();
+    agent_db::with_active_assignments(db, &lost).await
 }
 
 async fn start_failover(
-    db: &DatabaseConnection,
     leader: &LeaderLease,
     failover: &Arc<FailoverService>,
     in_flight: &InFlight,
     permits: &Permits,
     agent_id: Uuid,
 ) {
-    match agent_db::has_active_assignments(db, agent_id).await {
-        Ok(true) => {}
-        Ok(false) => return,
-        Err(e) => {
-            crate::log_error!(
-                "monitor",
-                &format!(
-                    "Failed to query assignments agent_id={} err={}",
-                    agent_id, e
-                )
-            );
-            return;
-        }
-    }
-
     if !in_flight.lock().await.insert(agent_id) {
         return;
     }

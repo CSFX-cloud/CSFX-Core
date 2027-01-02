@@ -11,19 +11,19 @@ fn spawn_pending_retry(scheduler: Arc<services::scheduler::SchedulerService>, le
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
         loop {
             interval.tick().await;
-            if !leader.is_leader() {
-                continue;
-            }
-            match scheduler.retry_pending().await {
-                Ok(0) => {}
-                Ok(count) => {
-                    log_info!(
-                        "main",
-                        &format!("Retried pending workloads placed={}", count)
-                    );
-                }
-                Err(e) => {
-                    log_error!("main", &format!("Pending retry failed err={}", e));
+            while leader.is_leader() {
+                match scheduler.retry_pending().await {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        log_info!(
+                            "main",
+                            &format!("Retried pending workloads placed={}", count)
+                        );
+                    }
+                    Err(e) => {
+                        log_error!("main", &format!("Pending retry failed err={}", e));
+                        break;
+                    }
                 }
             }
         }

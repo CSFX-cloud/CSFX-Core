@@ -204,7 +204,7 @@ impl SchedulerService {
     }
 
     async fn release_stranded(&self, workload_id: Uuid, agent_id: Uuid) -> Result<(), String> {
-        self.release_to_pending(workload_id, agent_id).await?;
+        self.release_to_pending(&[workload_id], agent_id).await?;
         crate::log_warn!(
             "scheduler",
             &format!(
@@ -397,11 +397,14 @@ impl SchedulerService {
             .collect()
     }
 
-    async fn release_to_pending(&self, workload_id: Uuid, agent_id: Uuid) -> Result<(), String> {
-        crate::db::workloads::unassign(&self.db, workload_id, agent_id)
+    pub async fn release_to_pending(
+        &self,
+        workload_ids: &[Uuid],
+        agent_id: Uuid,
+    ) -> Result<u64, String> {
+        crate::db::workloads::unassign(&self.db, workload_ids, agent_id)
             .await
-            .map_err(|e| format!("Failed to release workload to pending: {}", e))?;
-        Ok(())
+            .map_err(|e| format!("Failed to release workloads to pending: {}", e))
     }
 
     pub async fn retry_pending(&self) -> Result<usize, String> {

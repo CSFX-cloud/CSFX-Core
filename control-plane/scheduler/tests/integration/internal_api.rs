@@ -2,6 +2,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use uuid::Uuid;
 
+use scheduler::db::workloads;
+
 use crate::common::{
     call, create_pending_workload, find_workload, insert_agent, migrated_database, router,
 };
@@ -9,7 +11,7 @@ use crate::common::{
 async fn assigned_workload(app: &axum::Router) -> (String, Uuid) {
     let id = create_pending_workload(app).await;
     let agent = insert_agent(&migrated_database().await).await;
-    scheduler::db::workloads::assign(&migrated_database().await, id.parse().unwrap(), agent, None)
+    workloads::assign(&migrated_database().await, id.parse().unwrap(), agent, None)
         .await
         .unwrap();
     (id, agent)
@@ -243,6 +245,37 @@ async fn reschedule_reports_pending_when_nothing_fits() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(results[0]["status"], "pending");
     assert_eq!(results[0]["workload_id"], id);
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn release_only_frees_workloads_still_on_the_lost_host() {
+    let app = router().await;
+    let db = migrated_database().await;
+    let (lost, other) = (insert_agent(&db).await, insert_agent(&db).await);
+    let stranded = create_pending_workload(&app).await;
+    let moved = create_pending_workload(&app).await;
+    for (id, agent) in [(&stranded, lost), (&moved, other)] {
+        assert!(workloads::assign(&db, id.parse().unwrap(), agent, None)
+            .await
+            .unwrap());
+    }
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/internal/agents/{lost}/release"),
+        Some(json!({"workload_ids": [stranded, moved]})),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["released"], 1);
+    assert_eq!(find_workload(&app, &stranded).await["status"], "pending");
+    assert_eq!(
+        find_workload(&app, &moved).await["assigned_agent_id"],
+        json!(other)
+    );
 }
 
 #[tokio::test]

@@ -29,7 +29,7 @@ fn parse_key(output: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("ceph returned no key"))
 }
 
-async fn request(command: String) -> Result<String> {
+pub(super) async fn request(command: String) -> Result<String> {
     let socket = helper_socket::path(helper_socket::CEPH_KEY_SOCKET)
         .ok_or_else(|| anyhow!("ceph key helper is not configured"))?;
     Ok(helper_socket::request(&socket, &command).await?)

@@ -4,9 +4,14 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::server::AppState;
+
+const MAX_PARALLEL_REVOCATIONS: usize = 8;
+
+static REVOCATIONS: Semaphore = Semaphore::const_new(MAX_PARALLEL_REVOCATIONS);
 
 fn failed(error: String) -> Response {
     (
@@ -30,6 +35,7 @@ pub async fn detach_all_for_agent(
 
 fn revoke_in_background(state: AppState, agent_id: Uuid) {
     tokio::spawn(async move {
+        let _permit = REVOCATIONS.acquire().await;
         if let Err(e) = state.volume_service.revoke_node_key(agent_id).await {
             crate::log_error!(
                 "node_key",

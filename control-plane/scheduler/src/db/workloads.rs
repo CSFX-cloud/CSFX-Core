@@ -152,24 +152,25 @@ pub async fn assign(
     agent_id: Uuid,
     expected_agent: Option<Uuid>,
 ) -> Result<bool, sea_orm::DbErr> {
-    move_workload(
+    let moved = move_workloads(
         db,
-        workload_id,
+        &[workload_id],
         expected_agent,
         Some(agent_id),
         WorkloadStatus::Scheduled,
     )
-    .await
+    .await?;
+    Ok(moved == 1)
 }
 
 pub async fn unassign(
     db: &impl ConnectionTrait,
-    workload_id: Uuid,
+    workload_ids: &[Uuid],
     expected_agent: Uuid,
-) -> Result<bool, sea_orm::DbErr> {
-    move_workload(
+) -> Result<u64, sea_orm::DbErr> {
+    move_workloads(
         db,
-        workload_id,
+        workload_ids,
         Some(expected_agent),
         None,
         WorkloadStatus::Pending,
@@ -177,13 +178,13 @@ pub async fn unassign(
     .await
 }
 
-async fn move_workload(
+async fn move_workloads(
     db: &impl ConnectionTrait,
-    workload_id: Uuid,
+    workload_ids: &[Uuid],
     expected_agent: Option<Uuid>,
     target_agent: Option<Uuid>,
     status: WorkloadStatus,
-) -> Result<bool, sea_orm::DbErr> {
+) -> Result<u64, sea_orm::DbErr> {
     let holder = match expected_agent {
         Some(agent_id) => workloads::Column::AssignedAgentId.eq(agent_id),
         None => workloads::Column::AssignedAgentId.is_null(),
@@ -207,11 +208,11 @@ async fn move_workload(
             workloads::Column::UpdatedAt,
             Expr::value(Utc::now().naive_utc()),
         )
-        .filter(workloads::Column::Id.eq(workload_id))
+        .filter(workloads::Column::Id.is_in(workload_ids.iter().copied()))
         .filter(holder)
         .exec(db)
         .await?;
-    Ok(moved.rows_affected == 1)
+    Ok(moved.rows_affected)
 }
 
 pub async fn update_spec(
