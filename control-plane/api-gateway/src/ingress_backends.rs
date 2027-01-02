@@ -90,6 +90,20 @@ async fn with_replicas(
     Ok(rows)
 }
 
+pub async fn reachable_agents(
+    db: &DatabaseConnection,
+    agent_ids: Vec<Uuid>,
+) -> Result<HashMap<Uuid, agents::Model>, DbErr> {
+    Ok(agents::Entity::find()
+        .filter(agents::Column::Id.is_in(agent_ids))
+        .filter(agents::Column::Status.eq("Online"))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|agent| (agent.id, agent))
+        .collect())
+}
+
 pub async fn workload_targets(
     db: &DatabaseConnection,
     gateway_id: Uuid,
@@ -111,14 +125,7 @@ pub async fn workload_targets(
         .iter()
         .filter_map(|workload| workload.assigned_agent_id)
         .collect();
-    let agents: HashMap<Uuid, agents::Model> = agents::Entity::find()
-        .filter(agents::Column::Id.is_in(agent_ids))
-        .filter(agents::Column::Status.eq("Online"))
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|agent| (agent.id, agent))
-        .collect();
+    let agents = reachable_agents(db, agent_ids).await?;
 
     Ok(routes
         .into_iter()
