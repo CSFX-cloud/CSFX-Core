@@ -1,8 +1,9 @@
 use api_gateway::{
     cache_sync, client_certificate, db, functions, gateway_reconciler, idempotency, ingress_sync,
-    init, openbao, prune, recovery, routes, service_client, site_client, telemetry, tls,
-    vault_service, AppState,
+    init, openbao, prune, recovery, registry_tunnel, routes, service_client, site_client,
+    telemetry, tls, vault_service, AppState,
 };
+use axum_server::tls_rustls::RustlsConfig;
 use std::net::SocketAddr;
 #[cfg(debug_assertions)]
 use utoipa::OpenApi;
@@ -48,6 +49,26 @@ async fn spawn_internal_listener(app: axum::Router) {
             std::process::exit(1);
         }
     });
+}
+
+async fn spawn_registry_tunnel(listen_addr: &str, config: RustlsConfig) {
+    let Some(upstream) = std::env::var(registry_tunnel::UPSTREAM_VARIABLE)
+        .ok()
+        .filter(|upstream| !upstream.is_empty())
+    else {
+        return;
+    };
+    let addr = format!("{listen_addr}:{}", registry_tunnel::PORT);
+    match tokio::net::TcpListener::bind(&addr).await {
+        Ok(listener) => {
+            tracing::info!(addr = %addr, upstream = %upstream, "registry tunnel started");
+            tokio::spawn(registry_tunnel::serve(listener, config, upstream));
+        }
+        Err(error) => {
+            tracing::error!(error = %error, addr = %addr, "failed to bind registry tunnel");
+            std::process::exit(1);
+        }
+    }
 }
 
 #[tokio::main]
@@ -171,6 +192,7 @@ async fn main() {
         let config = tls::serving_config(openbao)
             .await
             .expect("failed to generate TLS config");
+        spawn_registry_tunnel(&listen_addr, config.clone()).await;
         tracing::info!(version = env!("CARGO_PKG_VERSION"), addr = %addr, "listening (HTTPS)");
         axum_server::bind(addr)
             .acceptor(client_certificate::ClientCertificateAcceptor::new(config))
