@@ -1,7 +1,9 @@
 { hostName, singleNode }:
 { lib, pkgs, ... }:
 let
-  binDir = "/opt/csfx-dev/aarch64-unknown-linux-musl/debug";
+  inherit (pkgs.stdenv) hostPlatform;
+  binDir = "/opt/csfx-dev/${hostPlatform.parsed.cpu.name}-unknown-linux-musl/debug";
+  sharedInterface = if hostPlatform.isx86_64 then "enp0s5" else "enp0s2";
   swtpmPort = 2321;
 
   devUnits = {
@@ -32,13 +34,13 @@ in
       enableSsh = true;
       enableFirecracker = true;
       enableQemu = true;
-      advertiseInterface = "enp0s2";
+      advertiseInterface = sharedInterface;
       localDns.servers = [ "127.0.0.1" ];
       tpmTcti = "swtpm:host=127.0.0.1,port=${toString swtpmPort}";
     };
     csfx-ingress = {
       enable = true;
-      dnsListenAddresses = [ "lo" "enp0s2" ];
+      dnsListenAddresses = [ "lo" sharedInterface ];
     };
     csfx-cp = {
       enable = true;
@@ -54,7 +56,7 @@ in
       enable = true;
       vip = lib.mkIf (hostName == "cp1") {
         address = "192.168.105.200";
-        interface = "enp0s2";
+        interface = sharedInterface;
       };
     };
     csfx-garage = {
