@@ -96,7 +96,7 @@ pub async fn reachable_agents(
 ) -> Result<HashMap<Uuid, agents::Model>, DbErr> {
     Ok(agents::Entity::find()
         .filter(agents::Column::Id.is_in(agent_ids))
-        .filter(agents::Column::Status.eq("Online"))
+        .filter(agents::Column::Status.is_in(["Online", "Degraded"]))
         .all(db)
         .await?
         .into_iter()

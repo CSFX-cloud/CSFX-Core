@@ -43,7 +43,7 @@ pub async fn insert_gateway(
     .unwrap()
 }
 
-async fn insert_route(
+pub async fn insert_route(
     db: &DatabaseConnection,
     group_id: Uuid,
     workload_id: Uuid,
