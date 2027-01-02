@@ -12,7 +12,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::common::{harness, Harness};
-use crate::support_a::{insert_agent, insert_group, insert_workload, unique, WorkloadSpec};
+use crate::ingress_api::{insert_gateway, insert_route};
+use crate::support_a::{
+    insert_agent, insert_group, insert_workload, unique, update_agent, WorkloadSpec,
+};
 use crate::support_b::{full_harness, full_state};
 
 async fn etcd() -> Client {
@@ -156,6 +159,44 @@ async fn dns_reconciliation_resolves_gateway_endpoints() {
         .iter()
         .any(|(key, _)| *key == dns_sync::record_key(&resolved.endpoint)));
     drop_zone(&mut client, &zone).await;
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn ingress_and_dns_survive_a_degraded_host_until_it_is_offline() {
+    let harness = harness().await;
+    let group = insert_group(&harness.db, harness.org_id).await;
+    let agent = insert_agent(&harness.db, "worker", "Online").await;
+    let mut spec = WorkloadSpec::new(group.id, Some(agent.id), "running");
+    spec.ports = Some(json!([{ "container_port": 8080, "node_port": 30001 }]));
+    let workload = insert_workload(&harness.db, spec).await;
+    let gateway = insert_gateway(&harness.db, group.id, workload.id).await;
+    let hostname = format!("{}.example.com", Uuid::new_v4().simple());
+    insert_route(
+        &harness.db,
+        group.id,
+        workload.id,
+        gateway.id,
+        &hostname,
+        false,
+    )
+    .await;
+
+    for (status, published) in [("Online", true), ("Degraded", true), ("Offline", false)] {
+        update_agent(&harness.db, agent.clone(), |active| {
+            active.status = Set(status.to_string())
+        })
+        .await;
+        let targets = ingress_sync::load_targets(&harness.db, gateway.id)
+            .await
+            .unwrap();
+        let addresses = dns_sync::load_gateway_addresses(&harness.db, "csfx.test")
+            .await
+            .unwrap();
+        let resolved = addresses.iter().any(|address| address.id == gateway.id);
+        assert_eq!(!targets.is_empty(), published, "ingress status={status}");
+        assert_eq!(resolved, published, "dns status={status}");
+    }
 }
 
 #[tokio::test]
