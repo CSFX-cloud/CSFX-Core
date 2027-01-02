@@ -1,0 +1,76 @@
+name: PostgreSQL Node Image
+
+on:
+  pull_request:
+    paths:
+      - agent/postgres-node/**
+      - .github/workflows/postgres-node.yml
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REPOSITORY: ghcr.io/csfx-cloud/csfx-postgres-node
+
+jobs:
+  build:
+    name: Build and test pg${{ matrix.major }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["17", "18"]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
+
+      - name: Build image
+        run: |
+          nix build "path:./agent/postgres-node#pg${{ matrix.major }}"
+          docker load --input result
+
+      - name: Test cluster
+        run: agent/postgres-node/tests/cluster.sh "${{ matrix.major }}"
+
+      - name: Push image
+        if: inputs.version != ''
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ env.REPOSITORY }}:${{ inputs.version }}-pg${{ matrix.major }}-${{ matrix.arch }}
+        run: |
+          echo "$REGISTRY_TOKEN" | skopeo login ghcr.io --username "${{ github.actor }}" --password-stdin
+          skopeo copy --insecure-policy docker-archive:result "docker://$IMAGE"
+
+  publish:
+    name: Publish pg${{ matrix.major }}
+    runs-on: ubuntu-latest
+    needs: build
+    if: inputs.version != ''
+    strategy:
+      matrix:
+        major: ["17", "18"]
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Join both architectures under one tag
+        env:
+          IMAGE: ${{ env.REPOSITORY }}:${{ inputs.version }}-pg${{ matrix.major }}
+        run: docker buildx imagetools create --tag "$IMAGE" "$IMAGE-amd64" "$IMAGE-arm64"
