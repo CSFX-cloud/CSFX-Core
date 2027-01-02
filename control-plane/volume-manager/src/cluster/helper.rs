@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use shared::helper_socket;
 use uuid::Uuid;
 
+use super::topology::{bucket_name, FailureDomain, OsdTree};
+
 const TIB: f64 = (1u64 << 40) as f64;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +69,29 @@ pub async fn mon_names() -> Result<Vec<String>> {
 
 pub async fn osd_ids() -> Result<Vec<u32>> {
     serde_json::from_str(&request("osd-ls").await?).context("Invalid ceph osd ls output")
+}
+
+pub async fn osd_tree() -> Result<OsdTree> {
+    serde_json::from_str(&request("osd-tree").await?).context("Invalid ceph osd df tree output")
+}
+
+pub async fn place_host(host: &str, zone: &str) -> Result<()> {
+    request(&format!("host-zone {host} {}", bucket_name(zone)))
+        .await
+        .map(drop)
+}
+
+pub async fn pool_rules() -> Result<Vec<String>> {
+    let rules = request("pool-rules").await?;
+    Ok(rules.lines().map(str::to_string).collect())
+}
+
+pub async fn spread_pools_by(domain: FailureDomain) -> Result<()> {
+    let domain = match domain {
+        FailureDomain::Host => "host",
+        FailureDomain::Zone => "zone",
+    };
+    request(&format!("pool-domain {domain}")).await.map(drop)
 }
 
 pub async fn osd_new(uuid: Uuid, key: &str) -> Result<u32> {

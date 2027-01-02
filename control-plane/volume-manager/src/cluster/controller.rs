@@ -8,6 +8,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use super::planner::{self, MonChange, NodeView, OsdAdjustment};
+use super::topology::{self, FailureDomain, ZONE_RULE};
 use super::{helper, keys, store};
 use crate::ceph::core::CephConfig;
 use crate::ceph::ops::init_ceph_with;
@@ -19,7 +20,7 @@ const INTERVAL: Duration = Duration::from_secs(30);
 const MANAGER_CLIENT: &str = "csfx-volume-manager";
 const MANAGER_KEYRING: &str = "csfx-volume-manager.keyring";
 const MANAGED_PG_NUM: u32 = 32;
-const MANAGED_REPLICATION: u32 = 3;
+const MANAGED_REPLICATION: u32 = topology::COPIES as u32;
 
 pub async fn run(db: DatabaseConnection, service: Arc<VolumeService>, leader: LeaderLease) {
     let mut tick = tokio::time::interval(INTERVAL);
@@ -71,7 +72,7 @@ async fn reconcile(db: &DatabaseConnection) -> Result<()> {
         store::set_phase(db, store::PHASE_ACTIVE, cluster.fsid).await?;
         log_info!("ceph_cluster", "Managed ceph cluster is active");
     }
-    Ok(())
+    align_failure_domain(&nodes).await
 }
 
 async fn adjust_mons(db: &DatabaseConnection, nodes: &[NodeView], quorum: &[String]) -> Result<()> {
@@ -91,6 +92,38 @@ async fn adjust_mons(db: &DatabaseConnection, nodes: &[NodeView], quorum: &[Stri
                 &format!("Retiring monitor to balance zones agent_id={agent_id}")
             );
         }
+    }
+    Ok(())
+}
+
+async fn align_failure_domain(nodes: &[NodeView]) -> Result<()> {
+    let rules = helper::pool_rules().await?;
+    let spread_by_zone = rules.iter().any(|rule| rule == ZONE_RULE);
+    if topology::failure_domain(nodes) == FailureDomain::Host {
+        if spread_by_zone {
+            helper::spread_pools_by(FailureDomain::Host).await?;
+            log_warn!("ceph_cluster", "Too few zones, pools spread by host again");
+        }
+        return Ok(());
+    }
+    let tree = helper::osd_tree().await?;
+    if !spread_by_zone && !tree.zones_fit_a_copy(nodes) {
+        log_warn!(
+            "ceph_cluster",
+            "A zone is too small for a full copy, pools stay spread by host"
+        );
+        return Ok(());
+    }
+    for (host, zone) in tree.misplaced_hosts(nodes) {
+        helper::place_host(&host, &zone).await?;
+        log_info!(
+            "ceph_cluster",
+            &format!("Moved host into its zone host={host} zone={zone}")
+        );
+    }
+    if rules.iter().any(|rule| rule != ZONE_RULE) {
+        helper::spread_pools_by(FailureDomain::Zone).await?;
+        log_info!("ceph_cluster", "Pools spread by zone");
     }
     Ok(())
 }
