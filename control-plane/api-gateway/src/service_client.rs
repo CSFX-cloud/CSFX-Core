@@ -4,6 +4,7 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
 };
+use percent_encoding::percent_decode_str;
 use reqwest::Client;
 use shared::observability::{current_request_id, REQUEST_ID_HEADER};
 use std::time::Duration;
@@ -91,9 +92,12 @@ fn response_headers(source: &HeaderMap) -> HeaderMap {
     headers
 }
 
-fn reject_traversal(path: &str) -> Result<()> {
+pub fn reject_traversal(path: &str) -> Result<()> {
     let route = path.split_once('?').map_or(path, |(route, _)| route);
-    if route.split('/').any(|segment| segment == "..") {
+    if route
+        .split(['/', '\\'])
+        .any(|segment| percent_decode_str(segment).eq(*b".."))
+    {
         bail!("path traversal rejected path={route}");
     }
     Ok(())
@@ -424,6 +428,22 @@ mod tests {
 
         assert_eq!(upstream.status, StatusCode::IM_A_TEAPOT);
         assert_eq!(upstream.body, Bytes::from("false:plain text"));
+    }
+
+    #[test]
+    fn encoded_traversal_is_rejected() {
+        for path in [
+            "/a/../b",
+            "/a/%2e%2E/b",
+            "/a/.%2e/b",
+            "/a/..\\b",
+            "/a/..?x=1",
+        ] {
+            assert!(reject_traversal(path).is_err(), "{path}");
+        }
+        for path in ["/a/..b/c", "/a/b%2F..%2Fc", "/a/b?x=/../c"] {
+            assert!(reject_traversal(path).is_ok(), "{path}");
+        }
     }
 
     #[tokio::test]
