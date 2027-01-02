@@ -9,11 +9,13 @@ use uuid::Uuid;
 const CONSUME_SQL: &str = "UPDATE bootstrap_tokens \
     SET use_count = use_count + 1 \
     WHERE token_hash = $1 AND use_count < max_uses AND NOT revoked AND expires_at > $2 \
-    RETURNING id, role, use_count, max_uses";
+    RETURNING id, role, zone, use_count, max_uses";
 
+#[derive(Debug, PartialEq)]
 pub struct ConsumedToken {
     pub id: Uuid,
     pub role: String,
+    pub zone: Option<String>,
     pub use_count: i32,
     pub max_uses: i32,
 }
@@ -40,6 +42,7 @@ pub async fn consume(db: &DatabaseConnection, token_hash: &str) -> Result<Option
     Ok(Some(ConsumedToken {
         id: row.try_get("", "id")?,
         role: row.try_get("", "role")?,
+        zone: row.try_get("", "zone")?,
         use_count: row.try_get("", "use_count")?,
         max_uses: row.try_get("", "max_uses")?,
     }))

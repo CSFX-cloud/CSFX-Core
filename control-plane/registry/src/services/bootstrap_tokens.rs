@@ -6,6 +6,8 @@ use shared::bootstrap_tokens::{self, NewBootstrapToken, TOKEN_PREFIX};
 pub use shared::bootstrap_tokens::{ROLE_MASTER, ROLE_WORKER};
 use uuid::Uuid;
 
+use crate::db::bootstrap_tokens::ConsumedToken;
+
 pub fn is_valid_role(role: &str) -> bool {
     role == ROLE_MASTER || role == ROLE_WORKER
 }
@@ -23,6 +25,7 @@ pub struct BootstrapToken {
     pub use_count: i32,
     pub revoked: bool,
     pub role: String,
+    pub zone: Option<String>,
 }
 
 impl From<entity::bootstrap_tokens::Model> for BootstrapToken {
@@ -38,6 +41,7 @@ impl From<entity::bootstrap_tokens::Model> for BootstrapToken {
             use_count: model.use_count,
             revoked: model.revoked,
             role: model.role,
+            zone: model.zone,
         }
     }
 }
@@ -62,6 +66,7 @@ impl BootstrapTokenManager {
         ttl_hours: i64,
         max_uses: i32,
         role: String,
+        zone: Option<String>,
     ) -> Result<BootstrapToken, String> {
         let (token, model) = bootstrap_tokens::issue(
             &self.db,
@@ -71,6 +76,7 @@ impl BootstrapTokenManager {
                 ttl_hours,
                 max_uses,
                 role: role.clone(),
+                zone,
             },
         )
         .await
@@ -90,7 +96,7 @@ impl BootstrapTokenManager {
         })
     }
 
-    pub async fn validate_and_use(&self, token_str: &str) -> Result<String, String> {
+    pub async fn validate_and_use(&self, token_str: &str) -> Result<ConsumedToken, String> {
         let token_hash = hash_key(token_str);
         let consumed = crate::db::bootstrap_tokens::consume(&self.db, &token_hash)
             .await
@@ -104,7 +110,7 @@ impl BootstrapTokenManager {
                     consumed.id, consumed.use_count, consumed.max_uses
                 )
             );
-            return Ok(consumed.role);
+            return Ok(consumed);
         }
         Err(self.rejection(&token_hash).await)
     }

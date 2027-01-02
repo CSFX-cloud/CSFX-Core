@@ -18,6 +18,7 @@ pub struct RegisterAgentParams {
     pub allow_reregister: bool,
     pub proven_agent_id: Option<Uuid>,
     pub role: String,
+    pub zone: Option<String>,
     pub machine_id: Option<String>,
 }
 
@@ -328,6 +329,7 @@ fn registration_of(params: &RegisterAgentParams) -> Registration {
         os_type: params.os_type.clone(),
         os_version: params.os_version.clone(),
         architecture: params.architecture.clone(),
+        zone: params.zone.clone(),
         tags: params
             .tags
             .as_ref()

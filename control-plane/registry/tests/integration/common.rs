@@ -108,6 +108,7 @@ pub async fn insert_agent_with(
                 os_type: "linux".to_string(),
                 os_version: "6.1".to_string(),
                 architecture: "x86_64".to_string(),
+                zone: None,
                 tags: None,
             },
             wg_tunnel_ip: Some("10.100.0.2".to_string()),

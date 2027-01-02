@@ -133,6 +133,15 @@ async fn bootstrap_token_defaults_to_worker_and_rejects_unknown_role() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(error["error"].as_str().unwrap().contains("owner"));
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/admin/bootstrap-tokens",
+        Some(json!({"zone": "Zone A"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

@@ -16,6 +16,7 @@ pub struct Model {
     pub revoked: bool,
     pub revoked_at: Option<DateTime>,
     pub role: String,
+    pub zone: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

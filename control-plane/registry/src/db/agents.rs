@@ -29,6 +29,7 @@ pub struct Registration {
     pub os_type: String,
     pub os_version: String,
     pub architecture: String,
+    pub zone: Option<String>,
     pub tags: Option<serde_json::Value>,
 }
 
@@ -86,6 +87,7 @@ pub async fn update_registration(
             os_type: Set(registration.os_type),
             os_version: Set(registration.os_version),
             architecture: Set(registration.architecture),
+            zone: registration.zone.map_or(NotSet, Set),
             status: Set("Online".to_string()),
             registered_at: Set(now),
             last_heartbeat: Set(Some(now)),
@@ -107,6 +109,7 @@ pub async fn create(db: &DatabaseConnection, agent: NewAgent) -> Result<agents::
         os_type: Set(agent.registration.os_type),
         os_version: Set(agent.registration.os_version),
         architecture: Set(agent.registration.architecture),
+        zone: agent.registration.zone.map_or(NotSet, Set),
         status: Set("Online".to_string()),
         last_heartbeat: Set(Some(now)),
         registered_at: Set(now),

@@ -407,7 +407,14 @@ async fn registered_master(state: &registry::server::AppState) -> Victim {
 async fn worker_bootstrap_token(state: &registry::server::AppState) -> String {
     state
         .bootstrap_token_manager
-        .create(None, "test".to_string(), 1, 5, "worker".to_string())
+        .create(
+            None,
+            "test".to_string(),
+            1,
+            5,
+            "worker".to_string(),
+            Some("zone-a".to_string()),
+        )
         .await
         .unwrap()
         .token
@@ -425,13 +432,12 @@ async fn register(app: &axum::Router, body: serde_json::Value) -> (StatusCode, s
     .await
 }
 
-async fn role_of(state: &registry::server::AppState, agent_id: Uuid) -> String {
+async fn stored_agent(state: &registry::server::AppState, agent_id: Uuid) -> entity::agents::Model {
     entity::agents::Entity::find_by_id(agent_id)
         .one(&state.db)
         .await
         .unwrap()
         .unwrap()
-        .role
 }
 
 #[tokio::test]
@@ -448,7 +454,9 @@ async fn bootstrap_registration_with_foreign_machine_id_does_not_take_over_the_a
     assert_eq!(status, StatusCode::OK);
     let new_id: Uuid = response["agent_id"].as_str().unwrap().parse().unwrap();
     assert_ne!(new_id, victim.id);
-    assert_eq!(role_of(&state, victim.id).await, "master");
+    assert_eq!(stored_agent(&state, new_id).await.zone, "zone-a");
+    assert_eq!(stored_agent(&state, victim.id).await.zone, "default");
+    assert_eq!(stored_agent(&state, victim.id).await.role, "master");
     assert_eq!(
         state.api_key_manager.validate_key(&victim.api_key).await,
         Ok(victim.id)
@@ -469,7 +477,8 @@ async fn bootstrap_registration_proving_the_certificate_key_reregisters_without_
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(response["agent_id"], victim.id.to_string());
-    assert_eq!(role_of(&state, victim.id).await, "master");
+    assert_eq!(stored_agent(&state, victim.id).await.zone, "zone-a");
+    assert_eq!(stored_agent(&state, victim.id).await.role, "master");
     assert!(state
         .api_key_manager
         .validate_key(&victim.api_key)
@@ -499,6 +508,7 @@ async fn failed_registration_releases_the_management_ip() {
                 allow_reregister: false,
                 proven_agent_id: None,
                 role: "worker".to_string(),
+                zone: None,
                 machine_id: None,
             },
             &ipam,

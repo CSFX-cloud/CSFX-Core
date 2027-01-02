@@ -47,11 +47,11 @@ pub async fn register_agent(
     State(state): State<AppState>,
     Json(request): Json<RegisterRequest>,
 ) -> Result<Json<RegisterResponse>, ApiError> {
-    let (agent_id, allow_reregister, role) =
+    let (agent_id, allow_reregister, role, zone) =
         if crate::services::bootstrap_tokens::BootstrapTokenManager::is_bootstrap_token(
             &request.registration_token,
         ) {
-            let role = state
+            let token = state
                 .bootstrap_token_manager
                 .validate_and_use(&request.registration_token)
                 .await
@@ -61,7 +61,7 @@ pub async fn register_agent(
                         format!("Invalid bootstrap token: {}", e),
                     )
                 })?;
-            (uuid::Uuid::new_v4(), true, role)
+            (uuid::Uuid::new_v4(), true, token.role, token.zone)
         } else {
             let token_data = match state
                 .token_manager
@@ -101,6 +101,7 @@ pub async fn register_agent(
                 token_data.agent_id,
                 false,
                 crate::services::bootstrap_tokens::ROLE_WORKER.to_string(),
+                None,
             )
         };
 
@@ -123,6 +124,7 @@ pub async fn register_agent(
                 allow_reregister,
                 proven_agent_id,
                 role,
+                zone,
                 machine_id: request.machine_id,
             },
             &state.mgmt_ipam,

@@ -15,6 +15,7 @@ pub struct NewBootstrapToken {
     pub ttl_hours: i64,
     pub max_uses: i32,
     pub role: String,
+    pub zone: Option<String>,
 }
 
 pub async fn issue(
@@ -35,6 +36,7 @@ pub async fn issue(
         revoked: Set(false),
         revoked_at: Set(None),
         role: Set(request.role),
+        zone: Set(request.zone),
     }
     .insert(db)
     .await?;
