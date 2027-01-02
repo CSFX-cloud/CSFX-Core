@@ -1,4 +1,5 @@
 pub mod agent_auth;
+pub mod agent_metrics;
 pub mod bootstrap_tokens;
 pub mod ceph_settings;
 pub mod db;
