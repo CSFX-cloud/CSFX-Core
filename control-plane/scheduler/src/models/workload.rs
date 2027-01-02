@@ -94,8 +94,8 @@ pub enum RuntimeClass {
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TopologySpread {
-    #[default]
     None,
+    #[default]
     Soft,
     Hard,
 }
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(RestartPolicy::from_name("sometimes"), RestartPolicy::Always);
         assert_eq!(RuntimeClass::from_name("docker"), RuntimeClass::Firecracker);
         assert_eq!(DesiredState::from_name("paused"), DesiredState::Running);
-        assert_eq!(TopologySpread::from_name("loose"), TopologySpread::None);
+        assert_eq!(TopologySpread::from_name("loose"), TopologySpread::Soft);
     }
 
     #[test]
