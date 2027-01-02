@@ -3,29 +3,30 @@ use chrono::Utc;
 use entity::entities::{agents, volumes, workloads};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    Set,
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect, Set,
 };
+use std::collections::HashSet;
 use uuid::Uuid;
 
-pub async fn transition_agent_status(
+pub async fn transition_agents(
     db: &DatabaseConnection,
-    agent_id: Uuid,
+    agent_ids: &[Uuid],
     from: &str,
     to: &str,
-) -> Result<bool> {
-    let result = agents::Entity::update_many()
+) -> Result<Vec<agents::Model>> {
+    if agent_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(agents::Entity::update_many()
         .col_expr(agents::Column::Status, Expr::value(to))
         .col_expr(
             agents::Column::UpdatedAt,
             Expr::value(Utc::now().naive_utc()),
         )
-        .filter(agents::Column::Id.eq(agent_id))
+        .filter(agents::Column::Id.is_in(agent_ids.iter().copied()))
         .filter(agents::Column::Status.eq(from))
-        .exec(db)
-        .await?;
-
-    Ok(result.rows_affected == 1)
+        .exec_with_returning(db)
+        .await?)
 }
 
 pub async fn set_maintenance(
@@ -134,18 +135,30 @@ pub async fn count_silent_and_fleet(
     Ok((silent as u64, fleet.len() as u64))
 }
 
-pub async fn has_active_assignments(db: &DatabaseConnection, agent_id: Uuid) -> Result<bool> {
-    let workload_count = workloads::Entity::find()
-        .filter(workloads::Column::AssignedAgentId.eq(agent_id))
+pub async fn with_active_assignments(
+    db: &DatabaseConnection,
+    agent_ids: &[Uuid],
+) -> Result<HashSet<Uuid>> {
+    let mut assigned: HashSet<Uuid> = workloads::Entity::find()
+        .select_only()
+        .column(workloads::Column::AssignedAgentId)
+        .distinct()
+        .filter(workloads::Column::AssignedAgentId.is_in(agent_ids.iter().copied()))
         .filter(workloads::Column::Status.is_in(shared::workload_status::ACTIVE_STATUSES))
-        .count(db)
-        .await?;
-    if workload_count > 0 {
-        return Ok(true);
-    }
-    let volume_count = volumes::Entity::find()
-        .filter(volumes::Column::AttachedToAgent.eq(agent_id))
-        .count(db)
-        .await?;
-    Ok(volume_count > 0)
+        .into_tuple::<Uuid>()
+        .all(db)
+        .await?
+        .into_iter()
+        .collect();
+    assigned.extend(
+        volumes::Entity::find()
+            .select_only()
+            .column(volumes::Column::AttachedToAgent)
+            .distinct()
+            .filter(volumes::Column::AttachedToAgent.is_in(agent_ids.iter().copied()))
+            .into_tuple::<Uuid>()
+            .all(db)
+            .await?,
+    );
+    Ok(assigned)
 }

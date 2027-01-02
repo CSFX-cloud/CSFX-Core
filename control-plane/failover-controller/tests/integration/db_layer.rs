@@ -31,27 +31,23 @@ async fn stale_agents_split_into_degraded_and_offline() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn transition_agent_status_is_conditional() {
+async fn transition_agents_is_conditional() {
     let _guard = STALE_LOCK.lock().await;
     let db = database().await;
     let agent = insert_agent(&db, "Online", Some(1000), None).await;
-    assert!(
-        !agents::transition_agent_status(&db, agent.id, "Degraded", "Offline")
-            .await
-            .unwrap()
-    );
-    assert!(
-        agents::transition_agent_status(&db, agent.id, "Online", "Offline")
-            .await
-            .unwrap()
-    );
+    let returned = insert_agent(&db, "Degraded", Some(0), None).await;
+    let ids = [agent.id, returned.id, Uuid::new_v4()];
+    let moved = agents::transition_agents(&db, &ids, "Online", "Offline")
+        .await
+        .unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].id, agent.id);
+    assert!(agents::transition_agents(&db, &[], "Online", "Offline")
+        .await
+        .unwrap()
+        .is_empty());
     let (_, offline) = agents::get_stale_agents(&db, 50, 300).await.unwrap();
     assert!(offline.iter().any(|candidate| candidate.id == agent.id));
-    assert!(
-        !agents::transition_agent_status(&db, Uuid::new_v4(), "Online", "Offline")
-            .await
-            .unwrap()
-    );
     let (silent, fleet) = agents::count_silent_and_fleet(&db, 50).await.unwrap();
     assert!(fleet >= 1 && silent <= fleet);
 }
@@ -61,15 +57,23 @@ async fn transition_agent_status_is_conditional() {
 async fn active_assignments_follow_workload_status() {
     let db = database().await;
     let agent = insert_agent(&db, "Online", Some(0), None).await;
-    assert!(!agents::has_active_assignments(&db, agent.id).await.unwrap());
+    let idle = insert_agent(&db, "Online", Some(0), None).await;
+    let ids = [agent.id, idle.id];
     let spec = WorkloadSpec {
         status: "stopped",
         ..Default::default()
     };
     insert_workload(&db, agent.id, spec).await;
-    assert!(!agents::has_active_assignments(&db, agent.id).await.unwrap());
+    assert!(agents::with_active_assignments(&db, &ids)
+        .await
+        .unwrap()
+        .is_empty());
     insert_workload(&db, agent.id, WorkloadSpec::default()).await;
-    assert!(agents::has_active_assignments(&db, agent.id).await.unwrap());
+    insert_workload(&db, agent.id, WorkloadSpec::default()).await;
+    assert_eq!(
+        agents::with_active_assignments(&db, &ids).await.unwrap(),
+        [agent.id].into()
+    );
 }
 
 #[tokio::test]
