@@ -12,7 +12,7 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .expect("failed to build dashboard proxy client")
+        .expect("failed to build proxy client")
 });
 
 const HOP_BY_HOP: [HeaderName; 6] = [
@@ -44,7 +44,13 @@ fn forwarded_origin_headers(headers: &HeaderMap, forwarded: &mut HeaderMap) {
     }
 }
 
-pub async fn forward(base_url: String, request: Request) -> Response {
+pub async fn forward_dashboard(base_url: String, request: Request) -> Response {
+    let mut response = forward(&base_url, request).await;
+    mark_dashboard(&mut response);
+    response
+}
+
+pub async fn forward(base_url: &str, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     let path_and_query = parts
         .uri
@@ -64,7 +70,7 @@ pub async fn forward(base_url: String, request: Request) -> Response {
     match upstream {
         Ok(reply) => relay(reply),
         Err(error) => {
-            tracing::error!(error = %error, url = %url, "dashboard upstream unavailable");
+            tracing::error!(error = %error, url = %url, "proxied upstream unavailable");
             StatusCode::BAD_GATEWAY.into_response()
         }
     }
@@ -76,7 +82,6 @@ fn relay(reply: reqwest::Response) -> Response {
     let mut response = Response::new(Body::from_stream(reply.bytes_stream()));
     *response.status_mut() = status;
     *response.headers_mut() = headers;
-    mark_dashboard(&mut response);
     response
 }
 
@@ -125,7 +130,7 @@ mod tests {
             .body(Body::empty())
             .unwrap();
 
-        let response = forward(base_url, request).await;
+        let response = forward_dashboard(base_url, request).await;
 
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(
@@ -142,7 +147,7 @@ mod tests {
     async fn answers_bad_gateway_when_the_dashboard_is_down() {
         install_crypto_provider();
         let request = Request::builder().uri("/").body(Body::empty()).unwrap();
-        let response = forward("http://127.0.0.1:1".to_string(), request).await;
+        let response = forward_dashboard("http://127.0.0.1:1".to_string(), request).await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
     }
 }

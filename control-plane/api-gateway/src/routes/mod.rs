@@ -62,6 +62,7 @@ pub mod s3_proxy;
 pub mod services;
 pub mod settings;
 pub mod setup;
+pub mod site_registry;
 pub mod site_usage;
 pub mod sites;
 pub mod ssh_access;
@@ -210,6 +211,7 @@ pub fn create_router(state: AppState) -> Router<AppState> {
 
     let agent_unmetered_router = Router::new()
         .merge(agents::agents_unmetered_routes())
+        .merge(site_registry::site_registry_routes())
         .merge(ceph_storage::ceph_agent_routes())
         .merge(agent_logs::agent_logs_routes())
         .merge(resource_group_agent::resource_groups_agent_routes())
@@ -294,7 +296,9 @@ pub fn create_router(state: AppState) -> Router<AppState> {
         .layer(GovernorLayer::new(object_governor_config))
         .with_state(state.clone());
     let router = match std::env::var("APP_URL") {
-        Ok(app_url) => router.fallback(move |request| app_proxy::forward(app_url.clone(), request)),
+        Ok(app_url) => {
+            router.fallback(move |request| app_proxy::forward_dashboard(app_url.clone(), request))
+        }
         Err(_) => router.fallback_service(static_service()),
     };
     let router = router

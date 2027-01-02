@@ -3,7 +3,7 @@ pub mod history;
 pub mod jobs;
 pub mod listener;
 pub mod metrics;
-mod nodes;
+pub mod nodes;
 pub mod quota;
 pub mod request;
 pub mod rotation;

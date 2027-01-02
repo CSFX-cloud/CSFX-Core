@@ -104,6 +104,11 @@ struct PrefixRequest {
 }
 
 #[derive(Deserialize)]
+struct PullTokenRequest {
+    repository: String,
+}
+
+#[derive(Deserialize)]
 struct DeleteTagRequest {
     prefix: String,
     repository: String,
@@ -124,6 +129,19 @@ async fn registry_images_handler(
     require_admin(&builds, &headers)?;
     let images = registry_client(&builds)?.images(&request.prefix).await?;
     Ok(Json(json!({ "repositories": images })))
+}
+
+async fn registry_pull_token_handler(
+    State(builds): State<Arc<Builds>>,
+    headers: HeaderMap,
+    Json(request): Json<PullTokenRequest>,
+) -> Result<Json<Value>, ServiceError> {
+    require_admin(&builds, &headers)?;
+    if request.repository.is_empty() {
+        return Err(ServiceError::Invalid("repository is missing".to_string()));
+    }
+    let token = registry_client(&builds)?.pull_token(&request.repository)?;
+    Ok(Json(json!({ "token": token })))
 }
 
 async fn registry_delete_tag_handler(
@@ -201,6 +219,10 @@ pub fn control_router(builds: Arc<Builds>) -> Router {
         .route("/internal/sites/{id}/reconcile", post(reconcile_handler))
         .route("/internal/sites/{id}/purge", post(purge_handler))
         .route("/internal/registries/images", post(registry_images_handler))
+        .route(
+            "/internal/registries/pull-token",
+            post(registry_pull_token_handler),
+        )
         .route(
             "/internal/registries/delete-tag",
             post(registry_delete_tag_handler),

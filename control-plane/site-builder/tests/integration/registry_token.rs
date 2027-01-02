@@ -4,7 +4,7 @@ use axum::http::{Method, StatusCode};
 use axum::Router;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::Utc;
-use entity::{agent_api_keys, agents, image_registries, image_registry_tokens};
+use entity::{image_registries, image_registry_tokens};
 use ring::digest;
 use sea_orm::{ActiveModelTrait, DatabaseConnection, Set};
 use serde_json::Value;
@@ -46,7 +46,7 @@ async fn token_call(app: &Router, user: &str, password: &str, query: &str) -> (S
     )
 }
 
-fn granted(response: &Value) -> Value {
+pub fn granted(response: &Value) -> Value {
     let token = response["token"].as_str().unwrap();
     let payload = token.split('.').nth(1).unwrap();
     let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -75,6 +75,11 @@ async fn missing_or_malformed_credentials_are_unauthorized() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(
         token_call(&app, "stranger", "x", "").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let agent_key = Uuid::new_v4().to_string();
+    assert_eq!(
+        token_call(&app, "agent", &agent_key, "").await.0,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
@@ -115,57 +120,6 @@ async fn finished_deployments_cannot_authenticate() {
     let password = deployment_token(SECRET, deployment.id);
     assert_eq!(
         token_call(&app, &user, &password, "").await.0,
-        StatusCode::UNAUTHORIZED
-    );
-}
-
-#[tokio::test]
-#[ignore = "requires postgres via DATABASE_URL"]
-async fn agent_keys_receive_pull_access() {
-    let (app, db) = app().await;
-    let key = unique("agent-key");
-    let transaction = relaxed(&db).await;
-    let agent_id = Uuid::new_v4();
-    let now = Utc::now().naive_utc();
-    agents::ActiveModel {
-        id: Set(agent_id),
-        name: Set(unique("agent")),
-        hostname: Set(unique("host")),
-        agent_version: Set("test".to_string()),
-        os_type: Set("linux".to_string()),
-        os_version: Set("test".to_string()),
-        architecture: Set("x86_64".to_string()),
-        status: Set("Online".to_string()),
-        registered_at: Set(now),
-        kvm_capable: Set(false),
-        cordoned: Set(false),
-        role: Set("worker".to_string()),
-        cpu_overcommit_ratio: Set(1.0),
-        memory_overcommit_ratio: Set(1.0),
-        disk_overcommit_ratio: Set(1.0),
-        ..Default::default()
-    }
-    .insert(&transaction)
-    .await
-    .unwrap();
-    agent_api_keys::ActiveModel {
-        id: Set(Uuid::new_v4()),
-        agent_id: Set(agent_id),
-        key_hash: Set(sha256_hex(&key)),
-        created_at: Set(Utc::now().naive_utc()),
-        last_used_at: Set(None),
-        is_active: Set(true),
-    }
-    .insert(&transaction)
-    .await
-    .unwrap();
-    transaction.commit().await.unwrap();
-    let (status, body) =
-        token_call(&app, "agent", &key, "scope=repository:any/app:pull,push").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(granted(&body)[0]["actions"], serde_json::json!(["pull"]));
-    assert_eq!(
-        token_call(&app, "agent", "unknown", "").await.0,
         StatusCode::UNAUTHORIZED
     );
 }

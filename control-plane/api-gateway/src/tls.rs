@@ -65,6 +65,12 @@ fn subject_names() -> SubjectNames {
     if let Some(primary_ip) = detect_primary_ip() {
         append_san(&mut san_hosts, &primary_ip.to_string());
     }
+    for endpoint in shared::images::configured_registry_endpoints() {
+        let host = endpoint
+            .rsplit_once(':')
+            .map_or(endpoint.as_str(), |(host, _)| host);
+        append_san(&mut san_hosts, host);
+    }
     let zone = crate::dns_sync::zone_from_env();
     for hostname in crate::dns_sync::reserved_hostnames(&zone) {
         append_san(&mut san_hosts, &hostname);

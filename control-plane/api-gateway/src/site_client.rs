@@ -37,6 +37,10 @@ impl SiteBuilder {
         })
     }
 
+    pub fn base_url(&self) -> &str {
+        &self.base
+    }
+
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value, SiteBuilderError> {
         let response = self
             .client

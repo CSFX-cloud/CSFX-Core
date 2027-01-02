@@ -77,7 +77,7 @@ pub async fn run(gateway_url: String, join_ticket: Option<join::JoinTicket>) -> 
 
     let rg_dns = Arc::new(RgDnsRegistry::new());
     let local_state = Arc::new(local_state::LocalState::open(local_state::STATE_FILE));
-    let runtimes = build_runtimes(&wg_identity, &local_state, &rg_dns, &gateway_url, &api_key);
+    let runtimes = build_runtimes(&wg_identity, &local_state, &rg_dns, &api_client);
     let workloads = WorkloadTable::default();
     let functions = crate::functions::start(runtimes.firecracker.clone());
 
@@ -152,15 +152,14 @@ fn build_runtimes(
     wg_identity: &wg_identity::WgIdentity,
     local_state: &Arc<local_state::LocalState>,
     rg_dns: &Arc<RgDnsRegistry>,
-    gateway_url: &str,
-    api_key: &str,
+    api_client: &Arc<client::ApiClient>,
 ) -> Runtimes {
     Runtimes {
         firecracker: Arc::new(firecracker::runtime::FirecrackerRuntime::new(
             wg_identity.private_key_b64.clone(),
             Arc::clone(local_state),
             Arc::clone(rg_dns),
-            firecracker::site_registry::SiteRegistry::from_gateway(gateway_url, api_key),
+            firecracker::site_registry::SiteRegistry::from_gateway(Arc::clone(api_client)),
         )),
         qemu: Arc::new(qemu::runtime::QemuRuntime::new(
             wg_identity.private_key_b64.clone(),

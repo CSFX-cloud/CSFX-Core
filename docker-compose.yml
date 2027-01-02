@@ -161,6 +161,7 @@ services:
     environment:
       CSFX_ENV_ENCRYPTION_KEY: ${CSFX_ENV_ENCRYPTION_KEY:-5c1f0a7e93b24d68a0e4c7b19d3f82a65e0b4c9d17a8f36e2b5d90c4a7e1f368}
       DATABASE_URL: postgres://${POSTGRES_USER:-csfx_user}:${POSTGRES_PASSWORD:-csfx_password}@postgres:5432/${POSTGRES_DB:-csfx_core}
+      LISTEN_ADDR: "0.0.0.0"
       SITE_BUILDER_PORT: "8007"
       SITE_EDGE_PORT: "8008"
       RUST_LOG: ${RUST_LOG:-debug}

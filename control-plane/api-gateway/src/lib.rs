@@ -31,6 +31,8 @@ pub mod client_certificate;
 pub mod prune;
 pub mod rbac_service;
 pub mod recovery;
+pub mod registry_access;
+pub mod registry_tunnel;
 pub mod role_grants;
 pub mod routes;
 pub mod secret_rotation;

@@ -484,3 +484,21 @@ async fn only_the_cluster_ca_download_accepts_an_unknown_certificate() {
     assert!(refused.unwrap_err().is_connect());
     assert_eq!(fetch_unverified_cluster_ca(&url).await.unwrap(), "PEM");
 }
+
+#[tokio::test]
+async fn registry_tokens_are_requested_per_repository() {
+    let client = serve(Router::new().route(
+        "/api/agents/self/registry-token",
+        post(
+            |headers: HeaderMap, Json(body): Json<serde_json::Value>| async move {
+                assert_eq!(headers["X-API-Key"], "k");
+                Json(json!({ "token": format!("for {}", body["repository"].as_str().unwrap()) }))
+            },
+        ),
+    ))
+    .await;
+    let token = client.fetch_registry_token("rg-1/main/app").await.unwrap();
+    assert_eq!(token, "for rg-1/main/app");
+    let refused = failing_client().await.fetch_registry_token("x").await;
+    assert!(refused.is_err());
+}

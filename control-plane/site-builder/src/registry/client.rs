@@ -68,19 +68,16 @@ impl RegistryClient {
         keys: Arc<RegistryKeys>,
     ) -> Result<Self, ServiceError> {
         Ok(Self {
-            http: Client::builder()
-                .timeout(REQUEST_TIMEOUT)
-                .build()
-                .map_err(failure)?,
+            http: shared::http::internal_client(REQUEST_TIMEOUT),
             base: base_url(registry, insecure),
             keys,
         })
     }
 
-    fn catalog_token(&self) -> Result<String, ServiceError> {
+    pub fn pull_token(&self, repository: &str) -> Result<String, ServiceError> {
         let access = vec![AccessEntry {
             kind: "repository".to_string(),
-            name: String::new(),
+            name: repository.to_string(),
             actions: vec!["pull".to_string()],
         }];
         sign(&self.keys, SERVICE_ACCOUNT.to_string(), access)
@@ -164,7 +161,7 @@ impl RegistryClient {
         let response = self
             .http
             .get(format!("{}/v2/_catalog?n={CATALOG_PAGE_SIZE}", self.base))
-            .bearer_auth(self.catalog_token()?)
+            .bearer_auth(self.pull_token("")?)
             .send()
             .await
             .map_err(failure)?;

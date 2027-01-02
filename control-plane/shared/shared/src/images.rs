@@ -49,8 +49,28 @@ fn is_host_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')
 }
 
+fn group_namespace(resource_group_id: uuid::Uuid) -> String {
+    format!("rg-{}/", resource_group_id.simple())
+}
+
 pub fn registry_prefix(resource_group_id: uuid::Uuid, registry_name: &str) -> String {
-    format!("rg-{}/{registry_name}/", resource_group_id.simple())
+    format!("{}{registry_name}/", group_namespace(resource_group_id))
+}
+
+pub fn site_registry_repository(
+    image: &str,
+    resource_group_id: Option<uuid::Uuid>,
+) -> Option<&str> {
+    let (host, path) = image.trim().split_once('/')?;
+    let path = path.split_once('@').map_or(path, |(path, _)| path);
+    let name_start = path.rfind('/').map_or(0, |index| index + 1);
+    let repository = match path[name_start..].find(':') {
+        Some(offset) => &path[..name_start + offset],
+        None => path,
+    };
+    let own_namespace =
+        resource_group_id.is_some_and(|id| repository.starts_with(&group_namespace(id)));
+    (host.eq_ignore_ascii_case(SITE_IMAGE_HOST) || own_namespace).then_some(repository)
 }
 
 pub fn repository_path(prefix: &str, relative: &str) -> Option<String> {
@@ -70,6 +90,36 @@ pub fn repository_path(prefix: &str, relative: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_repositories_are_read_without_tag_and_digest() {
+        let group = uuid::Uuid::from_u128(0xabc);
+        let own = format!("rg-{}/main/app", group.simple());
+        for image in [
+            format!("sites.csfx.invalid/{own}:1"),
+            format!("10.0.0.5:5060/{own}"),
+            format!("10.0.0.5:5060/{own}:1@sha256:{}", "0".repeat(64)),
+        ] {
+            let repository = site_registry_repository(&image, Some(group));
+            assert_eq!(repository, Some(own.as_str()), "{image}");
+        }
+        assert_eq!(
+            site_registry_repository("sites.csfx.invalid/site:12345678", None),
+            Some("site")
+        );
+    }
+
+    #[test]
+    fn other_hosts_only_count_inside_the_own_group_namespace() {
+        let group = uuid::Uuid::from_u128(0xabc);
+        let foreign = format!(
+            "evil.example/rg-{}/main/app:1",
+            uuid::Uuid::from_u128(0xdef).simple()
+        );
+        for image in [foreign.as_str(), "evil.example/site:1", "nginx:1"] {
+            assert_eq!(site_registry_repository(image, Some(group)), None);
+        }
+    }
 
     #[test]
     fn site_image_hosts_are_detected_in_any_spelling() {

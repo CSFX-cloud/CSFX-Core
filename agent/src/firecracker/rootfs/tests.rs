@@ -3,6 +3,7 @@ use super::layers::*;
 use super::ownership::Ownership;
 use super::runtime_spec::*;
 use super::*;
+use crate::firecracker::site_registry::tests::registry_at;
 use oci_spec::runtime::Capability;
 use std::convert::Infallible;
 use std::io::Write;
@@ -27,37 +28,34 @@ fn docker_hub_images_are_routed_through_the_mirror() {
 
 #[test]
 fn site_images_resolve_to_the_site_registry_even_with_a_mirror() {
-    let site = SiteRegistry::from_gateway("https://10.0.0.5:8000", "key").unwrap();
+    let site = registry_at("https://10.0.0.5:8000");
     let image = "sites.csfx.invalid/abc:12345678";
     let resolved = resolve_reference(image, Some("localhost:5050"), Some(&site)).unwrap();
     assert_eq!(resolved.reference.whole(), "10.0.0.5:5060/abc:12345678");
-    assert!(matches!(
-        auth_for(resolved.use_site_credentials, Some(&site)),
-        RegistryAuth::Basic(user, _) if user == "agent"
-    ));
+    assert!(resolved.use_site_credentials);
     assert!(resolve_reference(image, None, None).is_err());
 }
 
-#[test]
-fn credentials_are_never_sent_to_other_registries() {
-    let site = SiteRegistry::from_gateway("https://10.0.0.5:8000", "key").unwrap();
+#[tokio::test]
+async fn credentials_are_never_sent_to_other_registries() {
+    let site = registry_at("https://10.0.0.5:8000");
     let other = resolve_reference("ghcr.io/org/app:1", None, Some(&site)).unwrap();
     assert!(matches!(
-        auth_for(other.use_site_credentials, Some(&site)),
-        RegistryAuth::Anonymous
+        auth_for(&other, Some(&site)).await,
+        Ok(RegistryAuth::Anonymous)
     ));
 }
 
 #[test]
 fn group_repositories_on_the_site_registry_keep_their_credentials() {
-    let site = SiteRegistry::from_gateway("https://10.0.0.5:8000", "key").unwrap();
+    let site = registry_at("https://10.0.0.5:8000");
     let resolved = resolve_reference("10.0.0.5:5060/rg-abc/main/app:1", None, Some(&site)).unwrap();
     assert!(resolved.use_site_credentials);
 }
 
 #[test]
 fn site_repositories_cannot_be_referenced_directly() {
-    let site = SiteRegistry::from_gateway("https://10.0.0.5:8000", "key").unwrap();
+    let site = registry_at("https://10.0.0.5:8000");
     for image in [
         "10.0.0.5:5060/00000000-0000-0000-0000-000000000000:1",
         "10.0.0.5:5060/abc@sha256:0000000000000000000000000000000000000000000000000000000000000000",

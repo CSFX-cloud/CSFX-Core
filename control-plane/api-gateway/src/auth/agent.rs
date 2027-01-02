@@ -157,6 +157,11 @@ mod tests {
     }
 
     #[test]
+    fn client_certificates_are_required_by_default() {
+        assert!(certificate_required());
+    }
+
+    #[test]
     fn missing_header_is_accepted_for_old_agents() {
         assert!(check_protocol(&headers(None)).is_ok());
     }
