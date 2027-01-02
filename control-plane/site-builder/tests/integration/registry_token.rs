@@ -77,8 +77,9 @@ async fn missing_or_malformed_credentials_are_unauthorized() {
         token_call(&app, "stranger", "x", "").await.0,
         StatusCode::UNAUTHORIZED
     );
+    let agent_key = Uuid::new_v4().to_string();
     assert_eq!(
-        token_call(&app, "agent", "any-agent-key", "").await.0,
+        token_call(&app, "agent", &agent_key, "").await.0,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
