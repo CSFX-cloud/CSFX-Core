@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
-use super::planner::{self, NodeView, OsdAdjustment};
+use super::planner::{self, MonChange, NodeView, OsdAdjustment};
 use super::{helper, keys, store};
 use crate::ceph::core::CephConfig;
 use crate::ceph::ops::init_ceph_with;
@@ -23,6 +23,7 @@ const MANAGED_REPLICATION: u32 = 3;
 
 pub async fn run(db: DatabaseConnection, service: Arc<VolumeService>, leader: LeaderLease) {
     let mut tick = tokio::time::interval(INTERVAL);
+    let mut attached_mons = Vec::new();
     loop {
         tick.tick().await;
         if leader.is_leader() {
@@ -33,13 +34,11 @@ pub async fn run(db: DatabaseConnection, service: Arc<VolumeService>, leader: Le
                 );
             }
         }
-        if service.ceph().is_none() {
-            if let Err(e) = attach_client(&db, &service).await {
-                log_warn!(
-                    "ceph_cluster",
-                    &format!("Ceph client not attached err={e:#}")
-                );
-            }
+        if let Err(e) = attach_client(&db, &service, &mut attached_mons).await {
+            log_warn!(
+                "ceph_cluster",
+                &format!("Ceph client not attached err={e:#}")
+            );
         }
     }
 }
@@ -52,11 +51,11 @@ async fn reconcile(db: &DatabaseConnection) -> Result<()> {
         return activate(db, &nodes, cap).await;
     }
 
-    store::assign_mons(db, &planner::mons_to_add(&nodes)).await?;
     let status = helper::status().await?;
     if status.quorum_names.is_empty() {
         return Ok(());
     }
+    adjust_mons(db, &nodes, &status.quorum_names).await?;
     forget_departed(&nodes).await?;
     for node in &nodes {
         if let Err(e) = maintain_osd(db, node, cap).await {
@@ -75,12 +74,33 @@ async fn reconcile(db: &DatabaseConnection) -> Result<()> {
     Ok(())
 }
 
+async fn adjust_mons(db: &DatabaseConnection, nodes: &[NodeView], quorum: &[String]) -> Result<()> {
+    match planner::mon_change(nodes, quorum) {
+        None => {}
+        Some(MonChange::Add(agent_id)) => {
+            store::assign_mons(db, &[agent_id]).await?;
+            log_info!(
+                "ceph_cluster",
+                &format!("Monitor assigned agent_id={agent_id}")
+            );
+        }
+        Some(MonChange::Retire(agent_id)) => {
+            store::retire_mon(db, agent_id).await?;
+            log_info!(
+                "ceph_cluster",
+                &format!("Retiring monitor to balance zones agent_id={agent_id}")
+            );
+        }
+    }
+    Ok(())
+}
+
 async fn activate(db: &DatabaseConnection, nodes: &[NodeView], cap: Option<u64>) -> Result<()> {
     if !planner::should_activate(nodes, cap) {
         return Ok(());
     }
     let fsid = helper::fsid().await?;
-    store::assign_mons(db, &planner::mons_to_add(nodes)).await?;
+    store::assign_mons(db, &planner::wanted_mons(nodes)).await?;
     store::set_phase(db, store::PHASE_BOOTSTRAPPING, Some(fsid.clone())).await?;
     log_info!(
         "ceph_cluster",
@@ -185,21 +205,29 @@ async fn drain(db: &DatabaseConnection, node: &NodeView, osd_id: u32) -> Result<
     Ok(())
 }
 
-async fn attach_client(db: &DatabaseConnection, service: &VolumeService) -> Result<()> {
+async fn attach_client(
+    db: &DatabaseConnection,
+    service: &VolumeService,
+    attached_mons: &mut Vec<String>,
+) -> Result<()> {
     if store::cluster(db).await?.phase != store::PHASE_ACTIVE {
         return Ok(());
     }
     let ips = store::tunnel_ips(db).await?;
-    let mon_hosts: Vec<String> = store::nodes(db)
+    let mut mon_hosts: Vec<String> = store::nodes(db)
         .await?
         .iter()
         .filter(|node| node.mon)
         .filter_map(|node| ips.get(&node.agent_id).cloned())
         .collect();
+    mon_hosts.sort();
+    if mon_hosts == *attached_mons {
+        return Ok(());
+    }
     let keyring_path = std::env::temp_dir().join(MANAGER_KEYRING);
     write_private(&keyring_path, &helper::manager_keyring().await?)?;
     let config = CephConfig {
-        mon_hosts,
+        mon_hosts: mon_hosts.clone(),
         keyring_path: Some(keyring_path.to_string_lossy().into_owned()),
         client_name: MANAGER_CLIENT.to_string(),
         default_pool: DEFAULT_POOL.to_string(),
@@ -207,6 +235,7 @@ async fn attach_client(db: &DatabaseConnection, service: &VolumeService) -> Resu
         default_replication: MANAGED_REPLICATION,
     };
     service.attach_ceph(Arc::new(init_ceph_with(config).await?));
+    *attached_mons = mon_hosts;
     log_info!(
         "ceph_cluster",
         "Volume manager attached to the managed ceph cluster"

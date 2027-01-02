@@ -120,6 +120,7 @@ pub async fn node_views(db: &impl ConnectionTrait) -> Result<Vec<NodeView>, DbEr
 fn node_view(node: &ceph_nodes::Model, agent: &agents::Model, now: NaiveDateTime) -> NodeView {
     NodeView {
         agent_id: node.agent_id,
+        zone: agent.zone.clone(),
         master: agent.role == ROLE_MASTER,
         online: agent.status == AGENT_ONLINE,
         fresh: now - node.reported_at <= REPORT_MAX_AGE,
@@ -146,6 +147,14 @@ pub async fn assign_mons(db: &impl ConnectionTrait, agent_ids: &[Uuid]) -> Resul
         .exec(db)
         .await
         .map(drop)
+}
+
+pub async fn retire_mon(db: &impl ConnectionTrait, agent_id: Uuid) -> Result<(), DbErr> {
+    let change = ceph_nodes::ActiveModel {
+        mon: Set(false),
+        ..Default::default()
+    };
+    update(db, agent_id, change).await
 }
 
 pub async fn assign_osd(
