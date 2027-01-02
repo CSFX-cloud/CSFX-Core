@@ -71,5 +71,5 @@
 </section>
 
 <CodeBlock filename="push an image" tag="shell" language="shell" code={usage} />
-<p class="cx-hint">The registry speaks plain http inside your network. Add {host} to the insecure registries of your docker client until TLS is set up.</p>
+<p class="cx-hint">The registry uses a certificate of the cluster CA. Save the <a class="cx-link" href="/api/setup/ca.crt" download="ca.crt">CA certificate</a> as /etc/docker/certs.d/{host}/ca.crt on every machine that runs docker login.</p>
 </div>
