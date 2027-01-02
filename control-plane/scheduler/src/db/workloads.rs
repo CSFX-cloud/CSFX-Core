@@ -1,6 +1,6 @@
 use chrono::Utc;
 use entity::entities::{services, workloads};
-use sea_orm::sea_query::{extension::postgres::PgExpr, Expr, Func, SimpleExpr};
+use sea_orm::sea_query::{extension::postgres::PgExpr, Expr, SimpleExpr};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait,
     DatabaseConnection, DbErr, EntityTrait, QueryFilter, Select,
@@ -14,7 +14,7 @@ pub use super::workload_env::redacted;
 use super::workload_env::{custom_error, masked_env, sealed_env};
 use crate::models::workload::{
     CreateWorkloadRequest, DesiredState, Named, RestartPolicy, RuntimeClass, UpdateWorkloadRequest,
-    VolumeUsage, WorkloadResponse, WorkloadStatus,
+    WorkloadResponse, WorkloadStatus,
 };
 use crate::services::rightsizing::{recommend_cpu_millicores, recommend_memory_bytes};
 use shared::pagination::{keyset_by_id, PageParams};
@@ -434,52 +434,6 @@ pub async fn clear_restart_request(
     Ok(())
 }
 
-pub async fn update_stats(
-    db: &DatabaseConnection,
-    workload_id: Uuid,
-    cpu_usage_percent: Option<f64>,
-    memory_usage_bytes: Option<i64>,
-    network_rx_bytes: Option<i64>,
-    network_tx_bytes: Option<i64>,
-    volume_usage: Option<Vec<VolumeUsage>>,
-) -> Result<(), DbErr> {
-    let volume_usage = volume_usage.and_then(|usage| serde_json::to_value(usage).ok());
-    patch(
-        db,
-        workload_id,
-        [
-            (
-                workloads::Column::CpuUsagePeakPercent,
-                peak_of(workloads::Column::CpuUsagePeakPercent, cpu_usage_percent),
-            ),
-            (
-                workloads::Column::MemoryUsagePeakBytes,
-                peak_of(workloads::Column::MemoryUsagePeakBytes, memory_usage_bytes),
-            ),
-            (
-                workloads::Column::CpuUsagePercent,
-                Expr::value(cpu_usage_percent),
-            ),
-            (
-                workloads::Column::MemoryUsageBytes,
-                Expr::value(memory_usage_bytes),
-            ),
-            (
-                workloads::Column::NetworkRxBytes,
-                Expr::value(network_rx_bytes),
-            ),
-            (
-                workloads::Column::NetworkTxBytes,
-                Expr::value(network_tx_bytes),
-            ),
-            (workloads::Column::VolumeUsage, Expr::value(volume_usage)),
-            (workloads::Column::StatsUpdatedAt, now()),
-        ],
-    )
-    .await?;
-    Ok(())
-}
-
 pub async fn delete(db: &DatabaseConnection, workload_id: Uuid) -> Result<(), DbErr> {
     let deleted = workloads::Entity::delete_many()
         .filter(workloads::Column::Id.eq(workload_id))
@@ -504,10 +458,6 @@ fn require(
 
 fn now() -> SimpleExpr {
     Expr::value(Utc::now().naive_utc())
-}
-
-fn peak_of(column: workloads::Column, sample: impl Into<sea_orm::Value>) -> SimpleExpr {
-    Func::greatest([Expr::col(column).into(), Expr::value(sample)]).into()
 }
 
 async fn patch(

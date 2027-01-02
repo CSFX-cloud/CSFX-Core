@@ -6,4 +6,5 @@ pub mod resource_groups;
 mod workload_env;
 pub mod workload_events;
 pub mod workload_stacks;
+pub mod workload_stats;
 pub mod workloads;

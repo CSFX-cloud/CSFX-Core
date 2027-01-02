@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::db::reported_status::ReportedStatus;
-use crate::models::workload::{Named, VolumeUsage, WorkloadStatus};
+use crate::models::workload::{Named, WorkloadStatsUpdate, WorkloadStatus};
 use crate::server::AppState;
 
 const MAX_REASON_CHARS: usize = 1000;
@@ -54,17 +54,6 @@ pub struct BatchStatusRequest {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct WorkloadStatsUpdate {
-    pub workload_id: Uuid,
-    pub cpu_usage_percent: Option<f64>,
-    pub memory_usage_bytes: Option<i64>,
-    pub network_rx_bytes: Option<i64>,
-    pub network_tx_bytes: Option<i64>,
-    #[serde(default)]
-    pub volume_usage: Option<Vec<VolumeUsage>>,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct BatchStatsRequest {
     pub agent_id: Uuid,
     pub stats: Vec<WorkloadStatsUpdate>,
@@ -105,27 +94,18 @@ pub async fn update_workload_stats(
     for update in &req.stats {
         if !owned.contains(&update.workload_id) {
             log_foreign_workload(req.agent_id, update.workload_id, "stats");
-            continue;
         }
-        if let Err(e) = crate::db::workloads::update_stats(
-            &state.db,
-            update.workload_id,
-            update.cpu_usage_percent,
-            update.memory_usage_bytes,
-            update.network_rx_bytes,
-            update.network_tx_bytes,
-            update.volume_usage.clone(),
-        )
-        .await
-        {
-            crate::log_warn!(
-                "internal",
-                &format!(
-                    "Failed to update workload stats workload_id={} err={}",
-                    update.workload_id, e
-                )
-            );
-        }
+    }
+    if let Err(e) =
+        crate::db::workload_stats::update_stats(&state.db, req.agent_id, &req.stats).await
+    {
+        crate::log_warn!(
+            "internal",
+            &format!(
+                "Failed to update workload stats agent_id={} err={}",
+                req.agent_id, e
+            )
+        );
     }
 
     StatusCode::NO_CONTENT

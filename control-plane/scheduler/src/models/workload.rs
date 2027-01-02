@@ -52,6 +52,17 @@ pub struct UsageEntry {
     pub bytes: i64,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorkloadStatsUpdate {
+    pub workload_id: Uuid,
+    pub cpu_usage_percent: Option<f64>,
+    pub memory_usage_bytes: Option<i64>,
+    pub network_rx_bytes: Option<i64>,
+    pub network_tx_bytes: Option<i64>,
+    #[serde(default)]
+    pub volume_usage: Option<Vec<VolumeUsage>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VolumeUsage {
     pub mount_path: String,
