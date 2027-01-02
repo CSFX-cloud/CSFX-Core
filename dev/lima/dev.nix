@@ -74,7 +74,11 @@ in
     {
       csfx-site-builder.serviceConfig.EnvironmentFile = lib.mkAfter [ "-/etc/csfx/site-dev.env" ];
       csfx-updater.enable = lib.mkForce false;
-      csfx-guest-init-link.serviceConfig.ExecStart = lib.mkForce "${pkgs.coreutils}/bin/install -m 0755 ${binDir}/csfx-guest-init /var/lib/csfx-agent/csfx-guest-init";
+      csfx-guest-init-link.serviceConfig = {
+        ExecStart = lib.mkForce "${pkgs.coreutils}/bin/install -m 0755 ${binDir}/csfx-guest-init /var/lib/csfx-agent/csfx-guest-init";
+        Restart = "on-failure";
+        RestartSec = 2;
+      };
       csfx-mgmt-up.serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --mgmt-up";
       csfx-master-join.serviceConfig.ExecStart = lib.mkForce "${binDir}/csfx-agent --join-master";
       csfx-agent.environment.CSFX_SSH_CONTROL = lib.mkForce "0";
