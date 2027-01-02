@@ -23,8 +23,8 @@ async fn failover_detaches_reschedules_and_records_event() {
 
     let calls = recorded_calls(agent.id);
     assert_eq!(calls.len(), 2);
-    assert!(calls[0].starts_with("detach-all"));
-    assert!(calls[1].starts_with("reschedule"));
+    assert!(calls[0].starts_with("reschedule"));
+    assert!(calls[1].starts_with("detach-all"));
     let event = events::find_open(&db, agent.id, "failover_complete")
         .await
         .unwrap()
@@ -34,9 +34,36 @@ async fn failover_detaches_reschedules_and_records_event() {
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
-async fn failover_fails_when_detach_is_rejected() {
+async fn failover_reschedules_volume_workloads_only_after_the_detach() {
     let db = database().await;
     let agent = insert_agent(&db, "Offline", Some(1000), None).await;
+    let with_volume = WorkloadSpec {
+        volume_mounts: Some(json!([{"volume_id": Uuid::new_v4()}])),
+        ..WorkloadSpec::default()
+    };
+    insert_workload(&db, agent.id, with_volume).await;
+    failover_service(db.clone())
+        .handle_failover(agent.id, || true)
+        .await
+        .unwrap();
+
+    let calls = recorded_calls(agent.id);
+    assert_eq!(calls.len(), 2);
+    assert!(calls[0].starts_with("detach-all"));
+    assert!(calls[1].starts_with("reschedule"));
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn failed_detach_still_moves_workloads_without_volumes() {
+    let db = database().await;
+    let agent = insert_agent(&db, "Offline", Some(1000), None).await;
+    insert_workload(&db, agent.id, WorkloadSpec::default()).await;
+    let with_volume = WorkloadSpec {
+        volume_mounts: Some(json!([{"volume_id": Uuid::new_v4()}])),
+        ..WorkloadSpec::default()
+    };
+    insert_workload(&db, agent.id, with_volume).await;
     set_plan(
         agent.id,
         Plan {
@@ -51,7 +78,10 @@ async fn failover_fails_when_detach_is_rejected() {
     assert!(error
         .to_string()
         .contains("volume detach request returned error"));
-    assert_eq!(recorded_calls(agent.id).len(), 1);
+    let calls = recorded_calls(agent.id);
+    assert_eq!(calls.len(), 2);
+    assert!(calls[0].starts_with("reschedule"));
+    assert!(calls[1].starts_with("detach-all"));
     assert!(events::find_open(&db, agent.id, "failover_complete")
         .await
         .unwrap()
@@ -63,6 +93,7 @@ async fn failover_fails_when_detach_is_rejected() {
 async fn failover_fails_when_reschedule_is_rejected() {
     let db = database().await;
     let agent = insert_agent(&db, "Offline", Some(1000), None).await;
+    insert_workload(&db, agent.id, WorkloadSpec::default()).await;
     set_plan(
         agent.id,
         Plan {
