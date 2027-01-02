@@ -98,17 +98,24 @@ async fn registration_token_is_listed_until_used() {
 async fn bootstrap_token_enforces_use_limit() {
     let manager = BootstrapTokenManager::new(common::migrated_database().await);
     let token = manager
-        .create(None, "tester".to_string(), 1, 2, ROLE_MASTER.to_string())
+        .create(
+            None,
+            "tester".to_string(),
+            1,
+            2,
+            ROLE_MASTER.to_string(),
+            None,
+        )
         .await
         .unwrap();
 
     assert!(BootstrapTokenManager::is_bootstrap_token(&token.token));
     assert_eq!(
-        manager.validate_and_use(&token.token).await.unwrap(),
+        manager.validate_and_use(&token.token).await.unwrap().role,
         ROLE_MASTER
     );
     assert_eq!(
-        manager.validate_and_use(&token.token).await.unwrap(),
+        manager.validate_and_use(&token.token).await.unwrap().role,
         ROLE_MASTER
     );
     assert_eq!(
@@ -122,7 +129,14 @@ async fn bootstrap_token_enforces_use_limit() {
 async fn bootstrap_token_rejects_revoked_expired_and_unknown() {
     let manager = BootstrapTokenManager::new(common::migrated_database().await);
     let revoked = manager
-        .create(None, "tester".to_string(), 1, 5, ROLE_WORKER.to_string())
+        .create(
+            None,
+            "tester".to_string(),
+            1,
+            5,
+            ROLE_WORKER.to_string(),
+            None,
+        )
         .await
         .unwrap();
     manager.revoke(revoked.id).await.unwrap();
@@ -132,7 +146,14 @@ async fn bootstrap_token_rejects_revoked_expired_and_unknown() {
     );
 
     let expired = manager
-        .create(None, "tester".to_string(), -1, 5, ROLE_WORKER.to_string())
+        .create(
+            None,
+            "tester".to_string(),
+            -1,
+            5,
+            ROLE_WORKER.to_string(),
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -151,11 +172,25 @@ async fn bootstrap_token_rejects_revoked_expired_and_unknown() {
 async fn bootstrap_token_listing_skips_revoked() {
     let manager = BootstrapTokenManager::new(common::migrated_database().await);
     let kept = manager
-        .create(None, "tester".to_string(), 1, 5, ROLE_WORKER.to_string())
+        .create(
+            None,
+            "tester".to_string(),
+            1,
+            5,
+            ROLE_WORKER.to_string(),
+            None,
+        )
         .await
         .unwrap();
     let revoked = manager
-        .create(None, "tester".to_string(), 1, 5, ROLE_WORKER.to_string())
+        .create(
+            None,
+            "tester".to_string(),
+            1,
+            5,
+            ROLE_WORKER.to_string(),
+            None,
+        )
         .await
         .unwrap();
     manager.revoke(revoked.id).await.unwrap();
@@ -188,7 +223,14 @@ async fn parallel_registrations_cannot_exceed_the_use_limit() {
         common::migrated_database().await,
     ));
     let token = manager
-        .create(None, "tester".to_string(), 1, 1, ROLE_WORKER.to_string())
+        .create(
+            None,
+            "tester".to_string(),
+            1,
+            1,
+            ROLE_WORKER.to_string(),
+            None,
+        )
         .await
         .unwrap();
 
@@ -215,7 +257,14 @@ async fn bootstrap_tokens_are_stored_hashed_and_never_listed() {
     let db = common::migrated_database().await;
     let manager = BootstrapTokenManager::new(db.clone());
     let token = manager
-        .create(None, "tester".to_string(), 1, 1, ROLE_WORKER.to_string())
+        .create(
+            None,
+            "tester".to_string(),
+            1,
+            1,
+            ROLE_WORKER.to_string(),
+            None,
+        )
         .await
         .unwrap();
 

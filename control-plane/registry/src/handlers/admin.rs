@@ -6,6 +6,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use shared::internal_auth::Caller;
+use shared::validate::is_dns_label;
 use uuid::Uuid;
 
 use crate::{
@@ -21,6 +22,7 @@ pub struct CreateBootstrapTokenRequest {
     pub ttl_hours: Option<i64>,
     pub max_uses: Option<i32>,
     pub role: Option<String>,
+    pub zone: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -156,10 +158,27 @@ pub async fn create_bootstrap_token(
             format!("Invalid role '{}', expected master or worker", role),
         ));
     }
+    if request
+        .zone
+        .as_deref()
+        .is_some_and(|zone| !is_dns_label(zone, false))
+    {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "zone must be a lowercase dns label",
+        ));
+    }
 
     state
         .bootstrap_token_manager
-        .create(request.description, caller, ttl_hours, max_uses, role)
+        .create(
+            request.description,
+            caller,
+            ttl_hours,
+            max_uses,
+            role,
+            request.zone,
+        )
         .await
         .map(Json)
         .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))

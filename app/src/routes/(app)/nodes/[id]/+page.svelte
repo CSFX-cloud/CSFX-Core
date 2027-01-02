@@ -19,6 +19,7 @@
         rebootNode,
         removeNode,
         renameNode,
+        setNodeZone,
         uncordonNode,
         type DiskInfo,
         type Node,
@@ -32,16 +33,17 @@
     import NodeHardwareTab from "$lib/components/nodes/detail/node-hardware-tab.svelte";
     import { NodeLiveMetrics } from "$lib/components/nodes/detail/node-live.svelte";
     import NodeMaintenanceDialog from "$lib/components/nodes/detail/node-maintenance-dialog.svelte";
-    import NodeRenameDialog from "$lib/components/nodes/detail/node-rename-dialog.svelte";
+    import NodeTextDialog from "$lib/components/nodes/detail/node-text-dialog.svelte";
     import NodeNetworkTab from "$lib/components/nodes/detail/node-network-tab.svelte";
     import NodeStorageTab from "$lib/components/nodes/detail/node-storage-tab.svelte";
     import NodeSummaryTab from "$lib/components/nodes/detail/node-summary-tab.svelte";
     import NodeWorkloadsTab from "$lib/components/nodes/detail/node-workloads-tab.svelte";
     import { NODE_TABS, type NodeActions, type NodeTab } from "$lib/components/nodes/detail/types";
-    import { maintenanceLabel } from "$lib/utils/nodes";
+    import { maintenanceLabel, ZONE_HINT, ZONE_PATTERN } from "$lib/utils/nodes";
 
     const nodeId: string = page.params.id ?? "";
     const MAINTENANCE_TICK_MS = 30000;
+    const NAME_PATTERN = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
     const live = new NodeLiveMetrics(nodeId);
 
     const requestedTab = page.url.searchParams.get("tab");
@@ -68,8 +70,10 @@
 
     let maintenanceDialog = $state<ReturnType<typeof NodeMaintenanceDialog> | null>(null);
     let maintenanceError = $state<string | null>(null);
-    let renameDialog = $state<ReturnType<typeof NodeRenameDialog> | null>(null);
+    let renameDialog = $state<ReturnType<typeof NodeTextDialog> | null>(null);
     let renameError = $state<string | null>(null);
+    let zoneDialog = $state<ReturnType<typeof NodeTextDialog> | null>(null);
+    let zoneError = $state<string | null>(null);
     let now = $state(Date.now());
 
     const openAlerts = $derived(alerts.filter((alert) => alert.status === "open"));
@@ -149,6 +153,13 @@
         renameError = actionError;
     }
 
+    async function changeZone(zone: string) {
+        zoneError = null;
+        await runAction((id) => setNodeZone(id, zone), "Failed to set zone");
+        if (!actionError) zoneDialog?.close();
+        zoneError = actionError;
+    }
+
     async function removeFromCluster() {
         const rotation =
             node?.role === "master"
@@ -169,6 +180,10 @@
         rename: () => {
             renameError = null;
             renameDialog?.open();
+        },
+        setZone: () => {
+            zoneError = null;
+            zoneDialog?.open();
         },
         startMaintenance: () => {
             maintenanceError = null;
@@ -259,5 +274,28 @@
     {/if}
 </div>
 
-<NodeRenameDialog bind:this={renameDialog} current={node?.name ?? ""} busy={actionBusy} error={renameError} onsubmit={rename} />
+<NodeTextDialog
+    bind:this={renameDialog}
+    title="Rename node"
+    subtitle="The name is shown in the dashboard. The hostname of the machine stays unchanged."
+    label="Name"
+    hint="Letters, digits and hyphens, up to 63 characters."
+    pattern={NAME_PATTERN}
+    current={node?.name ?? ""}
+    busy={actionBusy}
+    error={renameError}
+    onsubmit={rename}
+/>
+<NodeTextDialog
+    bind:this={zoneDialog}
+    title="Set zone"
+    subtitle="New replicas are spread across zones. Running workloads are not moved."
+    label="Zone"
+    hint={ZONE_HINT}
+    pattern={ZONE_PATTERN}
+    current={node?.zone ?? ""}
+    busy={actionBusy}
+    error={zoneError}
+    onsubmit={changeZone}
+/>
 <NodeMaintenanceDialog bind:this={maintenanceDialog} busy={actionBusy} error={maintenanceError} onsubmit={startMaintenance} />

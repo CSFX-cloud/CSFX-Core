@@ -65,6 +65,7 @@ const GLOBAL_ROUTES: &[&str] = &[
     "/agents/{id}/overcommit",
     "/agents/{id}/power",
     "/agents/{id}/uncordon",
+    "/agents/{id}/zone",
     "/auth/oidc/exchange",
     "/auth/oidc/{slug}/callback",
     "/auth/oidc/{slug}/start",

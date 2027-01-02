@@ -8,7 +8,7 @@ const BYTES_PER_MIB: i64 = 1024 * 1024;
 const SPREAD_PENALTY: f64 = 30.0;
 const PREFERRED_BONUS: f64 = 10.0;
 const BALANCE_WEIGHT: f64 = 0.5;
-const ZONE_PENALTY: f64 = 20.0;
+const ZONE_PENALTY: f64 = 40.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strategy {
@@ -456,6 +456,40 @@ mod tests {
         );
         agents[1].free_cpu_millicores = 0;
         assert_eq!(pick(&demand, &agents, Strategy::Spread), Some(first));
+    }
+
+    #[test]
+    fn three_replicas_land_in_three_zones_by_default() {
+        let mut agents: Vec<AgentResources> =
+            ["a", "a", "a", "b", "c"].into_iter().map(zoned).collect();
+        let demand = spread_demand(TopologySpread::default());
+        let zones: HashSet<String> = (0..3)
+            .map(|_| {
+                let picked = pick(&demand, &agents, Strategy::Spread).unwrap();
+                commit(&mut agents, picked, &demand);
+                let placed = agents.iter().find(|agent| agent.agent_id == picked);
+                placed.unwrap().zone.clone()
+            })
+            .collect();
+        assert_eq!(zones.len(), 3);
+    }
+
+    #[test]
+    fn soft_topology_prefers_the_lighter_zone_over_an_empty_host() {
+        let mut agents = vec![zoned("a"), zoned("a"), zoned("a"), zoned("b")];
+        let demand = spread_demand(TopologySpread::Soft);
+        for index in [0, 1, 3] {
+            let holder = agents[index].agent_id;
+            commit(&mut agents, holder, &demand);
+        }
+        for agent in &mut agents {
+            agent.free_cpu_millicores = 7000;
+            agent.free_memory_bytes = 14 * GIB;
+        }
+        assert_eq!(
+            pick(&demand, &agents, Strategy::Spread),
+            Some(agents[3].agent_id)
+        );
     }
 
     #[test]

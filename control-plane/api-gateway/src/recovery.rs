@@ -122,6 +122,7 @@ async fn local_join() -> Result<(), RecoveryError> {
             ttl_hours: LOCAL_JOIN_TTL_HOURS,
             max_uses: 1,
             role: ROLE_MASTER.to_string(),
+            zone: None,
         },
     )
     .await?;

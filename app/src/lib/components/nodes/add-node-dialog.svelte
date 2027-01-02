@@ -2,6 +2,7 @@
     import { createJoinToken, type JoinToken } from '$lib/api/nodes';
     import FormDrawer from '$lib/components/design-system/form-drawer.svelte';
     import { Select } from '$lib/components/ui/select';
+    import { ZONE_HINT, ZONE_PATTERN } from '$lib/utils/nodes';
 
     const TTL_OPTIONS = [
         { value: '1', label: '1 hour' },
@@ -16,10 +17,14 @@
     let dialog = $state<FormDrawer | null>(null);
     let role = $state<JoinToken['role']>('worker');
     let ttlHours = $state(1);
+    let zone = $state('');
     let busy = $state(false);
     let error = $state<string | null>(null);
     let result = $state<JoinToken | null>(null);
     let copied = $state(false);
+
+    const trimmedZone = $derived(zone.trim());
+    const zoneValid = $derived(trimmedZone === '' || ZONE_PATTERN.test(trimmedZone));
 
     export function open() {
         result = null;
@@ -32,7 +37,7 @@
         busy = true;
         error = null;
         try {
-            result = await createJoinToken(role, ttlHours);
+            result = await createJoinToken(role, ttlHours, trimmedZone || undefined);
         } catch (e) {
             error = e instanceof Error ? e.message : 'Failed to create join token';
         } finally {
@@ -54,7 +59,7 @@
             <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={() => dialog?.close()}>Done</button>
         {:else}
             <button class="cx-btn cx-btn--ghost cx-btn--sm" type="button" onclick={() => dialog?.close()}>Cancel</button>
-            <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={generate} disabled={busy} aria-busy={busy}>
+            <button class="cx-btn cx-btn--primary cx-btn--sm" type="button" onclick={generate} disabled={busy || !zoneValid} aria-busy={busy}>
                 {busy ? 'Creating' : 'Create join string'}
             </button>
         {/if}
@@ -73,6 +78,11 @@
             <div class="cx-field">
                 <label class="cx-label" for="join-ttl">Valid for</label>
                 <Select id="join-ttl" value={String(ttlHours)} options={TTL_OPTIONS} onchange={(next) => (ttlHours = Number(next))} />
+            </div>
+            <div class="cx-field">
+                <label class="cx-label" for="join-zone">Zone (optional)</label>
+                <input class="cx-input" id="join-zone" type="text" maxlength="63" autocomplete="off" aria-invalid={!zoneValid} bind:value={zone} />
+                <p class="cx-hint">{ZONE_HINT} Replicas are spread across zones.</p>
             </div>
             {#if error}<p class="cx-hint cx-hint--error">{error}</p>{/if}
         </div>

@@ -45,6 +45,7 @@ function agent(node) {
         cordoned: false,
         maintenance_until: null,
         role: node.role,
+        zone: "default",
     };
 }
 

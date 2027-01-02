@@ -1,5 +1,6 @@
 export interface NodeActions {
     rename(): void;
+    setZone(): void;
     startMaintenance(): void;
     endMaintenance(): void;
     reboot(): void;

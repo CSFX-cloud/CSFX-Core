@@ -15,6 +15,7 @@ export interface Node {
     cordoned: boolean;
     maintenance_until: string | null;
     role: 'master' | 'worker';
+    zone: string;
     cpu_overcommit_ratio: number;
     memory_overcommit_ratio: number;
     disk_overcommit_ratio: number;
@@ -147,6 +148,9 @@ export const powerOffNode = (id: string) =>
 export const renameNode = (id: string, name: string) =>
     api<void>('PUT', `/agents/${id}/name`, { name });
 
+export const setNodeZone = (id: string, zone: string) =>
+    api<void>('PUT', `/agents/${id}/zone`, { zone });
+
 export const drainNode = (id: string) =>
     api<void>('POST', `/agents/${id}/drain`);
 
@@ -165,5 +169,5 @@ export interface JoinToken {
     expires_at: string;
 }
 
-export const createJoinToken = (role: JoinToken['role'], ttlHours: number) =>
-    api<JoinToken>('POST', '/cluster/join-tokens', { role, ttl_hours: ttlHours });
+export const createJoinToken = (role: JoinToken['role'], ttlHours: number, zone?: string) =>
+    api<JoinToken>('POST', '/cluster/join-tokens', { role, ttl_hours: ttlHours, zone });

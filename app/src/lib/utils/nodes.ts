@@ -2,6 +2,9 @@ import type { ClusterStats, Node, NodeMetrics } from "$lib/api/nodes";
 import type { SummaryItem } from "$lib/components/design-system/summary-strip.svelte";
 import { formatCapacity, formatPercent } from "$lib/utils/format";
 
+export const ZONE_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+export const ZONE_HINT = "Lowercase letters, digits and hyphens, for example eu-central-1a.";
+
 export type SortColumn = "hostname" | "status" | "cpu" | "memory" | "disk";
 
 const PERCENT = 100;

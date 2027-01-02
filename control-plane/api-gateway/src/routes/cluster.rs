@@ -21,7 +21,9 @@ use crate::{
     setup::{ca_fingerprint, join_string},
     AppState,
 };
-use shared::{bootstrap_tokens::ROLE_WORKER, workload_status::LIVE_STATUSES};
+use shared::{
+    bootstrap_tokens::ROLE_WORKER, validate::is_dns_label, workload_status::LIVE_STATUSES,
+};
 
 const DEFAULT_TTL_HOURS: i64 = 1;
 const MAX_TTL_HOURS: i64 = 24 * 7;
@@ -33,6 +35,7 @@ pub(super) type ApiError = (StatusCode, Json<Value>);
 pub struct CreateJoinTokenRequest {
     pub ttl_hours: Option<i64>,
     pub role: Option<String>,
+    pub zone: Option<String>,
 }
 
 fn join_role(requested: Option<String>) -> Result<String, ApiError> {
@@ -143,6 +146,16 @@ pub async fn create_join_token(
         ));
     }
     let role = join_role(request.role)?;
+    if request
+        .zone
+        .as_deref()
+        .is_some_and(|zone| !is_dns_label(zone, false))
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "zone must be a lowercase dns label",
+        ));
+    }
     let host = join_host(&state, &headers).await?;
     let fingerprint = ca_fingerprint()
         .ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "cluster CA unavailable"))?;
@@ -152,6 +165,7 @@ pub async fn create_join_token(
         "ttl_hours": ttl_hours,
         "max_uses": 1,
         "role": role,
+        "zone": request.zone,
     });
     let token = forward_to_registry(
         &state,
