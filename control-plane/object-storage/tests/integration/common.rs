@@ -71,6 +71,13 @@ async fn create_key(Json(body): Json<Value>) -> Response {
     .into_response()
 }
 
+async fn delete_key(Query(query): Query<HashMap<String, String>>) -> StatusCode {
+    match query.get("id").map(String::as_str).and_then(failure_marker) {
+        Some("faildelete") => StatusCode::INTERNAL_SERVER_ERROR,
+        _ => StatusCode::OK,
+    }
+}
+
 async fn allow_bucket_key(Json(body): Json<Value>) -> StatusCode {
     let bucket = body["bucketId"].as_str().unwrap_or_default();
     match failure_marker(bucket) {
@@ -123,7 +130,7 @@ fn mock_router() -> Router {
         .route("/v2/UpdateBucket", post(update_bucket))
         .route("/v2/DeleteBucket", post(delete_bucket))
         .route("/v2/CreateKey", post(create_key))
-        .route("/v2/DeleteKey", post(|| async { StatusCode::OK }))
+        .route("/v2/DeleteKey", post(delete_key))
         .route("/v2/GetBucketInfo", get(|| async { StatusCode::NOT_FOUND }))
         .route("/v2/AllowBucketKey", post(allow_bucket_key))
         .route("/{bucket}", get(s3_list))

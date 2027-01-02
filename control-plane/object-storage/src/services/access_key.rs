@@ -126,6 +126,16 @@ pub async fn rotate_key(
                 existing.garage_key_id, e
             )
         );
+        if let Err(rollback) = delete_key(db, garage, bucket_id, created.key.id).await {
+            log_error!(
+                "services::access_key",
+                &format!(
+                    "rotate rollback failed new_id={} err={}",
+                    created.key.id, rollback
+                )
+            );
+        }
+        bail!("failed to delete old access key in garage: {}", e);
     }
     keys_db::delete(db, key_id).await?;
     keys_db::touch_rotated(db, created.key.id).await?;
