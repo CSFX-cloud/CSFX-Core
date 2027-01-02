@@ -429,6 +429,7 @@ mod tests {
             )
             .unwrap();
         assert!(url.starts_with("http://csfx.test/s3data/files/dir/a%20b.txt?"));
+        assert!(url.contains("&X-Amz-Credential=id%2F"));
     }
 
     #[test]
