@@ -33,6 +33,7 @@ mod s3_api;
 mod services_api;
 mod settings_api;
 mod setup_api;
+mod site_registry_api;
 mod site_usage_api;
 mod sites_api;
 mod ssh_certificates_api;

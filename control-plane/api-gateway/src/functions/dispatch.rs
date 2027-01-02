@@ -21,7 +21,7 @@ use crate::{
     AppState,
 };
 
-const MAX_NODES_TRIED: usize = 5;
+pub const MAX_NODES_TRIED: usize = 5;
 const NODE_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const TRANSFER_ALLOWANCE_SECONDS: u64 = 30;
 const TICKET_TTL: Duration = Duration::from_secs(40);

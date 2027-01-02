@@ -315,6 +315,7 @@ async fn self_routes_require_an_agent_key() {
         ),
         (Method::POST, "/api/agents/self/logs".to_string()),
         (Method::POST, "/api/agents/self/ceph-key".to_string()),
+        (Method::POST, "/api/agents/self/registry-token".to_string()),
         (Method::PUT, "/api/agents/self/storage".to_string()),
         (Method::GET, "/api/agents/self/ceph".to_string()),
     ] {
