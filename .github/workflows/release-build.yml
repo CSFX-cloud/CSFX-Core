@@ -236,52 +236,12 @@ jobs:
           push: true
           tags: ghcr.io/csfx-cloud/csfx-rke2-node:${{ needs.prepare.outputs.version }}
 
-  build-postgres-image:
-    name: Build PostgreSQL node image (pg${{ matrix.major }}, ${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+  postgres-image:
+    name: PostgreSQL node image
     needs: prepare
-    if: needs.prepare.outputs.should_build == 'true'
-    strategy:
-      matrix:
-        major: ["17", "18"]
-        arch: [amd64, arm64]
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
-
-      - name: Build and push image
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE: ghcr.io/csfx-cloud/csfx-postgres-node:${{ needs.prepare.outputs.version }}-pg${{ matrix.major }}-${{ matrix.arch }}
-        run: |
-          nix build "path:./agent/postgres-node#pg${{ matrix.major }}"
-          echo "$REGISTRY_TOKEN" | skopeo login ghcr.io --username "${{ github.actor }}" --password-stdin
-          skopeo copy --insecure-policy docker-archive:result "docker://$IMAGE"
-
-  publish-postgres-image:
-    name: Publish PostgreSQL node image (pg${{ matrix.major }})
-    runs-on: ubuntu-latest
-    needs: [prepare, build-postgres-image]
-    strategy:
-      matrix:
-        major: ["17", "18"]
-    steps:
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Join both architectures under one tag
-        env:
-          IMAGE: ghcr.io/csfx-cloud/csfx-postgres-node:${{ needs.prepare.outputs.version }}-pg${{ matrix.major }}
-        run: docker buildx imagetools create --tag "$IMAGE" "$IMAGE-amd64" "$IMAGE-arm64"
+    uses: ./.github/workflows/postgres-node.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
 
   sbom:
     name: SBOM
@@ -291,7 +251,7 @@ jobs:
   attach-binaries-release:
     name: Attach binaries to release
     runs-on: ubuntu-latest
-    needs: [prepare, build-binaries, build-cp-binaries, build-frontend, build-node-image, publish-postgres-image, sbom]
+    needs: [prepare, build-binaries, build-cp-binaries, build-frontend, build-node-image, postgres-image, sbom]
     steps:
       - uses: actions/checkout@v7
 

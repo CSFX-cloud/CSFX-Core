@@ -211,6 +211,13 @@ jobs:
             csfx-cp-${{ matrix.binary }}-${{ matrix.arch }}.sha256
           retention-days: 7
 
+  postgres-image:
+    name: PostgreSQL node image
+    needs: version
+    uses: ./.github/workflows/postgres-node.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
   sbom:
     name: SBOM
     needs: version
@@ -219,7 +226,7 @@ jobs:
   github-release:
     name: GitHub Pre-release
     runs-on: ubuntu-latest
-    needs: [version, build-binaries, build-cp-binaries, build-frontend, sbom]
+    needs: [version, build-binaries, build-cp-binaries, build-frontend, postgres-image, sbom]
     steps:
       - uses: actions/checkout@v7
 

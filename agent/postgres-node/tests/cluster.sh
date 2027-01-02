@@ -261,6 +261,21 @@ query db-0 5000 "INSERT INTO notes (body) VALUES ('discard')" >/dev/null
 docker exec -u postgres "$run-$(leader)" psql -qAtc "SELECT pg_switch_wal()" >/dev/null
 passed "a backup is stored"
 
+stored_backups() { ask "$(leader)" status | jq '[.ok.backups.items[] | select(.failed | not)] | length'; }
+stored_before=$(stored_backups)
+docker exec -e PGPASSWORD=owner-secret "$run-client" bash -c "
+    echo 'INSERT INTO drafts SELECT generate_series(1, 100);' > /tmp/load.sql
+    pgbench 'host=db-0.$domain port=5000 user=app dbname=app sslmode=require' -n -f /tmp/load.sql -c 4 -R 200 -T 40" >/dev/null &
+session=$!
+sleep 3
+ask "$(leader)" backup | jq -e '.ok' >/dev/null || fail "a backup cannot be requested"
+stored_under_load() { ask "$(leader)" status | jq -e --argjson before "$stored_before" '.ok.backups | .error == null and ([.items[] | select(.failed | not)] | length) > $before'; }
+retry 30 stored_under_load || fail "no backup finished under write load"
+kill -0 "$session" 2>/dev/null || fail "the write load ended before the backup"
+ask "$(leader)" status | jq -e '.ok.database.archive_failing | not' >/dev/null || fail "archiving fails under write load"
+wait "$session" || fail "the write load broke during the backup"
+passed "a backup finishes under constant write load"
+
 docker exec "$run-client" rm -f /tmp/stop
 docker exec -e PGPASSWORD=owner-secret "$run-client" bash -c "
     until [ -e /tmp/stop ]; do echo \"INSERT INTO drafts VALUES (0);\"; sleep 0.2; done |

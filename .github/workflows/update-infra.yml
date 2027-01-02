@@ -81,6 +81,10 @@ jobs:
           SITE_BUILDER_REPOSITORY="ghcr.io/csfx-cloud/csfx-site-builder"
           SITE_BUILDER_DIGEST=$(docker buildx imagetools inspect "${SITE_BUILDER_REPOSITORY}:latest" --format '{{.Manifest.Digest}}')
 
+          POSTGRES_REPOSITORY="ghcr.io/csfx-cloud/csfx-postgres-node"
+          POSTGRES_17_DIGEST=$(docker buildx imagetools inspect "${POSTGRES_REPOSITORY}:${VERSION}-pg17" --format '{{.Manifest.Digest}}')
+          POSTGRES_18_DIGEST=$(docker buildx imagetools inspect "${POSTGRES_REPOSITORY}:${VERSION}-pg18" --format '{{.Manifest.Digest}}')
+
           cat > infra/versions.nix <<EOF
           {
             firecrackerGuestKernel = {
@@ -104,6 +108,10 @@ jobs:
               };
             };
             siteBuilderImage = "${SITE_BUILDER_REPOSITORY}@${SITE_BUILDER_DIGEST}";
+            postgresNodeImages = {
+              "17" = "${POSTGRES_REPOSITORY}@${POSTGRES_17_DIGEST}";
+              "18" = "${POSTGRES_REPOSITORY}@${POSTGRES_18_DIGEST}";
+            };
             csfx = {
               version = "${VERSION}";
               agent = {
