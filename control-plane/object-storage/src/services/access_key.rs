@@ -37,7 +37,10 @@ pub async fn create_key(
 
     let permissions = req.permissions.unwrap_or_else(|| "readwrite".to_string());
 
-    let garage_key = match garage.create_key(&req.name).await {
+    let garage_key = match garage
+        .create_key(&req.name, req.expires_at.map(|at| at.and_utc()))
+        .await
+    {
         Ok(key) => key,
         Err(e) => {
             log_error!(
@@ -126,6 +129,16 @@ pub async fn rotate_key(
                 existing.garage_key_id, e
             )
         );
+        if let Err(rollback) = delete_key(db, garage, bucket_id, created.key.id).await {
+            log_error!(
+                "services::access_key",
+                &format!(
+                    "rotate rollback failed new_id={} err={}",
+                    created.key.id, rollback
+                )
+            );
+        }
+        bail!("failed to delete old access key in garage: {}", e);
     }
     keys_db::delete(db, key_id).await?;
     keys_db::touch_rotated(db, created.key.id).await?;

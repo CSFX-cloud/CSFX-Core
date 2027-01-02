@@ -1,4 +1,5 @@
 use anyhow::{bail, Context, Result};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -189,12 +190,16 @@ impl GarageClient {
         Ok(Some(bucket.id))
     }
 
-    pub async fn create_key(&self, name: &str) -> Result<GarageKey> {
+    pub async fn create_key(
+        &self,
+        name: &str,
+        expiration: Option<DateTime<Utc>>,
+    ) -> Result<GarageKey> {
         let response = self
             .http
             .post(self.url("/v2/CreateKey"))
             .bearer_auth(&self.admin_token)
-            .json(&json!({ "name": name }))
+            .json(&json!({ "name": name, "expiration": expiration }))
             .send()
             .await
             .context("create_key request failed")?;
@@ -204,6 +209,28 @@ impl GarageClient {
             .json::<GarageKey>()
             .await
             .context("failed to parse create_key response")
+    }
+
+    pub async fn update_key_expiration(
+        &self,
+        garage_key_id: &str,
+        expiration: DateTime<Utc>,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .post(self.url(&format!("/v2/UpdateKey?id={}", garage_key_id)))
+            .bearer_auth(&self.admin_token)
+            .json(&json!({ "expiration": expiration }))
+            .send()
+            .await
+            .context("update_key_expiration request failed")?;
+
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+
+        Self::check_status(response, "update_key_expiration").await?;
+        Ok(())
     }
 
     pub async fn delete_key(&self, garage_key_id: &str) -> Result<()> {

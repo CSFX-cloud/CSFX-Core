@@ -1,8 +1,9 @@
 use axum::http::{Method, StatusCode};
+use object_storage::db::access_keys;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::common::{call, new_bucket, router};
+use crate::common::{call, database, new_bucket, router};
 
 #[tokio::test]
 #[ignore = "requires postgres via DATABASE_URL"]
@@ -122,4 +123,35 @@ async fn key_creation_fails_for_bad_permissions_and_garage_errors() {
         .await;
         assert_eq!(status, StatusCode::CREATED, "{}", permissions);
     }
+}
+
+#[tokio::test]
+#[ignore = "requires postgres via DATABASE_URL"]
+async fn rotation_keeps_the_old_key_when_garage_cannot_delete_it() {
+    let app = router().await;
+    let bucket = new_bucket(&app).await;
+    let old = access_keys::insert(
+        &database().await,
+        bucket.parse().unwrap(),
+        "stuck",
+        &format!("faildelete-{}", Uuid::new_v4().simple()),
+        "read",
+        None,
+    )
+    .await
+    .unwrap();
+    let keys_uri = format!("/buckets/{}/keys", bucket);
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{}/{}/rotate", keys_uri, old.id),
+        None,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    let (_, listed) = call(&app, Method::GET, &keys_uri, None).await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["id"], old.id.to_string());
 }

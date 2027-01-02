@@ -109,7 +109,10 @@ async fn create_master_key(
     garage_bucket_id: &str,
     global_alias: &str,
 ) -> Result<GarageKey> {
-    let master_key = match garage.create_key(&format!("{}-master", global_alias)).await {
+    let master_key = match garage
+        .create_key(&format!("{}-master", global_alias), None)
+        .await
+    {
         Ok(key) => key,
         Err(e) => {
             log_error!(
