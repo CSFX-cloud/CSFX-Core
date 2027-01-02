@@ -224,6 +224,12 @@ pub async fn run(db: DatabaseConnection, service: Arc<VolumeService>, leader: Le
         if let Err(e) = reconciler.run_once(&ceph).await {
             log_error!("reconcile", &format!("Reconcile pass failed err={:#}", e));
         }
+        if let Err(e) = reconciler.service.lift_returned_hosts().await {
+            log_error!(
+                "reconcile",
+                &format!("Checking host fences failed err={:#}", e)
+            );
+        }
     }
 }
 

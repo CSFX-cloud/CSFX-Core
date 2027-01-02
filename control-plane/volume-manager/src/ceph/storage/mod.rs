@@ -1,3 +1,4 @@
+pub mod host_fence;
 pub mod node_keys;
 pub mod pool;
 pub mod pool_spec;

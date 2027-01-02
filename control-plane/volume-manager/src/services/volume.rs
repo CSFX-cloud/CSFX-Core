@@ -310,10 +310,13 @@ impl VolumeService {
             .await
             .map_err(|e| e.to_string())?;
 
+        let host_fenced = self.fence_lost_host(agent_id, &attached).await?;
         let mut detached_ids = Vec::with_capacity(attached.len());
 
         for volume in attached {
-            self.fence_volume(&volume).await?;
+            if !host_fenced {
+                self.fence_volume(&volume).await?;
+            }
 
             db::detach(&self.db, volume.id)
                 .await

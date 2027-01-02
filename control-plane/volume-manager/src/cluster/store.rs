@@ -8,12 +8,12 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use super::planner::NodeView;
+use crate::db::agents::STATUS_ONLINE;
 
 pub const PHASE_INACTIVE: &str = "inactive";
 pub const PHASE_BOOTSTRAPPING: &str = "bootstrapping";
 pub const PHASE_ACTIVE: &str = "active";
 
-const AGENT_ONLINE: &str = "Online";
 const REPORT_MAX_AGE: chrono::Duration = chrono::Duration::minutes(5);
 
 pub async fn cluster(db: &impl ConnectionTrait) -> Result<ceph_cluster::Model, DbErr> {
@@ -122,7 +122,7 @@ fn node_view(node: &ceph_nodes::Model, agent: &agents::Model, now: NaiveDateTime
         agent_id: node.agent_id,
         zone: agent.zone.clone(),
         master: agent.role == ROLE_MASTER,
-        online: agent.status == AGENT_ONLINE,
+        online: agent.status == STATUS_ONLINE,
         fresh: now - node.reported_at <= REPORT_MAX_AGE,
         tunnel_ip: agent.wg_tunnel_ip.clone(),
         free_disks: serde_json::from_value::<Vec<FreeDisk>>(node.free_disks.clone())
