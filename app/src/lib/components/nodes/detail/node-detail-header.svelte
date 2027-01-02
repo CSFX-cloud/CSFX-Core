@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Component, Snippet } from "svelte";
-    import { ArrowRight, Ban, Pencil, Power, RefreshCw, Server, Trash2, Undo2, Wrench } from "@lucide/svelte";
+    import { ArrowRight, Ban, MapPin, Pencil, Power, RefreshCw, Server, Trash2, Undo2, Wrench } from "@lucide/svelte";
     import { onMount } from "svelte";
     import { getMasterScheduling } from "$lib/api/cluster";
     import type { Node } from "$lib/api/nodes";
@@ -28,6 +28,7 @@
     const items = $derived([
         { label: "Role", text: statusLabel(node.role) },
         ...(node.role !== "master" || mastersEnabled == null ? [] : [{ label: "Workloads", text: mastersEnabled ? "Accepted" : "Protected" }]),
+        { label: "Zone", text: node.zone },
         { label: "IP", text: node.ip_address ?? "No address" },
         { label: "Agent", text: `v${node.agent_version}` },
         { label: "OS", text: `${node.os_type} ${node.os_version} · ${node.architecture}` },
@@ -58,6 +59,7 @@
     {/snippet}
     {#snippet actions()}
         {@render iconButton("Rename node", Pencil, nodeActions.rename)}
+        {@render iconButton("Set zone", MapPin, nodeActions.setZone)}
         {#if inMaintenance}
             {@render iconButton("End maintenance", Wrench, nodeActions.endMaintenance, "nd-warn")}
         {:else}

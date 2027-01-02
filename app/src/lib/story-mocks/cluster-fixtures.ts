@@ -23,6 +23,7 @@ const node = (id: string, name: string, ip: string, status: string, role: Node["
     cordoned: false,
     maintenance_until: null,
     role,
+    zone: "default",
     cpu_overcommit_ratio: 1,
     memory_overcommit_ratio: 1,
     disk_overcommit_ratio: 1,

@@ -6,7 +6,7 @@ const TIB = 1_024 * GIB;
 const DAY_SECONDS = 86_400;
 const BASE_RX_BYTES = 8_400 * GIB;
 const BASE_TX_BYTES = 3_100 * GIB;
-const NODE_ACTIONS = ["power", "name", "drain", "cordon", "uncordon", "maintenance"];
+const NODE_ACTIONS = ["power", "name", "zone", "drain", "cordon", "uncordon", "maintenance"];
 
 const smart = (health: string, temperature: number, hours: number): DiskInfo["smart"] => ({
     health,
